@@ -236,14 +236,20 @@ jobs:
           VITE_COGNITO_USER_POOL_ID="$VITE_COGNITO_USER_POOL_ID" \
           VITE_COGNITO_APP_CLIENT_ID="$VITE_COGNITO_APP_CLIENT_ID" \
           VITE_AWS_REGION="$VITE_AWS_REGION" \
-          npm run build --workspace @serverless-app-template/frontend
+          npm run build --workspace @pkgo/frontend
 
       - name: Deploy app frontend bucket
         run: aws s3 sync frontend/dist "s3://${APP_BUCKET}" --delete
 
-      - name: Deploy apex marketing placeholder
+      - name: Build public marketing site
         if: env.STAGE == 'prod'
-        run: aws s3 sync website "s3://${APEX_BUCKET}" --delete
+        run: |
+          VITE_PUBLIC_API_URL="$VITE_APP_API_URL" \
+          npm run build --workspace @pkgo/website
+
+      - name: Deploy apex marketing site
+        if: env.STAGE == 'prod'
+        run: aws s3 sync website/dist "s3://${APEX_BUCKET}" --delete
 
       - name: Invalidate app CloudFront cache
         run: aws cloudfront create-invalidation --distribution-id "$APP_DIST_ID" --paths "/*"

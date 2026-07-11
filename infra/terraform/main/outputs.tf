@@ -8,6 +8,11 @@ output "app_bucket" {
   value       = aws_s3_bucket.app.bucket
 }
 
+output "presenter_uploads_bucket" {
+  description = "Presenter uploads bucket"
+  value       = aws_s3_bucket.presenter_uploads.bucket
+}
+
 output "apex_distribution_id" {
   description = "Apex CloudFront distribution id"
   value       = local.is_prod ? aws_cloudfront_distribution.apex[0].id : ""
