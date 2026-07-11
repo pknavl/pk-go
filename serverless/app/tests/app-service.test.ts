@@ -1,53 +1,1221 @@
-import { describe, expect, it, vi } from "vitest";
-import { createAppService } from "../src/components/app-service";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppError } from "../src/shared/app-error";
+import { createAppService } from "../src/features/app/service";
+import type { AppRepository } from "../src/features/data/repository";
+import type { IdentityService } from "../src/features/auth/identity";
+import type {
+  AppRequestContext,
+  AuditEntry,
+  CommentRecord,
+  EventRecord,
+  ExpenseRecord,
+  Grant,
+  NotificationDelivery,
+  PresenterOnEvent,
+  SessionRecord,
+  SitePageRecord,
+  SponsorRecord,
+  TaskRecord,
+  User
+} from "../src/features/domain/types";
 
-describe("app service", () => {
-  it("stores and broadcasts hello message", async () => {
-    const putHello = vi.fn(async () => ({
-      id: "1",
-      createdAt: "2026-01-01T00:00:00.000Z",
-      message: "hello"
-    }));
+interface MemoryState {
+  users: Map<string, User>;
+  grants: Map<string, Grant[]>;
+  events: Map<string, EventRecord>;
+  expenses: Map<string, ExpenseRecord>;
+  sessions: Map<string, SessionRecord[]>;
+  presenters: Map<string, PresenterOnEvent[]>;
+  tasks: Map<string, TaskRecord[]>;
+  notifications: Map<string, NotificationDelivery[]>;
+  comments: Map<string, CommentRecord[]>;
+  audits: Map<string, AuditEntry[]>;
+  sponsors: Map<string, SponsorRecord>;
+  sitePages: Map<string, SitePageRecord>;
+}
 
-    const getLatestHello = vi.fn(async () => undefined);
-    const broadcast = vi.fn(async () => undefined);
+function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    userId: overrides.userId ?? "user-1",
+    displayName: overrides.displayName ?? "Alice Organizer",
+    email: overrides.email ?? "alice@example.org",
+    status: overrides.status ?? "active",
+    createdAt: overrides.createdAt ?? "2026-01-01T00:00:00.000Z",
+    createdBy: overrides.createdBy ?? "system",
+    updatedAt: overrides.updatedAt ?? "2026-01-01T00:00:00.000Z",
+    ...overrides
+  };
+}
 
-    const service = createAppService({
-      helloRepository: { putHello, getLatestHello },
-      helloBroadcaster: { broadcast }
-    });
+function makeGrant(overrides: Partial<Grant> = {}): Grant {
+  return {
+    grantId: overrides.grantId ?? "org:organizer",
+    userId: overrides.userId ?? "user-1",
+    kind: overrides.kind ?? "org",
+    role: overrides.role ?? "organizer",
+    grantedAt: overrides.grantedAt ?? "2026-01-01T00:00:00.000Z",
+    grantedBy: overrides.grantedBy ?? "system",
+    eventId: overrides.eventId,
+    expiresAt: overrides.expiresAt,
+    ...overrides
+  };
+}
 
-    const result = await service.postHello({
-      identity: {
-        username: "user@example.org",
-        roles: ["user"]
-      },
-      message: "hello"
-    });
+function makeEvent(overrides: Partial<EventRecord> = {}): EventRecord {
+  return {
+    eventId: overrides.eventId ?? "event-1",
+    slug: overrides.slug ?? "v42",
+    name: overrides.name ?? "PechaKucha Night Vol. 42",
+    isVolume: overrides.isVolume ?? true,
+    volumeNumber: overrides.volumeNumber ?? 42,
+    date: overrides.date ?? "2026-09-01T00:00:00.000Z",
+    venueName: overrides.venueName ?? "TBD",
+    doorsTime: overrides.doorsTime ?? "18:00",
+    eventStartTime: overrides.eventStartTime ?? "19:30",
+    eventEndTime: overrides.eventEndTime ?? "21:30",
+    status: overrides.status ?? "planned",
+    createdAt: overrides.createdAt ?? "2026-01-01T00:00:00.000Z",
+    createdBy: overrides.createdBy ?? "user-1",
+    updatedAt: overrides.updatedAt ?? "2026-01-01T00:00:00.000Z",
+    ...overrides
+  };
+}
 
-    expect(result.ok).toBe(true);
-    expect(putHello).toHaveBeenCalledOnce();
-    expect(broadcast).toHaveBeenCalledOnce();
+function makePresenter(overrides: Partial<PresenterOnEvent> = {}): PresenterOnEvent {
+  return {
+    eventId: overrides.eventId ?? "event-1",
+    userId: overrides.userId ?? "user-2",
+    pipelineStatus: overrides.pipelineStatus ?? "prospective",
+    includeInProgram: overrides.includeInProgram ?? false,
+    createdAt: overrides.createdAt ?? "2026-01-01T00:00:00.000Z",
+    createdBy: overrides.createdBy ?? "user-1",
+    updatedAt: overrides.updatedAt ?? "2026-01-01T00:00:00.000Z",
+    ...overrides
+  };
+}
+
+function makeTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
+  return {
+    taskId: overrides.taskId ?? "task-1",
+    eventId: overrides.eventId ?? "event-1",
+    title: overrides.title ?? "Set rehearsal dates",
+    assigneeIds: overrides.assigneeIds ?? [],
+    eligibleRoles: overrides.eligibleRoles ?? ["organizer"],
+    assignmentMode: overrides.assignmentMode ?? "assigned",
+    reminderPolicy: overrides.reminderPolicy ?? "default",
+    status: overrides.status ?? "open",
+    visibility: overrides.visibility ?? "eligible_and_organizers",
+    verificationKind: overrides.verificationKind ?? "self_attest",
+    createdAt: overrides.createdAt ?? "2026-01-01T00:00:00.000Z",
+    createdBy: overrides.createdBy ?? "user-1",
+    updatedAt: overrides.updatedAt ?? "2026-01-01T00:00:00.000Z",
+    ...overrides
+  };
+}
+
+function makeContext(input?: { actor?: User; grants?: Grant[] }): AppRequestContext {
+  return {
+    actor: input?.actor ?? makeUser(),
+    grants: input?.grants ?? [makeGrant()],
+    cognitoGroups: ["organizer"],
+    requestId: "req-1",
+    sourceIp: "127.0.0.1"
+  };
+}
+
+function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
+  const state: MemoryState = {
+    users: seed?.users ?? new Map(),
+    grants: seed?.grants ?? new Map(),
+    events: seed?.events ?? new Map(),
+    expenses: seed?.expenses ?? new Map(),
+    sessions: seed?.sessions ?? new Map(),
+    presenters: seed?.presenters ?? new Map(),
+    tasks: seed?.tasks ?? new Map(),
+    notifications: seed?.notifications ?? new Map(),
+    comments: seed?.comments ?? new Map(),
+    audits: seed?.audits ?? new Map(),
+    sponsors: seed?.sponsors ?? new Map(),
+    sitePages: seed?.sitePages ?? new Map()
+  };
+
+  return {
+    async findUserById(userId) {
+      return state.users.get(userId);
+    },
+    async findUserByEmail(email) {
+      const normalized = email.toLowerCase();
+      return Array.from(state.users.values()).find(
+        (user) => user.email?.toLowerCase() === normalized
+      );
+    },
+    async findUserByAuthSubject(authSubject) {
+      return Array.from(state.users.values()).find((user) => user.authSubject === authSubject);
+    },
+    async listUsers() {
+      return Array.from(state.users.values());
+    },
+    async saveUser(user) {
+      state.users.set(user.userId, user);
+    },
+    async listGrantsForUser(userId) {
+      return [...(state.grants.get(userId) ?? [])];
+    },
+    async listAllGrants() {
+      return Array.from(state.grants.values()).flatMap((items) => items);
+    },
+    async saveGrant(grant) {
+      state.grants.set(grant.userId, [...(state.grants.get(grant.userId) ?? []), grant]);
+    },
+    async deleteGrant(userId, grantId) {
+      state.grants.set(
+        userId,
+        (state.grants.get(userId) ?? []).filter((grant) => grant.grantId !== grantId)
+      );
+    },
+    async findEventById(eventId) {
+      return state.events.get(eventId);
+    },
+    async listEvents() {
+      return Array.from(state.events.values());
+    },
+    async saveEvent(event) {
+      state.events.set(event.eventId, event);
+    },
+    async findExpenseById(expenseId) {
+      return state.expenses.get(expenseId);
+    },
+    async listExpenses() {
+      return Array.from(state.expenses.values());
+    },
+    async saveExpense(expense) {
+      state.expenses.set(expense.expenseId, expense);
+    },
+    async listEventItems(eventId) {
+      const event = state.events.get(eventId);
+      return [
+        ...(event
+          ? [{ PK: `EVENT#${eventId}`, SK: "META", entityType: "Event", data: event }]
+          : []),
+        ...(state.sessions.get(eventId) ?? []).map((session) => ({
+          PK: `EVENT#${eventId}`,
+          SK: `SESSION#${session.sessionId}`,
+          entityType: "Session",
+          data: session
+        })),
+        ...(state.presenters.get(eventId) ?? []).map((presenter) => ({
+          PK: `EVENT#${eventId}`,
+          SK: `PRESENTER#${presenter.userId}`,
+          entityType: "PresenterOnEvent",
+          data: presenter
+        })),
+        ...(state.tasks.get(eventId) ?? []).map((task) => ({
+          PK: `EVENT#${eventId}`,
+          SK: `TASK#${task.taskId}`,
+          entityType: "Task",
+          data: task
+        }))
+      ];
+    },
+    async listSessionsForEvent(eventId) {
+      return [...(state.sessions.get(eventId) ?? [])];
+    },
+    async findSession(eventId, sessionId) {
+      return (state.sessions.get(eventId) ?? []).find((session) => session.sessionId === sessionId);
+    },
+    async saveSession(session) {
+      const list = state.sessions.get(session.eventId) ?? [];
+      const filtered = list.filter((entry) => entry.sessionId !== session.sessionId);
+      state.sessions.set(session.eventId, [...filtered, session]);
+    },
+    async deleteSession(eventId, sessionId) {
+      state.sessions.set(
+        eventId,
+        (state.sessions.get(eventId) ?? []).filter((session) => session.sessionId !== sessionId)
+      );
+    },
+    async listPresentersForEvent(eventId) {
+      return [...(state.presenters.get(eventId) ?? [])];
+    },
+    async listPresentationsForUser(userId) {
+      return Array.from(state.presenters.values()).flatMap((items) =>
+        items.filter((item) => item.userId === userId)
+      );
+    },
+    async findPresenterOnEvent(eventId, userId) {
+      return (state.presenters.get(eventId) ?? []).find((presenter) => presenter.userId === userId);
+    },
+    async savePresenterOnEvent(record) {
+      const list = state.presenters.get(record.eventId) ?? [];
+      const filtered = list.filter((entry) => entry.userId !== record.userId);
+      state.presenters.set(record.eventId, [...filtered, record]);
+    },
+    async deletePresenterOnEvent(eventId, userId) {
+      state.presenters.set(
+        eventId,
+        (state.presenters.get(eventId) ?? []).filter((presenter) => presenter.userId !== userId)
+      );
+    },
+    async listTasksForEvent(eventId) {
+      return [...(state.tasks.get(eventId) ?? [])];
+    },
+    async listTasksNeedingReminder(beforeIso) {
+      return Array.from(state.tasks.values())
+        .flatMap((items) => items)
+        .filter(
+          (task) =>
+            typeof task.nextReminderAt === "string" &&
+            task.nextReminderAt <= beforeIso &&
+            ["open", "claimed", "in_progress"].includes(task.status)
+        );
+    },
+    async findTaskById(taskId) {
+      return Array.from(state.tasks.values())
+        .flatMap((items) => items)
+        .find((task) => task.taskId === taskId);
+    },
+    async saveTask(task) {
+      const list = state.tasks.get(task.eventId) ?? [];
+      const filtered = list.filter((entry) => entry.taskId !== task.taskId);
+      state.tasks.set(task.eventId, [...filtered, task]);
+    },
+    async deleteTask(taskId, eventId) {
+      state.tasks.set(
+        eventId,
+        (state.tasks.get(eventId) ?? []).filter((task) => task.taskId !== taskId)
+      );
+    },
+    async listNotificationsForUser(userId) {
+      return [...((state.notifications.get(userId) as NotificationDelivery[] | undefined) ?? [])];
+    },
+    async listQueuedNotifications() {
+      return [...state.notifications.values()]
+        .flat()
+        .filter((notification) => notification.state === "queued");
+    },
+    async saveNotification(notification) {
+      const existing =
+        (state.notifications.get(notification.userId) as NotificationDelivery[] | undefined) ?? [];
+      state.notifications.set(notification.userId, [
+        ...existing.filter((entry) => entry.notificationId !== notification.notificationId),
+        notification
+      ]);
+    },
+    async listComments(targetPk) {
+      return [...(state.comments.get(targetPk) ?? [])];
+    },
+    async listSponsors() {
+      return [...state.sponsors.values()];
+    },
+    async findSponsorById(sponsorId) {
+      return state.sponsors.get(sponsorId);
+    },
+    async saveSponsor(sponsor) {
+      state.sponsors.set(sponsor.sponsorId, sponsor);
+    },
+    async deleteSponsor(sponsorId) {
+      state.sponsors.delete(sponsorId);
+    },
+    async listSitePages() {
+      return [...state.sitePages.values()];
+    },
+    async findSitePage(pageId) {
+      return state.sitePages.get(pageId);
+    },
+    async saveSitePage(page) {
+      state.sitePages.set(page.pageId, page);
+    },
+    async saveComment(targetPk, comment) {
+      state.comments.set(targetPk, [...(state.comments.get(targetPk) ?? []), comment]);
+    },
+    async listAudit(entityType, entityId) {
+      return [...(state.audits.get(`${entityType}:${entityId}`) ?? [])];
+    },
+    async saveAudit(entry) {
+      const key = `${entry.entityType}:${entry.entityId}`;
+      state.audits.set(key, [...(state.audits.get(key) ?? []), entry]);
+    }
+  };
+}
+
+function createIdentityStub(): IdentityService {
+  return {
+    syncUser: vi.fn(async (_user: User, grants: Grant[]) => ({
+      accountExists: true,
+      groups: Array.from(new Set(grants.map((grant: Grant) => grant.role))).sort()
+    })),
+    inviteUser: vi.fn(async (_user: User, grants: Grant[]) => ({
+      accountExists: false,
+      invitationSent: true,
+      groups: Array.from(new Set(grants.map((grant: Grant) => grant.role))).sort()
+    })),
+    getAccount: vi.fn(async (_user: User, grants: Grant[]) => ({
+      accountExists: true,
+      enabled: true,
+      userStatus: "CONFIRMED",
+      groups: Array.from(new Set(grants.map((grant: Grant) => grant.role))).sort()
+    })),
+    resetPassword: vi.fn(async (_user: User, grants: Grant[]) => ({
+      accountExists: true,
+      enabled: true,
+      userStatus: "CONFIRMED",
+      passwordResetSent: true,
+      groups: Array.from(new Set(grants.map((grant: Grant) => grant.role))).sort()
+    })),
+    disableAccount: vi.fn(async (_user: User, grants: Grant[]) => ({
+      accountExists: true,
+      enabled: false,
+      userStatus: "CONFIRMED",
+      accountUpdated: true,
+      groups: Array.from(new Set(grants.map((grant: Grant) => grant.role))).sort()
+    })),
+    enableAccount: vi.fn(async (_user: User, grants: Grant[]) => ({
+      accountExists: true,
+      enabled: true,
+      userStatus: "CONFIRMED",
+      accountUpdated: true,
+      groups: Array.from(new Set(grants.map((grant: Grant) => grant.role))).sort()
+    }))
+  };
+}
+
+describe("app service MVP flows", () => {
+  beforeEach(() => {
+    vi.useRealTimers();
   });
 
-  it("rejects admin endpoint for non-admin", async () => {
-    const service = createAppService({
-      helloRepository: {
-        putHello: vi.fn(async () => ({ id: "1", createdAt: "", message: "" })),
-        getLatestHello: vi.fn(async () => undefined)
-      },
-      helloBroadcaster: {
-        broadcast: vi.fn(async () => undefined)
+  it("creates an event and seeds default event tasks", async () => {
+    const repository = createMemoryRepository({
+      users: new Map([["user-1", makeUser()]])
+    });
+    const service = createAppService(repository);
+
+    const result = await service.createEvent(makeContext(), {
+      slug: "v42",
+      isVolume: true,
+      volumeNumber: 42,
+      date: "2026-09-01T00:00:00.000Z",
+      venueName: "The Grey Eagle",
+      status: "planned"
+    });
+
+    expect(result.event.slug).toBe("v42");
+    expect(result.createdTasks.length).toBeGreaterThanOrEqual(3);
+
+    const storedTasks = await repository.listTasksForEvent(result.event.eventId);
+    expect(storedTasks.map((task) => task.templateId)).toContain("event-set-rehearsal-dates");
+    expect(storedTasks.map((task) => task.templateId)).toContain("event-poster-ready");
+  });
+
+  it("creates a stub presenter and grants presenter access plus presenter tasks on confirmation", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const service = createAppService(repository);
+
+    const result = await service.createPresenter(makeContext({ actor: organizer }), event.eventId, {
+      email: "speaker@example.org",
+      pipelineStatus: "confirmed",
+      displayName: "Speaker One"
+    });
+
+    expect(result.user.email).toBe("speaker@example.org");
+    expect(result.presenter.pipelineStatus).toBe("confirmed");
+
+    const grants = await repository.listGrantsForUser(result.user.userId);
+    expect(grants.some((grant) => grant.kind === "event" && grant.role === "presenter")).toBe(true);
+
+    const tasks = await repository.listTasksForEvent(event.eventId);
+    const presenterTasks = tasks.filter((task) => task.subjectUserId === result.user.userId);
+    expect(presenterTasks.map((task) => task.templateId)).toContain("presenter-submit-bio");
+    expect(presenterTasks.map((task) => task.templateId)).toContain("presenter-submit-photo");
+  });
+
+  it("requires a note to complete a verified poster task when no poster asset exists", async () => {
+    const organizer = makeUser();
+    const event = makeEvent({ posterAssetIds: [] });
+    const verifiedTask = makeTask({
+      taskId: "task-verified",
+      eventId: event.eventId,
+      templateId: "event-poster-ready",
+      verificationKind: "verified",
+      assigneeIds: [organizer.userId]
+    });
+
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]]),
+      tasks: new Map([[event.eventId, [verifiedTask]]])
+    });
+    const service = createAppService(repository);
+
+    await expect(
+      service.completeTask(makeContext({ actor: organizer }), verifiedTask.taskId, {})
+    ).rejects.toMatchObject({
+      code: "VERIFICATION_NOTE_REQUIRED"
+    } satisfies Partial<AppError>);
+
+    const result = await service.completeTask(
+      makeContext({ actor: organizer }),
+      verifiedTask.taskId,
+      {
+        note: "Using prior-year poster"
       }
+    );
+
+    expect(result.task.status).toBe("completed");
+    expect(result.task.completionEvidence?.note).toBe("Using prior-year poster");
+  });
+
+  it("lets a volunteer claim a claimable task visible through a standing grant", async () => {
+    const volunteer = makeUser({ userId: "user-volunteer", email: "vol@example.org" });
+    const event = makeEvent();
+    const task = makeTask({
+      taskId: "task-claimable",
+      eventId: event.eventId,
+      assignmentMode: "claimable",
+      eligibleRoles: ["volunteer"],
+      assigneeIds: []
+    });
+
+    const repository = createMemoryRepository({
+      users: new Map([[volunteer.userId, volunteer]]),
+      events: new Map([[event.eventId, event]]),
+      tasks: new Map([[event.eventId, [task]]])
+    });
+    const service = createAppService(repository);
+
+    const result = await service.claimTask(
+      makeContext({
+        actor: volunteer,
+        grants: [
+          makeGrant({
+            userId: volunteer.userId,
+            kind: "standing",
+            role: "volunteer",
+            grantId: "standing:volunteer"
+          })
+        ]
+      }),
+      task.taskId
+    );
+
+    expect(result.task.status).toBe("claimed");
+    expect(result.task.assigneeIds).toContain(volunteer.userId);
+  });
+
+  it("filters event tasks for a presenter down to subject-visible tasks", async () => {
+    const presenterUser = makeUser({ userId: "user-presenter", email: "presenter@example.org" });
+    const organizer = makeUser();
+    const event = makeEvent();
+    const visibleTask = makeTask({
+      taskId: "task-visible",
+      eventId: event.eventId,
+      subjectUserId: presenterUser.userId,
+      assigneeIds: [presenterUser.userId],
+      eligibleRoles: ["presenter"],
+      visibility: "subject_and_organizers"
+    });
+    const hiddenTask = makeTask({
+      taskId: "task-hidden",
+      eventId: event.eventId,
+      assigneeIds: [organizer.userId],
+      eligibleRoles: ["organizer"],
+      visibility: "eligible_and_organizers"
+    });
+
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [presenterUser.userId, presenterUser]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      tasks: new Map([[event.eventId, [visibleTask, hiddenTask]]])
+    });
+    const service = createAppService(repository);
+
+    const result = await service.listTasks(
+      makeContext({
+        actor: presenterUser,
+        grants: [
+          makeGrant({
+            userId: presenterUser.userId,
+            kind: "event",
+            role: "presenter",
+            eventId: event.eventId,
+            grantId: `event:${event.eventId}:presenter`
+          })
+        ]
+      }),
+      event.eventId,
+      {}
+    );
+
+    expect(result.tasks.map((task) => task.taskId)).toEqual([visibleTask.taskId]);
+  });
+
+  it("lets a presenter update their own event profile fields", async () => {
+    const presenterUser = makeUser({ userId: "user-presenter", email: "presenter@example.org" });
+    const event = makeEvent();
+    const presenter = makePresenter({
+      eventId: event.eventId,
+      userId: presenterUser.userId,
+      pipelineStatus: "confirmed",
+      includeInProgram: true
+    });
+
+    const repository = createMemoryRepository({
+      users: new Map([[presenterUser.userId, presenterUser]]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [presenter]]])
+    });
+    const service = createAppService(repository);
+
+    const result = await service.patchPresenterMeEvent(
+      makeContext({
+        actor: presenterUser,
+        grants: [
+          makeGrant({
+            userId: presenterUser.userId,
+            kind: "event",
+            role: "presenter",
+            eventId: event.eventId,
+            grantId: `event:${event.eventId}:presenter`
+          })
+        ]
+      }),
+      event.eventId,
+      {
+        programDisplayName: "Speaker One",
+        preferredPronouns: "they/them",
+        bio: "Short presenter bio",
+        headshotUrl: "https://example.org/photo.jpg",
+        socialLinks: { instagram: "speakergram" },
+        presentationUploadUrl: "https://example.org/upload",
+        externalPresentationUrl: "https://example.org/slides.pdf",
+        rsvpBySession: { sessionA: "yes" },
+        dietaryRestrictions: "Vegetarian",
+        videoProofApproved: true
+      }
+    );
+
+    expect(result.presenter.programDisplayName).toBe("Speaker One");
+    expect(result.presenter.preferredPronouns).toBe("they/them");
+    expect(result.presenter.bio).toBe("Short presenter bio");
+    expect(result.presenter.headshotUrl).toBe("https://example.org/photo.jpg");
+    expect(result.presenter.socialLinks?.instagram).toBe("speakergram");
+    expect(result.presenter.presentationUploadUrl).toBe("https://example.org/upload");
+    expect(result.presenter.externalPresentationUrl).toBe("https://example.org/slides.pdf");
+    expect(result.presenter.rsvpBySession).toEqual({ sessionA: "yes" });
+    expect(result.presenter.dietaryRestrictions).toBe("Vegetarian");
+    expect(result.presenter.videoProofApprovedAt).toBeTruthy();
+  });
+
+  it("invites a user through the identity service and records audit state", async () => {
+    const organizer = makeUser();
+    const invited = makeUser({ userId: "user-invite", email: "invitee@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [invited.userId, invited]
+      ]),
+      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+    });
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+
+    const result = await service.inviteUser(makeContext({ actor: organizer }), invited.userId);
+
+    expect(result.invitationSent).toBe(true);
+    expect(result.groups).toContain("organizer");
+    expect(identity.inviteUser).toHaveBeenCalledWith(invited, expect.any(Array));
+  });
+
+  it("reads a user's Cognito account state through the identity service", async () => {
+    const organizer = makeUser();
+    const invited = makeUser({ userId: "user-invite", email: "invitee@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [invited.userId, invited]
+      ]),
+      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+    });
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+
+    const result = await service.getUserAccount(makeContext({ actor: organizer }), invited.userId);
+
+    expect(result.accountExists).toBe(true);
+    expect(result.userStatus).toBe("CONFIRMED");
+    expect(identity.getAccount).toHaveBeenCalledWith(invited, expect.any(Array));
+  });
+
+  it("triggers a password reset email through the identity service", async () => {
+    const organizer = makeUser();
+    const invited = makeUser({ userId: "user-invite", email: "invitee@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [invited.userId, invited]
+      ]),
+      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+    });
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+
+    const result = await service.resetUserPassword(
+      makeContext({ actor: organizer }),
+      invited.userId
+    );
+
+    expect(result.passwordResetSent).toBe(true);
+    expect(identity.resetPassword).toHaveBeenCalledWith(invited, expect.any(Array));
+  });
+
+  it("disables a user's Cognito account through the identity service", async () => {
+    const organizer = makeUser();
+    const invited = makeUser({ userId: "user-invite", email: "invitee@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [invited.userId, invited]
+      ]),
+      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+    });
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+
+    const result = await service.disableUserAccount(
+      makeContext({ actor: organizer }),
+      invited.userId
+    );
+
+    expect(result.accountUpdated).toBe(true);
+    expect(result.enabled).toBe(false);
+    expect(identity.disableAccount).toHaveBeenCalledWith(invited, expect.any(Array));
+  });
+
+  it("enables a user's Cognito account through the identity service", async () => {
+    const organizer = makeUser();
+    const invited = makeUser({ userId: "user-invite", email: "invitee@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [invited.userId, invited]
+      ]),
+      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+    });
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+
+    const result = await service.enableUserAccount(
+      makeContext({ actor: organizer }),
+      invited.userId
+    );
+
+    expect(result.accountUpdated).toBe(true);
+    expect(result.enabled).toBe(true);
+    expect(identity.enableAccount).toHaveBeenCalledWith(invited, expect.any(Array));
+  });
+
+  it("grants presenter access on invitation and syncs identity groups", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const presenterUser = makeUser({ userId: "user-2", email: "speaker@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [presenterUser.userId, presenterUser]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [makePresenter({ userId: presenterUser.userId })]]])
+    });
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+
+    const result = await service.invitePresenter(
+      makeContext({ actor: organizer }),
+      event.eventId,
+      presenterUser.userId
+    );
+
+    expect(result.presenter.pipelineStatus).toBe("invited");
+    const grants = await repository.listGrantsForUser(presenterUser.userId);
+    expect(grants.some((grant) => grant.role === "presenter" && grant.kind === "event")).toBe(true);
+    expect(identity.inviteUser).toHaveBeenCalledWith(presenterUser, expect.any(Array));
+  });
+
+  it("reorders presenters and assigns padded order indexes", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([
+        [
+          event.eventId,
+          [
+            makePresenter({ userId: "user-a", orderIndex: "001" }),
+            makePresenter({ userId: "user-b", orderIndex: "002" }),
+            makePresenter({ userId: "user-c", orderIndex: "003" })
+          ]
+        ]
+      ])
+    });
+    const service = createAppService(repository);
+
+    const result = await service.reorderPresenters(
+      makeContext({ actor: organizer }),
+      event.eventId,
+      { userIds: ["user-c", "user-a", "user-b"] }
+    );
+
+    expect(result.presenters.map((presenter) => presenter.userId)).toEqual([
+      "user-c",
+      "user-a",
+      "user-b"
+    ]);
+    expect(result.presenters.map((presenter) => presenter.orderIndex)).toEqual([
+      "001",
+      "002",
+      "003"
+    ]);
+
+    const stored = await repository.listPresentersForEvent(event.eventId);
+    expect(stored.find((presenter) => presenter.userId === "user-c")?.orderIndex).toBe("001");
+  });
+
+  it("rejects reorders containing unknown presenters", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [makePresenter({ userId: "user-a" })]]])
+    });
+    const service = createAppService(repository);
+
+    await expect(
+      service.reorderPresenters(makeContext({ actor: organizer }), event.eventId, {
+        userIds: ["user-a", "user-unknown"]
+      })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
+  it("manages sponsors and site pages for the public site", async () => {
+    const organizer = makeUser();
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+
+    const created = await service.createSponsor(context, {
+      name: "Grey Eagle",
+      tier: "venue",
+      url: "https://thegreyeagle.com"
+    });
+    expect(created.sponsor.active).toBe(true);
+
+    const patched = await service.patchSponsor(context, created.sponsor.sponsorId, {
+      active: false
+    });
+    expect(patched.sponsor.active).toBe(false);
+
+    const page = await service.putSitePage(context, "what-is-pechakucha", {
+      title: "What is PechaKucha?",
+      bodyHtml: "<p>20 slides x 20 seconds</p>",
+      published: true
+    });
+    expect(page.page.published).toBe(true);
+
+    const pages = await service.listSitePages(context);
+    expect(pages.pages.map((entry) => entry.pageId)).toEqual(["what-is-pechakucha"]);
+
+    await expect(
+      service.putSitePage(context, "not-a-real-page", { title: "Nope" })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+
+    await service.deleteSponsor(context, created.sponsor.sponsorId);
+    const sponsors = await service.listSponsors(context);
+    expect(sponsors.sponsors).toHaveLength(0);
+  });
+
+  it("toggles program publishing through patchEvent", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+
+    const published = await service.patchEvent(context, event.eventId, {
+      programPublished: true,
+      publicDescription: "Come see nine speakers",
+      posterImageUrl: "https://uploads.example.org/poster.png"
+    });
+    expect(published.event.programPublishedAt).toBeTruthy();
+    expect(published.event.publicDescription).toBe("Come see nine speakers");
+
+    const unpublished = await service.patchEvent(context, event.eventId, {
+      programPublished: false
+    });
+    expect(unpublished.event.programPublishedAt).toBeUndefined();
+  });
+
+  it("redacts operational presenter fields for non-organizer participants", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const peer = makePresenter({
+      userId: "user-peer",
+      pipelineStatus: "confirmed",
+      programDisplayName: "Peer Presenter",
+      bio: "<p>Hi</p>",
+      headshotUrl: "https://uploads.example.org/public/headshot.jpg",
+      orderIndex: "001",
+      rsvpBySession: { "session-1": "yes" },
+      dietaryRestrictions: "Vegan",
+      internalNotes: "internal",
+      emceeNotes: "say it right",
+      oneDriveTemplateUrl: "https://1drv.ms/edit-link",
+      presentationUploadUrl: "s3-private://private/presenter-assets/e/u/presentation/1-deck.pptx",
+      mailingListPreferences: { general: true }
+    });
+    const viewerUser = makeUser({ userId: "user-viewer", email: "viewer@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [viewerUser.userId, viewerUser]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [peer]]])
+    });
+    const service = createAppService(repository);
+
+    const presenterView = await service.listPresenters(
+      makeContext({
+        actor: viewerUser,
+        grants: [
+          makeGrant({
+            userId: viewerUser.userId,
+            kind: "event",
+            role: "presenter",
+            eventId: event.eventId,
+            grantId: `event:${event.eventId}:presenter`
+          })
+        ]
+      }),
+      event.eventId
+    );
+
+    const record = presenterView.presenters[0]!;
+    expect(record.programDisplayName).toBe("Peer Presenter");
+    expect(record.bio).toBe("<p>Hi</p>");
+    expect(record.rsvpBySession).toBeUndefined();
+    expect(record.dietaryRestrictions).toBeUndefined();
+    expect(record.internalNotes).toBeUndefined();
+    expect(record.emceeNotes).toBeUndefined();
+    expect(record.oneDriveTemplateUrl).toBeUndefined();
+    expect(record.presentationUploadUrl).toBeUndefined();
+    expect(record.mailingListPreferences).toBeUndefined();
+    expect(record.invitedAt).toBeUndefined();
+
+    const emceeView = await service.listPresenters(
+      makeContext({
+        actor: viewerUser,
+        grants: [
+          makeGrant({
+            userId: viewerUser.userId,
+            kind: "event",
+            role: "emcee",
+            eventId: event.eventId,
+            grantId: `event:${event.eventId}:emcee`
+          })
+        ]
+      }),
+      event.eventId
+    );
+    expect(emceeView.presenters[0]?.emceeNotes).toBe("say it right");
+    expect(emceeView.presenters[0]?.oneDriveTemplateUrl).toBeUndefined();
+
+    const organizerView = await service.listPresenters(
+      makeContext({ actor: organizer }),
+      event.eventId
+    );
+    expect(organizerView.presenters[0]?.oneDriveTemplateUrl).toBe("https://1drv.ms/edit-link");
+  });
+
+  it("hides subject-scoped tasks from other eligible-role holders", async () => {
+    const subjectUser = makeUser({ userId: "user-subject", email: "subject@example.org" });
+    const otherPresenter = makeUser({ userId: "user-other", email: "other@example.org" });
+    const event = makeEvent();
+    const subjectTask = makeTask({
+      taskId: "task-subject",
+      eventId: event.eventId,
+      eligibleRoles: ["presenter"],
+      subjectUserId: subjectUser.userId,
+      visibility: "subject_and_organizers"
+    });
+    const sharedTask = makeTask({
+      taskId: "task-shared",
+      eventId: event.eventId,
+      eligibleRoles: ["presenter"],
+      visibility: "eligible_and_organizers"
+    });
+
+    const repository = createMemoryRepository({
+      users: new Map([
+        [subjectUser.userId, subjectUser],
+        [otherPresenter.userId, otherPresenter]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      tasks: new Map([[event.eventId, [subjectTask, sharedTask]]])
+    });
+    const service = createAppService(repository);
+
+    const presenterGrant = (userId: string) =>
+      makeGrant({
+        userId,
+        kind: "event" as const,
+        role: "presenter" as const,
+        eventId: event.eventId,
+        grantId: `event:${event.eventId}:presenter`
+      });
+
+    const otherView = await service.listTasks(
+      makeContext({ actor: otherPresenter, grants: [presenterGrant(otherPresenter.userId)] }),
+      event.eventId,
+      {}
+    );
+    expect(otherView.tasks.map((task) => task.taskId)).toEqual(["task-shared"]);
+
+    const subjectView = await service.listTasks(
+      makeContext({ actor: subjectUser, grants: [presenterGrant(subjectUser.userId)] }),
+      event.eventId,
+      {}
+    );
+    expect(subjectView.tasks.map((task) => task.taskId).sort()).toEqual([
+      "task-shared",
+      "task-subject"
+    ]);
+  });
+
+  it("provisions a OneDrive template, stores the link, and notifies onboarded presenters", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const presenterUser = makeUser({ userId: "user-2", displayName: "Pat Smith" });
+    const presenter = makePresenter({ userId: "user-2", pipelineStatus: "confirmed" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [presenterUser.userId, presenterUser]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [presenter]]])
+    });
+
+    const notifications = {
+      queueAssignmentNotifications: vi.fn(async () => {}),
+      queuePresenterSubmissionNotifications: vi.fn(async () => {}),
+      queuePresenterTemplateNotification: vi.fn(async () => ({ queuedNotificationCount: 1 })),
+      queueRehearsalSummaryNotifications: vi.fn(async () => ({
+        processedSessionCount: 0,
+        queuedNotificationCount: 0
+      })),
+      previewRehearsalSummaries: vi.fn(async () => []),
+      dispatchDueReminders: vi.fn(async () => ({
+        processedTaskCount: 0,
+        queuedNotificationCount: 0
+      })),
+      dispatchUpcomingRehearsalSummaries: vi.fn(async () => ({
+        processedSessionCount: 0,
+        queuedNotificationCount: 0
+      }))
+    };
+
+    const onedrive = {
+      isConfigured: () => true,
+      provisionPresenterTemplate: vi.fn(async () => ({
+        fileName: "PechaKucha-v42-Pat.pptx",
+        folderName: "PechaKucha-v42",
+        itemId: "item-1",
+        shareUrl: "https://1drv.ms/share/abc"
+      }))
+    };
+
+    const service = createAppService(repository, notifications, undefined, undefined, onedrive);
+    const result = await service.provisionPresenterTemplate(
+      makeContext({ actor: organizer }),
+      event.eventId,
+      presenterUser.userId
+    );
+
+    expect(result.presenter.oneDriveTemplateUrl).toBe("https://1drv.ms/share/abc");
+    expect(result.presenter.oneDriveTemplateFileName).toBe("PechaKucha-v42-Pat.pptx");
+    expect(result.presenter.oneDriveTemplateNotifiedAt).toBeTruthy();
+    expect(result.notificationQueued).toBe(true);
+    expect(notifications.queuePresenterTemplateNotification).toHaveBeenCalled();
+
+    const stored = await repository.findPresenterOnEvent(event.eventId, presenterUser.userId);
+    expect(stored?.oneDriveTemplateUrl).toBe("https://1drv.ms/share/abc");
+  });
+
+  it("defers the template notification until the presenter is invited", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const presenterUser = makeUser({ userId: "user-2", displayName: "Pat Smith" });
+    const presenter = makePresenter({ userId: "user-2", pipelineStatus: "prospective" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [presenterUser.userId, presenterUser]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [presenter]]])
+    });
+
+    const queueTemplate = vi.fn(async () => ({ queuedNotificationCount: 1 }));
+    const notifications = {
+      queueAssignmentNotifications: vi.fn(async () => {}),
+      queuePresenterSubmissionNotifications: vi.fn(async () => {}),
+      queuePresenterTemplateNotification: queueTemplate,
+      queueRehearsalSummaryNotifications: vi.fn(async () => ({
+        processedSessionCount: 0,
+        queuedNotificationCount: 0
+      })),
+      previewRehearsalSummaries: vi.fn(async () => []),
+      dispatchDueReminders: vi.fn(async () => ({
+        processedTaskCount: 0,
+        queuedNotificationCount: 0
+      })),
+      dispatchUpcomingRehearsalSummaries: vi.fn(async () => ({
+        processedSessionCount: 0,
+        queuedNotificationCount: 0
+      }))
+    };
+
+    const onedrive = {
+      isConfigured: () => true,
+      provisionPresenterTemplate: vi.fn(async () => ({
+        fileName: "PechaKucha-v42-Pat.pptx",
+        folderName: "PechaKucha-v42",
+        itemId: "item-1",
+        shareUrl: "https://1drv.ms/share/abc"
+      }))
+    };
+
+    const service = createAppService(repository, notifications, undefined, undefined, onedrive);
+    const context = makeContext({ actor: organizer });
+
+    // Provisioning for a prospective presenter stores the link but must not notify.
+    const provisioned = await service.provisionPresenterTemplate(
+      context,
+      event.eventId,
+      presenterUser.userId
+    );
+    expect(provisioned.notificationQueued).toBe(false);
+    expect(queueTemplate).not.toHaveBeenCalled();
+
+    // The invite fast-follows with the template notification.
+    const invited = await service.invitePresenter(context, event.eventId, presenterUser.userId);
+    expect(queueTemplate).toHaveBeenCalledTimes(1);
+    expect(invited.presenter.oneDriveTemplateNotifiedAt).toBeTruthy();
+
+    // A second invite (resend) does not re-notify.
+    await service.invitePresenter(context, event.eventId, presenterUser.userId);
+    expect(queueTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects template provisioning when OneDrive is not configured", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const presenter = makePresenter({ userId: "user-2" });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        ["user-2", makeUser({ userId: "user-2" })]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [presenter]]])
+    });
+    const service = createAppService(repository, undefined, undefined, undefined, {
+      isConfigured: () => false,
+      provisionPresenterTemplate: vi.fn()
     });
 
     await expect(
-      service.getAdmin({
-        identity: {
-          username: "user@example.org",
-          roles: ["user"]
-        }
-      })
-    ).rejects.toThrow("Admin role required");
+      service.provisionPresenterTemplate(makeContext({ actor: organizer }), event.eventId, "user-2")
+    ).rejects.toMatchObject({ code: "ONEDRIVE_NOT_CONFIGURED" });
+  });
+
+  it("re-runs mailchimp sync for a presenter and records the result", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const presenterUser = makeUser({ userId: "user-2", email: "speaker@example.org" });
+    const presenter = makePresenter({
+      userId: presenterUser.userId,
+      mailingListPreferences: { general: true, lastError: "previous failure" }
+    });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [presenterUser.userId, presenterUser]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [presenter]]])
+    });
+    const mailchimp = {
+      isConfigured: () => true,
+      syncPresenterPreferences: vi.fn(async () => ({ syncedAt: "2026-07-11T00:00:00.000Z" }))
+    };
+    const service = createAppService(repository, undefined, undefined, mailchimp);
+
+    const result = await service.syncPresenterMailchimp(
+      makeContext({ actor: organizer }),
+      event.eventId,
+      presenterUser.userId
+    );
+
+    expect(result.configured).toBe(true);
+    expect(result.presenter.mailingListPreferences?.syncedAt).toBe("2026-07-11T00:00:00.000Z");
+    expect(result.presenter.mailingListPreferences?.lastError).toBeUndefined();
+    expect(mailchimp.syncPresenterPreferences).toHaveBeenCalled();
+  });
+
+  it("reports skip reasons when mailchimp sync is not applicable", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const presenterUser = makeUser({ userId: "user-2", email: "speaker@example.org" });
+    const presenter = makePresenter({ userId: presenterUser.userId });
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [presenterUser.userId, presenterUser]
+      ]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [presenter]]])
+    });
+    const mailchimp = {
+      isConfigured: () => false,
+      syncPresenterPreferences: vi.fn(async () => ({
+        skippedReason: "mailchimp is not configured for this deployment"
+      }))
+    };
+    const service = createAppService(repository, undefined, undefined, mailchimp);
+
+    const result = await service.syncPresenterMailchimp(
+      makeContext({ actor: organizer }),
+      event.eventId,
+      presenterUser.userId
+    );
+
+    expect(result.configured).toBe(false);
+    expect(result.skippedReason).toContain("not configured");
   });
 });

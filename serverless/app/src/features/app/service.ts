@@ -1,0 +1,2831 @@
+import { conflict, notFound, badRequest, forbidden } from "../../shared/app-error";
+import { makeId } from "../../shared/ids";
+import { addDays, nowIso } from "../../shared/time";
+import {
+  assertEnumValue,
+  optionalArrayOfStrings,
+  optionalBoolean,
+  optionalRecord,
+  optionalString,
+  requireString
+} from "../../shared/validation";
+import {
+  hasEventRole,
+  requireAdmin,
+  requireEventAccess,
+  requireOrganizer,
+  requireOwnerOrOrganizer
+} from "../auth/access";
+import type { IdentityService } from "../auth/identity";
+import type { AppRepository } from "../data/repository";
+import type { MailchimpService } from "../integrations/mailchimp-service";
+import type { OneDriveService } from "../integrations/onedrive-service";
+import type { NotificationService } from "../notifications/service";
+import { grantIdFor, userPk } from "../domain/keys";
+import {
+  computeInitialReminderAt,
+  computeTaskDueDate,
+  eventTaskTemplates,
+  presenterTaskTemplates
+} from "../domain/task-templates";
+import type {
+  AppRequestContext,
+  AuditEntry,
+  CommentRecord,
+  EventDashboard,
+  EventRecord,
+  ExpenseRecord,
+  ExpenseTransferRecord,
+  EventRole,
+  Grant,
+  MailingListPreferences,
+  PresenterOnEvent,
+  Role,
+  SessionRecord,
+  SitePageRecord,
+  SponsorRecord,
+  TaskRecord,
+  User
+} from "../domain/types";
+import {
+  allRoles,
+  commentVisibilities,
+  eventRoles,
+  eventStatuses,
+  expenseStatuses,
+  grantKinds,
+  presenterPipelineStatuses,
+  sessionKinds,
+  sitePageIds,
+  taskAssignmentModes,
+  taskStatuses,
+  userStatuses,
+  verificationKinds
+} from "../domain/types";
+
+export interface AppService {
+  getMe(context: AppRequestContext): Promise<{ ok: true; user: User; grants: Grant[] }>;
+  patchMe(
+    context: AppRequestContext,
+    body: unknown
+  ): Promise<{ ok: true; user: User; grants: Grant[] }>;
+  listUsers(
+    context: AppRequestContext,
+    query: Record<string, string | undefined>
+  ): Promise<{ ok: true; users: User[] }>;
+  createUser(context: AppRequestContext, body: unknown): Promise<{ ok: true; user: User }>;
+  inviteUser(
+    context: AppRequestContext,
+    userId: string
+  ): Promise<{ ok: true; user: User; invitationSent: boolean; groups: string[] }>;
+  getUserAccount(
+    context: AppRequestContext,
+    userId: string
+  ): Promise<{
+    ok: true;
+    user: User;
+    accountExists: boolean;
+    enabled?: boolean;
+    userStatus?: string;
+    groups: string[];
+  }>;
+  resetUserPassword(
+    context: AppRequestContext,
+    userId: string
+  ): Promise<{
+    ok: true;
+    user: User;
+    passwordResetSent: boolean;
+    accountExists: boolean;
+    enabled?: boolean;
+    userStatus?: string;
+    groups: string[];
+  }>;
+  disableUserAccount(
+    context: AppRequestContext,
+    userId: string
+  ): Promise<{
+    ok: true;
+    user: User;
+    accountUpdated: boolean;
+    accountExists: boolean;
+    enabled?: boolean;
+    userStatus?: string;
+    groups: string[];
+  }>;
+  enableUserAccount(
+    context: AppRequestContext,
+    userId: string
+  ): Promise<{
+    ok: true;
+    user: User;
+    accountUpdated: boolean;
+    accountExists: boolean;
+    enabled?: boolean;
+    userStatus?: string;
+    groups: string[];
+  }>;
+  getUser(
+    context: AppRequestContext,
+    userId: string
+  ): Promise<{ ok: true; user: User; grants: Grant[] }>;
+  patchUser(
+    context: AppRequestContext,
+    userId: string,
+    body: unknown
+  ): Promise<{ ok: true; user: User }>;
+  issueGrant(
+    context: AppRequestContext,
+    userId: string,
+    body: unknown
+  ): Promise<{ ok: true; grant: Grant }>;
+  revokeGrant(context: AppRequestContext, userId: string, grantId: string): Promise<{ ok: true }>;
+  deactivateUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
+  archiveUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
+  listUserComments(
+    context: AppRequestContext,
+    userId: string
+  ): Promise<{ ok: true; comments: CommentRecord[] }>;
+  addUserComment(
+    context: AppRequestContext,
+    userId: string,
+    body: unknown
+  ): Promise<{ ok: true; comment: CommentRecord }>;
+  listEvents(
+    context: AppRequestContext,
+    query: Record<string, string | undefined>
+  ): Promise<{ ok: true; events: EventRecord[] }>;
+  createEvent(
+    context: AppRequestContext,
+    body: unknown
+  ): Promise<{ ok: true; event: EventRecord; createdTasks: TaskRecord[] }>;
+  getEvent(context: AppRequestContext, eventId: string): Promise<{ ok: true; event: EventRecord }>;
+  patchEvent(
+    context: AppRequestContext,
+    eventId: string,
+    body: unknown
+  ): Promise<{ ok: true; event: EventRecord }>;
+  cancelEvent(
+    context: AppRequestContext,
+    eventId: string
+  ): Promise<{ ok: true; event: EventRecord; dismissedTaskCount: number }>;
+  archiveEvent(
+    context: AppRequestContext,
+    eventId: string
+  ): Promise<{ ok: true; event: EventRecord }>;
+  listSessions(
+    context: AppRequestContext,
+    eventId: string
+  ): Promise<{ ok: true; sessions: SessionRecord[] }>;
+  createSession(
+    context: AppRequestContext,
+    eventId: string,
+    body: unknown
+  ): Promise<{ ok: true; session: SessionRecord }>;
+  patchSession(
+    context: AppRequestContext,
+    eventId: string,
+    sessionId: string,
+    body: unknown
+  ): Promise<{ ok: true; session: SessionRecord }>;
+  deleteSession(
+    context: AppRequestContext,
+    eventId: string,
+    sessionId: string
+  ): Promise<{ ok: true }>;
+  listPresenters(
+    context: AppRequestContext,
+    eventId: string
+  ): Promise<{ ok: true; presenters: PresenterOnEvent[] }>;
+  createPresenter(
+    context: AppRequestContext,
+    eventId: string,
+    body: unknown
+  ): Promise<{ ok: true; presenter: PresenterOnEvent; user: User }>;
+  patchPresenter(
+    context: AppRequestContext,
+    eventId: string,
+    userId: string,
+    body: unknown
+  ): Promise<{ ok: true; presenter: PresenterOnEvent }>;
+  deletePresenter(
+    context: AppRequestContext,
+    eventId: string,
+    userId: string
+  ): Promise<{ ok: true }>;
+  syncPresenterMailchimp(
+    context: AppRequestContext,
+    eventId: string,
+    userId: string
+  ): Promise<{
+    ok: true;
+    presenter: PresenterOnEvent;
+    configured: boolean;
+    skippedReason?: string;
+  }>;
+  reorderPresenters(
+    context: AppRequestContext,
+    eventId: string,
+    body: unknown
+  ): Promise<{ ok: true; presenters: PresenterOnEvent[] }>;
+  provisionPresenterTemplate(
+    context: AppRequestContext,
+    eventId: string,
+    userId: string
+  ): Promise<{
+    ok: true;
+    presenter: PresenterOnEvent;
+    notificationQueued: boolean;
+  }>;
+  invitePresenter(
+    context: AppRequestContext,
+    eventId: string,
+    userId: string
+  ): Promise<{
+    ok: true;
+    presenter: PresenterOnEvent;
+    invitationRecorded: true;
+    invitationSent: boolean;
+    groups: string[];
+  }>;
+  listTasks(
+    context: AppRequestContext,
+    eventId: string,
+    query: Record<string, string | undefined>
+  ): Promise<{ ok: true; tasks: TaskRecord[] }>;
+  createTask(
+    context: AppRequestContext,
+    eventId: string,
+    body: unknown
+  ): Promise<{ ok: true; task: TaskRecord }>;
+  patchTask(
+    context: AppRequestContext,
+    taskId: string,
+    body: unknown
+  ): Promise<{ ok: true; task: TaskRecord }>;
+  claimTask(context: AppRequestContext, taskId: string): Promise<{ ok: true; task: TaskRecord }>;
+  completeTask(
+    context: AppRequestContext,
+    taskId: string,
+    body: unknown
+  ): Promise<{ ok: true; task: TaskRecord }>;
+  dismissTask(
+    context: AppRequestContext,
+    taskId: string,
+    body: unknown
+  ): Promise<{ ok: true; task: TaskRecord }>;
+  getEventDashboard(
+    context: AppRequestContext,
+    eventId: string
+  ): Promise<{ ok: true; dashboard: EventDashboard }>;
+  getRosterMatrix(
+    context: AppRequestContext,
+    eventId: string
+  ): Promise<{
+    ok: true;
+    presenters: PresenterOnEvent[];
+    taskColumns: string[];
+    rows: Array<Record<string, unknown>>;
+  }>;
+  listAudit(
+    context: AppRequestContext,
+    query: Record<string, string | undefined>
+  ): Promise<{ ok: true; entries: AuditEntry[] }>;
+  listExpenses(context: AppRequestContext): Promise<{ ok: true; expenses: ExpenseRecord[] }>;
+  createExpense(
+    context: AppRequestContext,
+    body: unknown
+  ): Promise<{ ok: true; expense: ExpenseRecord }>;
+  patchExpense(
+    context: AppRequestContext,
+    expenseId: string,
+    body: unknown
+  ): Promise<{ ok: true; expense: ExpenseRecord }>;
+  listPresenterMeEvents(
+    context: AppRequestContext
+  ): Promise<{ ok: true; events: Array<{ event: EventRecord; presenter: PresenterOnEvent }> }>;
+  patchPresenterMeEvent(
+    context: AppRequestContext,
+    eventId: string,
+    body: unknown
+  ): Promise<{ ok: true; user: User; presenter: PresenterOnEvent }>;
+  listSponsors(context: AppRequestContext): Promise<{ ok: true; sponsors: SponsorRecord[] }>;
+  createSponsor(
+    context: AppRequestContext,
+    body: unknown
+  ): Promise<{ ok: true; sponsor: SponsorRecord }>;
+  patchSponsor(
+    context: AppRequestContext,
+    sponsorId: string,
+    body: unknown
+  ): Promise<{ ok: true; sponsor: SponsorRecord }>;
+  deleteSponsor(context: AppRequestContext, sponsorId: string): Promise<{ ok: true }>;
+  listSitePages(context: AppRequestContext): Promise<{ ok: true; pages: SitePageRecord[] }>;
+  putSitePage(
+    context: AppRequestContext,
+    pageId: string,
+    body: unknown
+  ): Promise<{ ok: true; page: SitePageRecord }>;
+}
+
+function isOrganizer(context: AppRequestContext): boolean {
+  return context.grants.some(
+    (grant) => grant.kind === "org" && (grant.role === "organizer" || grant.role === "admin")
+  );
+}
+
+function sanitizeBio(value: string | undefined): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  if (value.length > 900) {
+    throw badRequest("VALIDATION_FAILED", "Field 'bio' must be 900 characters or fewer");
+  }
+
+  return value;
+}
+
+function sanitizeRichBio(value: string | undefined): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+
+  if (value.length > 900) {
+    throw badRequest("VALIDATION_FAILED", "Field 'bio' must be 900 characters or fewer");
+  }
+
+  return value;
+}
+
+function sanitizeSocialLinks(value: unknown): User["socialLinks"] | undefined {
+  const record = optionalRecord(value, "socialLinks");
+  if (!record) {
+    return undefined;
+  }
+
+  return {
+    instagram: optionalString(record.instagram, "socialLinks.instagram"),
+    bluesky: optionalString(record.bluesky, "socialLinks.bluesky"),
+    linkedin: optionalString(record.linkedin, "socialLinks.linkedin"),
+    website: optionalString(record.website, "socialLinks.website")
+  };
+}
+
+function mergeMailingListPreferences(
+  current: MailingListPreferences | undefined,
+  value: unknown
+): MailingListPreferences | undefined {
+  const record = optionalRecord(value, "mailingListPreferences");
+  if (!record) {
+    return current;
+  }
+
+  const general = optionalBoolean(record.general, "mailingListPreferences.general");
+  const presenterAlumni = optionalBoolean(
+    record.presenterAlumni,
+    "mailingListPreferences.presenterAlumni"
+  );
+
+  if (general == null && presenterAlumni == null) {
+    return current;
+  }
+
+  return {
+    general: general ?? current?.general ?? false,
+    presenterAlumni: presenterAlumni ?? current?.presenterAlumni ?? false,
+    syncedAt: current?.syncedAt,
+    lastError: current?.lastError
+  };
+}
+
+function changedSessionIds(
+  current: Record<string, string> | undefined,
+  next: Record<string, string> | undefined
+): string[] {
+  const sessionIds = new Set([...Object.keys(current ?? {}), ...Object.keys(next ?? {})]);
+  return Array.from(sessionIds).filter(
+    (sessionId) => (current?.[sessionId] ?? "") !== (next?.[sessionId] ?? "")
+  );
+}
+
+async function syncMailchimpPresenterPreferences(input: {
+  mailchimp?: MailchimpService;
+  user: User;
+  event: EventRecord;
+  presenter: PresenterOnEvent;
+}): Promise<PresenterOnEvent> {
+  if (!input.mailchimp || !input.presenter.mailingListPreferences) {
+    return input.presenter;
+  }
+
+  const result = await input.mailchimp.syncPresenterPreferences({
+    user: input.user,
+    event: input.event,
+    presenter: input.presenter
+  });
+
+  if (!result.syncedAt && !result.error) {
+    return input.presenter;
+  }
+
+  return {
+    ...input.presenter,
+    mailingListPreferences: {
+      ...input.presenter.mailingListPreferences,
+      syncedAt: result.syncedAt ?? input.presenter.mailingListPreferences.syncedAt,
+      lastError: result.error
+    }
+  };
+}
+
+function isOnboardedPresenter(presenter: PresenterOnEvent): boolean {
+  return presenter.pipelineStatus === "invited" || presenter.pipelineStatus === "confirmed";
+}
+
+/**
+ * Sends the "your template is ready" notification once communication is
+ * flowing for the presenter. Safe to call repeatedly: it no-ops until the
+ * presenter is onboarded and marks `oneDriveTemplateNotifiedAt` after
+ * queueing (the notification itself is also deduped by key).
+ */
+async function notifyPresenterTemplateIfReady(input: {
+  repository: AppRepository;
+  notifications?: NotificationService;
+  context: AppRequestContext;
+  event: EventRecord;
+  presenter: PresenterOnEvent;
+  user: User;
+}): Promise<PresenterOnEvent> {
+  const { repository, notifications, context, event, presenter, user } = input;
+
+  if (
+    !notifications ||
+    !presenter.oneDriveTemplateUrl ||
+    presenter.oneDriveTemplateNotifiedAt ||
+    !isOnboardedPresenter(presenter) ||
+    user.status !== "active"
+  ) {
+    return presenter;
+  }
+
+  await notifications.queuePresenterTemplateNotification(context, event, presenter, user);
+
+  const updated: PresenterOnEvent = {
+    ...presenter,
+    oneDriveTemplateNotifiedAt: nowIso(),
+    updatedAt: nowIso()
+  };
+  await repository.savePresenterOnEvent(updated, event.date);
+  return updated;
+}
+
+async function syncPresenterRsvpTask(
+  repository: AppRepository,
+  context: AppRequestContext,
+  event: EventRecord,
+  presenter: PresenterOnEvent
+): Promise<void> {
+  const sessions = await repository.listSessionsForEvent(event.eventId);
+  const rsvpSessions = sessions.filter(
+    (session) => session.kind.startsWith("rehearsal") && session.presenterRsvpDeadline
+  );
+  const hasRsvpDates = rsvpSessions.length > 0;
+  const allAnswered =
+    hasRsvpDates &&
+    rsvpSessions.every((session) => Boolean(presenter.rsvpBySession?.[session.sessionId]));
+  const dueDate = rsvpSessions.map((session) => session.presenterRsvpDeadline).sort()[0];
+  const sourceSession = rsvpSessions
+    .slice()
+    .sort((left, right) =>
+      String(left.presenterRsvpDeadline).localeCompare(String(right.presenterRsvpDeadline))
+    )[0];
+
+  const tasks = await repository.listTasksForEvent(event.eventId);
+  const rsvpTask = tasks.find(
+    (task) =>
+      task.subjectUserId === presenter.userId && task.templateId === "presenter-rsvp-rehearsals"
+  );
+
+  if (!hasRsvpDates) {
+    return;
+  }
+
+  if (rsvpTask) {
+    const desiredStatus = allAnswered ? "completed" : "open";
+    if (rsvpTask.status === desiredStatus && rsvpTask.dueDate === dueDate) {
+      return;
+    }
+
+    const updatedTask: TaskRecord = {
+      ...rsvpTask,
+      status: desiredStatus,
+      targetAnchor: "rsvp",
+      dueDate,
+      sourceEntityType: sourceSession ? "Session" : rsvpTask.sourceEntityType,
+      sourceEntityId: sourceSession?.sessionId ?? rsvpTask.sourceEntityId,
+      completedAt: desiredStatus === "completed" ? (rsvpTask.completedAt ?? nowIso()) : undefined,
+      completedBy:
+        desiredStatus === "completed" ? (rsvpTask.completedBy ?? presenter.userId) : undefined,
+      completionEvidence:
+        desiredStatus === "completed"
+          ? (rsvpTask.completionEvidence ?? { kind: "self_attest" })
+          : undefined,
+      updatedAt: nowIso()
+    };
+    await repository.saveTask(updatedTask);
+    await buildAudit(
+      repository,
+      context,
+      "Task",
+      updatedTask.taskId,
+      "update",
+      rsvpTask,
+      updatedTask
+    );
+    return;
+  }
+
+  const task: TaskRecord = {
+    taskId: makeId("task"),
+    eventId: event.eventId,
+    title: "RSVP to rehearsals",
+    description: "Update your rehearsal attendance status for this event.",
+    templateId: "presenter-rsvp-rehearsals",
+    generatorId: "generator:presenter-rsvp-rehearsals",
+    sourceEntityType: sourceSession ? "Session" : undefined,
+    sourceEntityId: sourceSession?.sessionId,
+    assigneeIds: [presenter.userId],
+    eligibleRoles: ["presenter"],
+    assignmentMode: "assigned",
+    dueDate,
+    reminderPolicy: "default",
+    status: allAnswered ? "completed" : "open",
+    completedAt: allAnswered ? nowIso() : undefined,
+    completedBy: allAnswered ? presenter.userId : undefined,
+    completionEvidence: allAnswered ? { kind: "self_attest" } : undefined,
+    subjectUserId: presenter.userId,
+    visibility: "subject_and_organizers",
+    verificationKind: "self_attest",
+    targetAnchor: "rsvp",
+    nextReminderAt: undefined,
+    reminderStepIndex: 0,
+    createdAt: nowIso(),
+    createdBy: context.actor.userId,
+    updatedAt: nowIso()
+  };
+  await repository.saveTask(task);
+  await buildAudit(repository, context, "Task", task.taskId, "create", undefined, task);
+}
+
+async function syncPresenterSubmissionTask(
+  repository: AppRepository,
+  context: AppRequestContext,
+  eventId: string,
+  userId: string,
+  templateId: "presenter-submit-bio" | "presenter-submit-photo",
+  isComplete: boolean
+): Promise<void> {
+  const tasks = await repository.listTasksForEvent(eventId);
+  const task = tasks.find(
+    (entry) => entry.subjectUserId === userId && entry.templateId === templateId
+  );
+
+  if (!task) {
+    return;
+  }
+
+  const desiredStatus = isComplete ? "completed" : "open";
+  if (task.status === desiredStatus) {
+    return;
+  }
+
+  const updated: TaskRecord = {
+    ...task,
+    status: desiredStatus,
+    completedAt: isComplete ? (task.completedAt ?? nowIso()) : undefined,
+    completedBy: isComplete ? (task.completedBy ?? userId) : undefined,
+    completionEvidence: isComplete
+      ? (task.completionEvidence ?? { kind: "self_attest" })
+      : undefined,
+    updatedAt: nowIso()
+  };
+  await repository.saveTask(updated);
+  await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
+}
+
+async function syncPresenterRsvpTasksForEvent(
+  repository: AppRepository,
+  context: AppRequestContext,
+  event: EventRecord
+): Promise<void> {
+  const presenters = (await repository.listPresentersForEvent(event.eventId)).filter(
+    (presenter) =>
+      presenter.pipelineStatus === "invited" || presenter.pipelineStatus === "confirmed"
+  );
+
+  for (const presenter of presenters) {
+    await syncPresenterRsvpTask(repository, context, event, presenter);
+  }
+}
+
+function toDisplayNameFromEmail(email: string): string {
+  const [local] = email.split("@");
+  return local || email;
+}
+
+function dedupeRoles(roles: string[] | undefined): Role[] {
+  const unique = Array.from(new Set(roles ?? []));
+  return unique.map((role) => assertEnumValue(role, "eligibleRoles", allRoles));
+}
+
+function dedupeStrings(values: string[] | undefined): string[] {
+  return Array.from(new Set(values ?? []));
+}
+
+function optionalNumber(value: unknown, field: string): number | undefined {
+  if (value == null) {
+    return undefined;
+  }
+
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw badRequest("VALIDATION_FAILED", `Field '${field}' must be a number`);
+  }
+
+  return value;
+}
+
+function currentUserCanSeeTask(
+  context: AppRequestContext,
+  eventId: string,
+  task: TaskRecord
+): boolean {
+  if (isOrganizer(context)) {
+    return true;
+  }
+
+  if (task.subjectUserId === context.actor.userId) {
+    return true;
+  }
+
+  if (task.assigneeIds.includes(context.actor.userId)) {
+    return true;
+  }
+
+  // Tasks scoped to a specific subject are only visible to that subject,
+  // its assignees, and organizers - regardless of eligible roles.
+  if (task.visibility === "subject_and_organizers") {
+    return false;
+  }
+
+  const eventRolesForUser = context.grants
+    .filter((grant) => {
+      if (grant.kind === "event" && grant.eventId === eventId) {
+        return true;
+      }
+
+      return grant.kind === "standing" && grant.role === "volunteer";
+    })
+    .map((grant) => grant.role);
+
+  return eventRolesForUser.some((role) => task.eligibleRoles.includes(role));
+}
+
+function canActOnTask(context: AppRequestContext, task: TaskRecord): boolean {
+  if (isOrganizer(context)) {
+    return true;
+  }
+
+  return (
+    task.subjectUserId === context.actor.userId || task.assigneeIds.includes(context.actor.userId)
+  );
+}
+
+async function buildAudit(
+  repository: AppRepository,
+  context: AppRequestContext,
+  entityType: string,
+  entityId: string,
+  action: string,
+  before: unknown,
+  after: unknown
+): Promise<void> {
+  await repository.saveAudit({
+    auditId: makeId("audit"),
+    actorUserId: context.actor.userId,
+    entityType,
+    entityId,
+    action,
+    before,
+    after,
+    timestamp: nowIso(),
+    requestContext: {
+      requestId: context.requestId,
+      ip: context.sourceIp,
+      source: "app"
+    }
+  });
+}
+
+async function requireEvent(repository: AppRepository, eventId: string): Promise<EventRecord> {
+  const event = await repository.findEventById(eventId);
+  if (!event || event.archivedAt) {
+    throw notFound("EVENT_NOT_FOUND", `Event '${eventId}' was not found`);
+  }
+
+  return event;
+}
+
+async function requireUser(repository: AppRepository, userId: string): Promise<User> {
+  const user = await repository.findUserById(userId);
+  if (!user) {
+    throw notFound("USER_NOT_FOUND", `User '${userId}' was not found`);
+  }
+
+  return user;
+}
+
+async function requirePresenter(
+  repository: AppRepository,
+  eventId: string,
+  userId: string
+): Promise<PresenterOnEvent> {
+  const presenter = await repository.findPresenterOnEvent(eventId, userId);
+  if (!presenter) {
+    throw notFound(
+      "PRESENTER_NOT_FOUND",
+      `Presenter '${userId}' is not attached to event '${eventId}'`
+    );
+  }
+
+  return presenter;
+}
+
+async function requireTask(repository: AppRepository, taskId: string): Promise<TaskRecord> {
+  const task = await repository.findTaskById(taskId);
+  if (!task) {
+    throw notFound("TASK_NOT_FOUND", `Task '${taskId}' was not found`);
+  }
+
+  return task;
+}
+
+async function ensurePresenterGrant(
+  repository: AppRepository,
+  context: AppRequestContext,
+  eventId: string,
+  userId: string
+): Promise<void> {
+  const grants = await repository.listGrantsForUser(userId);
+  const grantId = grantIdFor({ kind: "event", eventId, role: "presenter" });
+  if (grants.some((grant) => grant.grantId === grantId)) {
+    return;
+  }
+
+  const grant: Grant = {
+    grantId,
+    userId,
+    kind: "event",
+    eventId,
+    role: "presenter",
+    grantedAt: nowIso(),
+    grantedBy: context.actor.userId
+  };
+
+  await repository.saveGrant(grant);
+  await buildAudit(repository, context, "Grant", grant.grantId, "create", undefined, grant);
+}
+
+async function ensurePresenterTasks(
+  repository: AppRepository,
+  context: AppRequestContext,
+  event: EventRecord,
+  presenter: PresenterOnEvent
+): Promise<void> {
+  const existingTasks = await repository.listTasksForEvent(event.eventId);
+
+  for (const template of presenterTaskTemplates()) {
+    const existing = existingTasks.find(
+      (task) => task.subjectUserId === presenter.userId && task.templateId === template.templateId
+    );
+
+    if (existing) {
+      continue;
+    }
+
+    const task: TaskRecord = {
+      taskId: makeId("task"),
+      eventId: event.eventId,
+      title: template.title,
+      description: template.description,
+      templateId: template.templateId,
+      generatorId: `generator:${template.templateId}`,
+      sourceEntityType: "PresenterOnEvent",
+      sourceEntityId: `${event.eventId}:${presenter.userId}`,
+      assigneeIds: [presenter.userId],
+      eligibleRoles: template.eligibleRoles,
+      assignmentMode: template.assignmentMode,
+      dueDate: computeTaskDueDate(event, template.dueOffsetDays),
+      reminderPolicy: template.reminderPolicy,
+      status: "open",
+      subjectUserId: presenter.userId,
+      visibility: "subject_and_organizers",
+      verificationKind: template.verificationKind,
+      targetAnchor: template.targetAnchor,
+      nextReminderAt: computeInitialReminderAt(computeTaskDueDate(event, template.dueOffsetDays)),
+      reminderStepIndex: 0,
+      createdAt: nowIso(),
+      createdBy: context.actor.userId,
+      updatedAt: nowIso()
+    };
+
+    await repository.saveTask(task);
+    await buildAudit(repository, context, "Task", task.taskId, "create", undefined, task);
+  }
+}
+
+function verificationSatisfied(task: TaskRecord, event: EventRecord): boolean {
+  if (task.verificationKind !== "verified") {
+    return true;
+  }
+
+  if (task.templateId === "event-poster-ready") {
+    return Array.isArray(event.posterAssetIds) && event.posterAssetIds.length > 0;
+  }
+
+  return false;
+}
+
+export function createAppService(
+  repository: AppRepository,
+  notifications?: NotificationService,
+  identity?: IdentityService,
+  mailchimp?: MailchimpService,
+  onedrive?: OneDriveService
+): AppService {
+  return {
+    async getMe(context) {
+      return {
+        ok: true,
+        user: context.actor,
+        grants: context.grants
+      };
+    },
+
+    async patchMe(context, body) {
+      const current = context.actor;
+      const payload = optionalRecord(body, "body") ?? {};
+      const updated: User = {
+        ...current,
+        displayName: optionalString(payload.displayName, "displayName") ?? current.displayName,
+        pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
+        photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
+        email: optionalString(payload.email, "email") ?? current.email,
+        phone: optionalString(payload.phone, "phone") ?? current.phone,
+        bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
+        notificationPreferences:
+          (optionalRecord(
+            payload.notificationPreferences,
+            "notificationPreferences"
+          ) as User["notificationPreferences"]) ?? current.notificationPreferences,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveUser(updated);
+      await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
+
+      return {
+        ok: true,
+        user: updated,
+        grants: context.grants
+      };
+    },
+
+    async listUsers(context, query) {
+      requireOrganizer(context);
+      const includeArchived = query.includeArchived === "true";
+      const search = query.search?.trim().toLowerCase();
+      let users = await repository.listUsers();
+
+      if (!includeArchived) {
+        users = users.filter((user) => user.status !== "archived");
+      }
+
+      if (search) {
+        users = users.filter((user) => {
+          return (
+            user.displayName.toLowerCase().includes(search) ||
+            user.email?.toLowerCase().includes(search) ||
+            false
+          );
+        });
+      }
+
+      return { ok: true, users };
+    },
+
+    async createUser(context, body) {
+      requireOrganizer(context);
+      const payload = optionalRecord(body, "body") ?? {};
+      const email = optionalString(payload.email, "email");
+      if (email) {
+        const existing = await repository.findUserByEmail(email);
+        if (existing) {
+          throw conflict("USER_ALREADY_EXISTS", `A user already exists for email '${email}'`);
+        }
+      }
+
+      const now = nowIso();
+      const user: User = {
+        userId: makeId("user"),
+        displayName:
+          optionalString(payload.displayName, "displayName") ??
+          (email ? toDisplayNameFromEmail(email) : "Unnamed User"),
+        pronouns: optionalString(payload.pronouns, "pronouns"),
+        photoUrl: optionalString(payload.photoUrl, "photoUrl"),
+        email,
+        phone: optionalString(payload.phone, "phone"),
+        bio: sanitizeBio(optionalString(payload.bio, "bio")),
+        notificationPreferences: optionalRecord(
+          payload.notificationPreferences,
+          "notificationPreferences"
+        ) as User["notificationPreferences"],
+        status: "active",
+        createdAt: now,
+        createdBy: context.actor.userId,
+        updatedAt: now
+      };
+
+      await repository.saveUser(user);
+      await buildAudit(repository, context, "User", user.userId, "create", undefined, user);
+      return { ok: true, user };
+    },
+
+    async inviteUser(context, userId) {
+      requireOrganizer(context);
+      if (!identity) {
+        throw new Error("Identity service is required for invitations");
+      }
+
+      const user = await requireUser(repository, userId);
+      if (!user.email) {
+        throw badRequest("VALIDATION_FAILED", "Invited users must have an email address");
+      }
+
+      const grants = await repository.listGrantsForUser(user.userId);
+      const result = await identity.inviteUser(user, grants);
+
+      await buildAudit(repository, context, "User", user.userId, "invite", user, {
+        invitationSent: result.invitationSent,
+        groups: result.groups,
+        email: user.email
+      });
+
+      return {
+        ok: true,
+        user,
+        invitationSent: result.invitationSent,
+        groups: result.groups
+      };
+    },
+
+    async getUserAccount(context, userId) {
+      requireOrganizer(context);
+      if (!identity) {
+        throw new Error("Identity service is required for account lookup");
+      }
+
+      const user = await requireUser(repository, userId);
+      const grants = await repository.listGrantsForUser(user.userId);
+      const result = await identity.getAccount(user, grants);
+
+      return {
+        ok: true,
+        user,
+        accountExists: result.accountExists,
+        enabled: result.enabled,
+        userStatus: result.userStatus,
+        groups: result.groups
+      };
+    },
+
+    async resetUserPassword(context, userId) {
+      requireOrganizer(context);
+      if (!identity) {
+        throw new Error("Identity service is required for password reset");
+      }
+
+      const user = await requireUser(repository, userId);
+      if (!user.email) {
+        throw badRequest("VALIDATION_FAILED", "Password reset requires a user email address");
+      }
+
+      const grants = await repository.listGrantsForUser(user.userId);
+      const result = await identity.resetPassword(user, grants);
+
+      await buildAudit(repository, context, "User", user.userId, "reset-password", user, {
+        passwordResetSent: result.passwordResetSent,
+        accountExists: result.accountExists,
+        userStatus: result.userStatus,
+        groups: result.groups,
+        email: user.email
+      });
+
+      return {
+        ok: true,
+        user,
+        passwordResetSent: result.passwordResetSent,
+        accountExists: result.accountExists,
+        enabled: result.enabled,
+        userStatus: result.userStatus,
+        groups: result.groups
+      };
+    },
+
+    async disableUserAccount(context, userId) {
+      requireOrganizer(context);
+      if (!identity) {
+        throw new Error("Identity service is required for account disable");
+      }
+
+      const user = await requireUser(repository, userId);
+      if (!user.email) {
+        throw badRequest("VALIDATION_FAILED", "Account disable requires a user email address");
+      }
+
+      const grants = await repository.listGrantsForUser(user.userId);
+      const result = await identity.disableAccount(user, grants);
+
+      await buildAudit(repository, context, "User", user.userId, "disable-account", user, {
+        accountUpdated: result.accountUpdated,
+        accountExists: result.accountExists,
+        enabled: result.enabled,
+        userStatus: result.userStatus,
+        groups: result.groups,
+        email: user.email
+      });
+
+      return {
+        ok: true,
+        user,
+        accountUpdated: result.accountUpdated,
+        accountExists: result.accountExists,
+        enabled: result.enabled,
+        userStatus: result.userStatus,
+        groups: result.groups
+      };
+    },
+
+    async enableUserAccount(context, userId) {
+      requireOrganizer(context);
+      if (!identity) {
+        throw new Error("Identity service is required for account enable");
+      }
+
+      const user = await requireUser(repository, userId);
+      if (!user.email) {
+        throw badRequest("VALIDATION_FAILED", "Account enable requires a user email address");
+      }
+
+      const grants = await repository.listGrantsForUser(user.userId);
+      const result = await identity.enableAccount(user, grants);
+
+      await buildAudit(repository, context, "User", user.userId, "enable-account", user, {
+        accountUpdated: result.accountUpdated,
+        accountExists: result.accountExists,
+        enabled: result.enabled,
+        userStatus: result.userStatus,
+        groups: result.groups,
+        email: user.email
+      });
+
+      return {
+        ok: true,
+        user,
+        accountUpdated: result.accountUpdated,
+        accountExists: result.accountExists,
+        enabled: result.enabled,
+        userStatus: result.userStatus,
+        groups: result.groups
+      };
+    },
+
+    async getUser(context, userId) {
+      requireOwnerOrOrganizer(context, userId);
+      const user = await requireUser(repository, userId);
+      const grants = await repository.listGrantsForUser(userId);
+      return { ok: true, user, grants };
+    },
+
+    async patchUser(context, userId, body) {
+      requireOwnerOrOrganizer(context, userId);
+      const current = await requireUser(repository, userId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const organizer = isOrganizer(context);
+
+      const nextStatus =
+        organizer && payload.status != null
+          ? assertEnumValue(payload.status, "status", userStatuses)
+          : current.status;
+
+      const updated: User = {
+        ...current,
+        displayName: optionalString(payload.displayName, "displayName") ?? current.displayName,
+        pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
+        photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
+        email: optionalString(payload.email, "email") ?? current.email,
+        phone: optionalString(payload.phone, "phone") ?? current.phone,
+        bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
+        notificationPreferences:
+          (optionalRecord(
+            payload.notificationPreferences,
+            "notificationPreferences"
+          ) as User["notificationPreferences"]) ?? current.notificationPreferences,
+        status: nextStatus,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveUser(updated);
+      await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
+      return { ok: true, user: updated };
+    },
+
+    async issueGrant(context, userId, body) {
+      requireOrganizer(context);
+      await requireUser(repository, userId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const kind = assertEnumValue(payload.kind, "kind", grantKinds);
+      const role = assertEnumValue(payload.role, "role", allRoles);
+      const eventId = optionalString(payload.eventId, "eventId");
+      const expiresAt = optionalString(payload.expiresAt, "expiresAt");
+
+      if (kind === "org" && !["admin", "organizer"].includes(role)) {
+        throw badRequest("VALIDATION_FAILED", "Org grants must use admin or organizer roles");
+      }
+
+      if (kind === "event" && !eventRoles.includes(role as EventRole)) {
+        throw badRequest(
+          "VALIDATION_FAILED",
+          "Event grants must use presenter, emcee, or volunteer roles"
+        );
+      }
+
+      if (kind === "standing" && role !== "volunteer") {
+        throw badRequest("VALIDATION_FAILED", "Standing grants currently support volunteer only");
+      }
+
+      if (kind === "event" && !eventId) {
+        throw badRequest("VALIDATION_FAILED", "Field 'eventId' is required for event grants");
+      }
+
+      if (
+        role === "admin" &&
+        !context.grants.some((grant) => grant.kind === "org" && grant.role === "admin")
+      ) {
+        throw forbidden("GRANT_REQUIRED", "Admin role required to issue admin grants");
+      }
+
+      const grant: Grant = {
+        grantId: grantIdFor({ kind, role, eventId }),
+        userId,
+        kind,
+        role,
+        eventId,
+        expiresAt,
+        grantedAt: nowIso(),
+        grantedBy: context.actor.userId
+      };
+
+      await repository.saveGrant(grant);
+      await buildAudit(repository, context, "Grant", grant.grantId, "create", undefined, grant);
+      if (identity) {
+        const user = await requireUser(repository, userId);
+        const grants = await repository.listGrantsForUser(userId);
+        await identity.syncUser(user, grants);
+      }
+      return { ok: true, grant };
+    },
+
+    async revokeGrant(context, userId, grantId) {
+      requireOrganizer(context);
+      const grants = await repository.listGrantsForUser(userId);
+      const grant = grants.find((entry) => entry.grantId === grantId);
+      if (!grant) {
+        throw notFound("GRANT_NOT_FOUND", `Grant '${grantId}' was not found`);
+      }
+
+      if (
+        grant.role === "admin" &&
+        !context.grants.some((entry) => entry.kind === "org" && entry.role === "admin")
+      ) {
+        throw forbidden("GRANT_REQUIRED", "Admin role required to revoke admin grants");
+      }
+
+      await repository.deleteGrant(userId, grantId);
+      await buildAudit(repository, context, "Grant", grant.grantId, "delete", grant, undefined);
+      if (identity) {
+        const user = await requireUser(repository, userId);
+        const grants = await repository.listGrantsForUser(userId);
+        await identity.syncUser(user, grants);
+      }
+      return { ok: true };
+    },
+
+    async deactivateUser(context, userId) {
+      requireOrganizer(context);
+      const current = await requireUser(repository, userId);
+      const updated: User = { ...current, status: "deactivated", updatedAt: nowIso() };
+      await repository.saveUser(updated);
+      await buildAudit(repository, context, "User", userId, "deactivate", current, updated);
+      return { ok: true, user: updated };
+    },
+
+    async archiveUser(context, userId) {
+      requireAdmin(context);
+      const current = await requireUser(repository, userId);
+      const updated: User = { ...current, status: "archived", updatedAt: nowIso() };
+      await repository.saveUser(updated);
+      await buildAudit(repository, context, "User", userId, "archive", current, updated);
+      return { ok: true, user: updated };
+    },
+
+    async listUserComments(context, userId) {
+      requireOrganizer(context);
+      await requireUser(repository, userId);
+      const comments = await repository.listComments(userPk(userId));
+      return { ok: true, comments };
+    },
+
+    async addUserComment(context, userId, body) {
+      requireOrganizer(context);
+      await requireUser(repository, userId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const comment: CommentRecord = {
+        commentId: makeId("comment"),
+        targetEntityType: "User",
+        targetEntityId: userId,
+        authorUserId: context.actor.userId,
+        body: requireString(payload.body, "body"),
+        visibility: assertEnumValue(
+          payload.visibility ?? "organizer_only",
+          "visibility",
+          commentVisibilities
+        ),
+        createdAt: nowIso()
+      };
+
+      await repository.saveComment(userPk(userId), comment);
+      await buildAudit(
+        repository,
+        context,
+        "Comment",
+        comment.commentId,
+        "create",
+        undefined,
+        comment
+      );
+      return { ok: true, comment };
+    },
+
+    async listEvents(context, query) {
+      requireOrganizer(context);
+      const includeArchived = query.includeArchived === "true";
+      const status = query.status;
+      let events = await repository.listEvents();
+
+      if (!includeArchived) {
+        events = events.filter((event) => !event.archivedAt);
+      }
+
+      if (status) {
+        events = events.filter((event) => event.status === status);
+      }
+
+      return { ok: true, events };
+    },
+
+    async createEvent(context, body) {
+      requireOrganizer(context);
+      const payload = optionalRecord(body, "body") ?? {};
+      const slug = requireString(payload.slug, "slug");
+      const existingEvents = await repository.listEvents();
+      if (existingEvents.some((event) => event.slug === slug && !event.archivedAt)) {
+        throw conflict("EVENT_SLUG_EXISTS", `Event slug '${slug}' already exists`);
+      }
+
+      const isVolume = optionalBoolean(payload.isVolume, "isVolume") ?? false;
+      const volumeNumberValue = payload.volumeNumber;
+      const volumeNumber = typeof volumeNumberValue === "number" ? volumeNumberValue : undefined;
+      const date = requireString(payload.date, "date");
+      const name =
+        optionalString(payload.name, "name") ??
+        (isVolume && volumeNumber
+          ? `PechaKucha Night Vol. ${volumeNumber}`
+          : `PechaKucha Night ${slug}`);
+
+      const now = nowIso();
+      const event: EventRecord = {
+        eventId: makeId("event"),
+        slug,
+        name,
+        isVolume,
+        volumeNumber,
+        date,
+        venueName: optionalString(payload.venueName, "venueName") ?? "TBD",
+        doorsTime: optionalString(payload.doorsTime, "doorsTime") ?? "18:00",
+        eventStartTime: optionalString(payload.eventStartTime, "eventStartTime") ?? "19:30",
+        eventEndTime: optionalString(payload.eventEndTime, "eventEndTime") ?? "21:30",
+        foodTruckInfo: optionalString(payload.foodTruckInfo, "foodTruckInfo"),
+        accessibilityNotesOverride: optionalString(
+          payload.accessibilityNotesOverride,
+          "accessibilityNotesOverride"
+        ),
+        universeEventId: optionalString(payload.universeEventId, "universeEventId"),
+        facebookEventId: optionalString(payload.facebookEventId, "facebookEventId"),
+        mailchimpCampaignId: optionalString(payload.mailchimpCampaignId, "mailchimpCampaignId"),
+        posterAssetIds: optionalArrayOfStrings(payload.posterAssetIds, "posterAssetIds"),
+        publicDescription: optionalString(payload.publicDescription, "publicDescription"),
+        posterImageUrl: optionalString(payload.posterImageUrl, "posterImageUrl"),
+        ticketUrl: optionalString(payload.ticketUrl, "ticketUrl"),
+        programPublishedAt: optionalString(payload.programPublishedAt, "programPublishedAt"),
+        status: assertEnumValue(payload.status ?? "draft", "status", eventStatuses),
+        createdAt: now,
+        createdBy: context.actor.userId,
+        updatedAt: now
+      };
+
+      await repository.saveEvent(event);
+      await buildAudit(repository, context, "Event", event.eventId, "create", undefined, event);
+
+      const createdTasks: TaskRecord[] = [];
+      for (const template of eventTaskTemplates()) {
+        const task: TaskRecord = {
+          taskId: makeId("task"),
+          eventId: event.eventId,
+          title: template.title,
+          description: template.description,
+          templateId: template.templateId,
+          assigneeIds: [],
+          eligibleRoles: template.eligibleRoles,
+          assignmentMode: template.assignmentMode,
+          dueDate: computeTaskDueDate(event, template.dueOffsetDays),
+          reminderPolicy: template.reminderPolicy,
+          status: "open",
+          visibility: "eligible_and_organizers",
+          verificationKind: template.verificationKind,
+          nextReminderAt: computeInitialReminderAt(
+            computeTaskDueDate(event, template.dueOffsetDays)
+          ),
+          reminderStepIndex: 0,
+          createdAt: nowIso(),
+          createdBy: context.actor.userId,
+          updatedAt: nowIso()
+        };
+
+        await repository.saveTask(task);
+        await buildAudit(repository, context, "Task", task.taskId, "create", undefined, task);
+        createdTasks.push(task);
+      }
+
+      return { ok: true, event, createdTasks };
+    },
+
+    async getEvent(context, eventId) {
+      const event = await requireEvent(repository, eventId);
+      requireEventAccess(context, eventId, ["presenter", "emcee", "volunteer"]);
+      return { ok: true, event };
+    },
+
+    async patchEvent(context, eventId, body) {
+      requireOrganizer(context);
+      const current = await requireEvent(repository, eventId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const updated: EventRecord = {
+        ...current,
+        slug: optionalString(payload.slug, "slug") ?? current.slug,
+        name: optionalString(payload.name, "name") ?? current.name,
+        isVolume: optionalBoolean(payload.isVolume, "isVolume") ?? current.isVolume,
+        volumeNumber:
+          typeof payload.volumeNumber === "number" ? payload.volumeNumber : current.volumeNumber,
+        date: optionalString(payload.date, "date") ?? current.date,
+        venueName: optionalString(payload.venueName, "venueName") ?? current.venueName,
+        doorsTime: optionalString(payload.doorsTime, "doorsTime") ?? current.doorsTime,
+        eventStartTime:
+          optionalString(payload.eventStartTime, "eventStartTime") ?? current.eventStartTime,
+        eventEndTime: optionalString(payload.eventEndTime, "eventEndTime") ?? current.eventEndTime,
+        foodTruckInfo:
+          optionalString(payload.foodTruckInfo, "foodTruckInfo") ?? current.foodTruckInfo,
+        accessibilityNotesOverride:
+          optionalString(payload.accessibilityNotesOverride, "accessibilityNotesOverride") ??
+          current.accessibilityNotesOverride,
+        universeEventId:
+          optionalString(payload.universeEventId, "universeEventId") ?? current.universeEventId,
+        facebookEventId:
+          optionalString(payload.facebookEventId, "facebookEventId") ?? current.facebookEventId,
+        mailchimpCampaignId:
+          optionalString(payload.mailchimpCampaignId, "mailchimpCampaignId") ??
+          current.mailchimpCampaignId,
+        posterAssetIds:
+          optionalArrayOfStrings(payload.posterAssetIds, "posterAssetIds") ??
+          current.posterAssetIds,
+        publicDescription:
+          optionalString(payload.publicDescription, "publicDescription") ??
+          current.publicDescription,
+        posterImageUrl:
+          optionalString(payload.posterImageUrl, "posterImageUrl") ?? current.posterImageUrl,
+        ticketUrl: optionalString(payload.ticketUrl, "ticketUrl") ?? current.ticketUrl,
+        programPublishedAt:
+          optionalBoolean(payload.programPublished, "programPublished") != null
+            ? payload.programPublished === true
+              ? (current.programPublishedAt ?? nowIso())
+              : undefined
+            : (optionalString(payload.programPublishedAt, "programPublishedAt") ??
+              current.programPublishedAt),
+        status:
+          payload.status != null
+            ? assertEnumValue(payload.status, "status", eventStatuses)
+            : current.status,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveEvent(updated);
+      await buildAudit(repository, context, "Event", eventId, "update", current, updated);
+      return { ok: true, event: updated };
+    },
+
+    async cancelEvent(context, eventId) {
+      requireOrganizer(context);
+      const current = await requireEvent(repository, eventId);
+      const updated: EventRecord = { ...current, status: "cancelled", updatedAt: nowIso() };
+      await repository.saveEvent(updated);
+      await buildAudit(repository, context, "Event", eventId, "cancel", current, updated);
+
+      const tasks = await repository.listTasksForEvent(eventId);
+      let dismissedTaskCount = 0;
+      for (const task of tasks) {
+        if (["completed", "dismissed"].includes(task.status)) {
+          continue;
+        }
+
+        const nextTask: TaskRecord = { ...task, status: "dismissed", updatedAt: nowIso() };
+        await repository.saveTask(nextTask);
+        await buildAudit(repository, context, "Task", task.taskId, "dismiss", task, nextTask);
+        dismissedTaskCount += 1;
+      }
+
+      return { ok: true, event: updated, dismissedTaskCount };
+    },
+
+    async archiveEvent(context, eventId) {
+      requireAdmin(context);
+      const current = await requireEvent(repository, eventId);
+      const updated: EventRecord = { ...current, archivedAt: nowIso(), updatedAt: nowIso() };
+      await repository.saveEvent(updated);
+      await buildAudit(repository, context, "Event", eventId, "archive", current, updated);
+      return { ok: true, event: updated };
+    },
+
+    async listSessions(context, eventId) {
+      await requireEvent(repository, eventId);
+      requireEventAccess(context, eventId, ["presenter", "emcee", "volunteer"]);
+      return { ok: true, sessions: await repository.listSessionsForEvent(eventId) };
+    },
+
+    async createSession(context, eventId, body) {
+      requireOrganizer(context);
+      await requireEvent(repository, eventId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const now = nowIso();
+      const session: SessionRecord = {
+        sessionId: makeId("session"),
+        eventId,
+        kind: assertEnumValue(payload.kind, "kind", sessionKinds),
+        date: requireString(payload.date, "date"),
+        startTime: optionalString(payload.startTime, "startTime"),
+        endTime: optionalString(payload.endTime, "endTime"),
+        venueOverride: optionalString(payload.venueOverride, "venueOverride"),
+        isVirtual: optionalBoolean(payload.isVirtual, "isVirtual"),
+        meetingUrl: optionalString(payload.meetingUrl, "meetingUrl"),
+        presenterRsvpDeadline: optionalString(
+          payload.presenterRsvpDeadline,
+          "presenterRsvpDeadline"
+        ),
+        googleCalendarEventId: optionalString(
+          payload.googleCalendarEventId,
+          "googleCalendarEventId"
+        ),
+        notes: optionalString(payload.notes, "notes"),
+        createdAt: now,
+        createdBy: context.actor.userId,
+        updatedAt: now
+      };
+
+      await repository.saveSession(session);
+      await buildAudit(
+        repository,
+        context,
+        "Session",
+        session.sessionId,
+        "create",
+        undefined,
+        session
+      );
+      await syncPresenterRsvpTasksForEvent(
+        repository,
+        context,
+        await requireEvent(repository, eventId)
+      );
+      return { ok: true, session };
+    },
+
+    async patchSession(context, eventId, sessionId, body) {
+      requireOrganizer(context);
+      const current = await repository.findSession(eventId, sessionId);
+      if (!current) {
+        throw notFound("SESSION_NOT_FOUND", `Session '${sessionId}' was not found`);
+      }
+
+      const payload = optionalRecord(body, "body") ?? {};
+      const updated: SessionRecord = {
+        ...current,
+        kind:
+          payload.kind != null ? assertEnumValue(payload.kind, "kind", sessionKinds) : current.kind,
+        date: optionalString(payload.date, "date") ?? current.date,
+        startTime: optionalString(payload.startTime, "startTime") ?? current.startTime,
+        endTime: optionalString(payload.endTime, "endTime") ?? current.endTime,
+        venueOverride:
+          optionalString(payload.venueOverride, "venueOverride") ?? current.venueOverride,
+        isVirtual: optionalBoolean(payload.isVirtual, "isVirtual") ?? current.isVirtual,
+        meetingUrl: optionalString(payload.meetingUrl, "meetingUrl") ?? current.meetingUrl,
+        presenterRsvpDeadline:
+          optionalString(payload.presenterRsvpDeadline, "presenterRsvpDeadline") ??
+          current.presenterRsvpDeadline,
+        googleCalendarEventId:
+          optionalString(payload.googleCalendarEventId, "googleCalendarEventId") ??
+          current.googleCalendarEventId,
+        notes: optionalString(payload.notes, "notes") ?? current.notes,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveSession(updated);
+      await buildAudit(repository, context, "Session", sessionId, "update", current, updated);
+      await syncPresenterRsvpTasksForEvent(
+        repository,
+        context,
+        await requireEvent(repository, eventId)
+      );
+      return { ok: true, session: updated };
+    },
+
+    async deleteSession(context, eventId, sessionId) {
+      requireOrganizer(context);
+      const current = await repository.findSession(eventId, sessionId);
+      if (!current) {
+        throw notFound("SESSION_NOT_FOUND", `Session '${sessionId}' was not found`);
+      }
+
+      await repository.deleteSession(eventId, sessionId);
+      await buildAudit(repository, context, "Session", sessionId, "delete", current, undefined);
+      await syncPresenterRsvpTasksForEvent(
+        repository,
+        context,
+        await requireEvent(repository, eventId)
+      );
+      return { ok: true };
+    },
+
+    async listPresenters(context, eventId) {
+      requireEventAccess(context, eventId, ["presenter", "emcee", "volunteer"]);
+      const presenters = await repository.listPresentersForEvent(eventId);
+
+      if (isOrganizer(context)) {
+        return { ok: true, presenters };
+      }
+
+      // Non-organizers only get program-facing peer fields. Everything
+      // operational (RSVPs, upload/collaboration links, notes, mailing list
+      // state, pipeline timestamps) stays organizer-only; emcees additionally
+      // see emcee notes.
+      const isEmcee = hasEventRole(context, eventId, ["emcee"]);
+      return {
+        ok: true,
+        presenters: presenters.map(
+          (presenter): PresenterOnEvent => ({
+            eventId: presenter.eventId,
+            userId: presenter.userId,
+            pipelineStatus: presenter.pipelineStatus,
+            programDisplayName: presenter.programDisplayName,
+            preferredPronouns: presenter.preferredPronouns,
+            bio: presenter.bio,
+            headshotUrl: presenter.headshotUrl,
+            socialLinks: presenter.socialLinks,
+            orderIndex: presenter.orderIndex,
+            includeInProgram: presenter.includeInProgram,
+            emceeNotes: isEmcee ? presenter.emceeNotes : undefined,
+            createdAt: presenter.createdAt,
+            createdBy: "redacted",
+            updatedAt: presenter.updatedAt
+          })
+        )
+      };
+    },
+
+    async createPresenter(context, eventId, body) {
+      requireOrganizer(context);
+      const event = await requireEvent(repository, eventId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const existingUserId = optionalString(payload.userId, "userId");
+      const email = optionalString(payload.email, "email");
+
+      if (!existingUserId && !email) {
+        throw badRequest("VALIDATION_FAILED", "Either 'userId' or 'email' is required");
+      }
+
+      let user = existingUserId ? await requireUser(repository, existingUserId) : undefined;
+      if (!user && email) {
+        user = await repository.findUserByEmail(email);
+      }
+
+      if (!user) {
+        const now = nowIso();
+        user = {
+          userId: makeId("user"),
+          displayName:
+            optionalString(payload.displayName, "displayName") ??
+            toDisplayNameFromEmail(email ?? "presenter"),
+          email,
+          phone: optionalString(payload.phone, "phone"),
+          status: "active",
+          createdAt: now,
+          createdBy: context.actor.userId,
+          updatedAt: now
+        };
+
+        await repository.saveUser(user);
+        await buildAudit(repository, context, "User", user.userId, "create", undefined, user);
+      }
+
+      const existingPresenter = await repository.findPresenterOnEvent(eventId, user.userId);
+      if (existingPresenter) {
+        throw conflict(
+          "PRESENTER_EXISTS",
+          `User '${user.userId}' is already attached to event '${eventId}'`
+        );
+      }
+
+      const now = nowIso();
+      const pipelineStatus = assertEnumValue(
+        payload.pipelineStatus ?? "prospective",
+        "pipelineStatus",
+        presenterPipelineStatuses
+      );
+
+      const presenter: PresenterOnEvent = {
+        eventId,
+        userId: user.userId,
+        pipelineStatus,
+        invitedAt: pipelineStatus === "invited" ? now : undefined,
+        confirmedAt: pipelineStatus === "confirmed" ? now : undefined,
+        programDisplayName: user.displayName,
+        preferredPronouns: user.pronouns,
+        bio: user.bio,
+        headshotUrl: user.photoUrl,
+        socialLinks: user.socialLinks,
+        oneDriveTemplateUrl: optionalString(payload.oneDriveTemplateUrl, "oneDriveTemplateUrl"),
+        photoUploadUrl: optionalString(payload.photoUploadUrl, "photoUploadUrl"),
+        presentationUploadUrl: optionalString(
+          payload.presentationUploadUrl,
+          "presentationUploadUrl"
+        ),
+        externalPresentationUrl: optionalString(
+          payload.externalPresentationUrl,
+          "externalPresentationUrl"
+        ),
+        orderIndex: optionalString(payload.orderIndex, "orderIndex"),
+        emceeNotes: optionalString(payload.emceeNotes, "emceeNotes"),
+        internalNotes: optionalString(payload.internalNotes, "internalNotes"),
+        dietaryRestrictions: optionalString(payload.dietaryRestrictions, "dietaryRestrictions"),
+        rsvpBySession: optionalRecord(payload.rsvpBySession, "rsvpBySession") as
+          | Record<string, string>
+          | undefined,
+        includeInProgram:
+          optionalBoolean(payload.includeInProgram, "includeInProgram") ??
+          pipelineStatus === "confirmed",
+        createdAt: now,
+        createdBy: context.actor.userId,
+        updatedAt: now
+      };
+
+      await repository.savePresenterOnEvent(presenter, event.date);
+      await buildAudit(
+        repository,
+        context,
+        "PresenterOnEvent",
+        `${eventId}:${user.userId}`,
+        "create",
+        undefined,
+        presenter
+      );
+
+      if (pipelineStatus === "invited") {
+        await ensurePresenterGrant(repository, context, eventId, user.userId);
+        await ensurePresenterTasks(repository, context, event, presenter);
+        await syncPresenterRsvpTask(repository, context, event, presenter);
+      }
+
+      if (pipelineStatus === "confirmed") {
+        await ensurePresenterGrant(repository, context, eventId, user.userId);
+        await ensurePresenterTasks(repository, context, event, presenter);
+        await syncPresenterRsvpTask(repository, context, event, presenter);
+      }
+
+      if (identity) {
+        const grants = await repository.listGrantsForUser(user.userId);
+        if (pipelineStatus === "invited") {
+          await identity.inviteUser(user, grants);
+        } else {
+          await identity.syncUser(user, grants);
+        }
+      }
+
+      return { ok: true, presenter, user };
+    },
+
+    async patchPresenter(context, eventId, userId, body) {
+      requireOrganizer(context);
+      const event = await requireEvent(repository, eventId);
+      const current = await requirePresenter(repository, eventId, userId);
+      const user = await requireUser(repository, userId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const nextStatus =
+        payload.pipelineStatus != null
+          ? assertEnumValue(payload.pipelineStatus, "pipelineStatus", presenterPipelineStatuses)
+          : current.pipelineStatus;
+
+      const confirmedTransition =
+        current.pipelineStatus !== "confirmed" && nextStatus === "confirmed";
+      const invitedTransition =
+        current.pipelineStatus === "prospective" && nextStatus === "invited";
+      const nextRsvpBySession =
+        (optionalRecord(payload.rsvpBySession, "rsvpBySession") as
+          | Record<string, string>
+          | undefined) ?? current.rsvpBySession;
+      const now = nowIso();
+      const updated: PresenterOnEvent = {
+        ...current,
+        pipelineStatus: nextStatus,
+        invitedAt: invitedTransition ? now : current.invitedAt,
+        confirmedAt: confirmedTransition ? now : current.confirmedAt,
+        programDisplayName:
+          optionalString(payload.programDisplayName, "programDisplayName") ??
+          current.programDisplayName,
+        preferredPronouns:
+          optionalString(payload.preferredPronouns, "preferredPronouns") ??
+          current.preferredPronouns,
+        bio: sanitizeRichBio(optionalString(payload.bio, "bio") ?? current.bio),
+        headshotUrl: optionalString(payload.headshotUrl, "headshotUrl") ?? current.headshotUrl,
+        socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? current.socialLinks,
+        oneDriveTemplateUrl:
+          optionalString(payload.oneDriveTemplateUrl, "oneDriveTemplateUrl") ??
+          current.oneDriveTemplateUrl,
+        photoUploadUrl:
+          optionalString(payload.photoUploadUrl, "photoUploadUrl") ?? current.photoUploadUrl,
+        presentationUploadUrl:
+          optionalString(payload.presentationUploadUrl, "presentationUploadUrl") ??
+          current.presentationUploadUrl,
+        externalPresentationUrl:
+          optionalString(payload.externalPresentationUrl, "externalPresentationUrl") ??
+          current.externalPresentationUrl,
+        bioSubmittedAt:
+          optionalString(payload.bioSubmittedAt, "bioSubmittedAt") ?? current.bioSubmittedAt,
+        photoSubmittedAt:
+          optionalString(payload.photoSubmittedAt, "photoSubmittedAt") ?? current.photoSubmittedAt,
+        orderIndex: optionalString(payload.orderIndex, "orderIndex") ?? current.orderIndex,
+        emceeNotes: optionalString(payload.emceeNotes, "emceeNotes") ?? current.emceeNotes,
+        internalNotes:
+          optionalString(payload.internalNotes, "internalNotes") ?? current.internalNotes,
+        dietaryRestrictions:
+          optionalString(payload.dietaryRestrictions, "dietaryRestrictions") ??
+          current.dietaryRestrictions,
+        rsvpBySession: nextRsvpBySession,
+        mailingListPreferences: mergeMailingListPreferences(
+          current.mailingListPreferences,
+          payload.mailingListPreferences
+        ),
+        videoProofApprovedAt:
+          optionalString(payload.videoProofApprovedAt, "videoProofApprovedAt") ??
+          current.videoProofApprovedAt,
+        includeInProgram:
+          optionalBoolean(payload.includeInProgram, "includeInProgram") ?? current.includeInProgram,
+        updatedAt: now
+      };
+
+      const synced = payload.mailingListPreferences
+        ? await syncMailchimpPresenterPreferences({
+            mailchimp,
+            user,
+            event,
+            presenter: updated
+          })
+        : updated;
+
+      await repository.savePresenterOnEvent(synced, event.date);
+      await buildAudit(
+        repository,
+        context,
+        "PresenterOnEvent",
+        `${eventId}:${userId}`,
+        "update",
+        current,
+        synced
+      );
+
+      if (invitedTransition) {
+        await ensurePresenterGrant(repository, context, eventId, userId);
+        await ensurePresenterTasks(repository, context, event, synced);
+        await syncPresenterRsvpTask(repository, context, event, synced);
+      }
+
+      if (confirmedTransition) {
+        await ensurePresenterGrant(repository, context, eventId, userId);
+        await ensurePresenterTasks(repository, context, event, synced);
+        await syncPresenterRsvpTask(repository, context, event, synced);
+      }
+
+      if (identity) {
+        const grants = await repository.listGrantsForUser(userId);
+        if (invitedTransition) {
+          await identity.inviteUser(user, grants);
+        } else {
+          await identity.syncUser(user, grants);
+        }
+      }
+
+      const rsvpSessionIds = changedSessionIds(current.rsvpBySession, synced.rsvpBySession);
+      if (rsvpSessionIds.length > 0) {
+        await notifications?.queueRehearsalSummaryNotifications(context, eventId, {
+          sessionIds: rsvpSessionIds
+        });
+      }
+
+      // Fast-follow the OneDrive template link once the presenter becomes
+      // invited/confirmed and communication is flowing.
+      const templateNotified =
+        invitedTransition || confirmedTransition
+          ? await notifyPresenterTemplateIfReady({
+              repository,
+              notifications,
+              context,
+              event,
+              presenter: synced,
+              user
+            })
+          : synced;
+
+      return { ok: true, presenter: templateNotified };
+    },
+
+    async reorderPresenters(context, eventId, body) {
+      requireOrganizer(context);
+      const event = await requireEvent(repository, eventId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const userIds = payload.userIds;
+
+      if (
+        !Array.isArray(userIds) ||
+        userIds.length === 0 ||
+        userIds.some((entry) => typeof entry !== "string" || entry.trim().length === 0)
+      ) {
+        throw badRequest(
+          "VALIDATION_FAILED",
+          "Field 'userIds' must be a non-empty array of presenter user ids"
+        );
+      }
+
+      const uniqueIds = new Set(userIds as string[]);
+      if (uniqueIds.size !== userIds.length) {
+        throw badRequest("VALIDATION_FAILED", "Field 'userIds' contains duplicate user ids");
+      }
+
+      const presenters = await repository.listPresentersForEvent(eventId);
+      const byUserId = new Map(presenters.map((presenter) => [presenter.userId, presenter]));
+
+      for (const userId of userIds as string[]) {
+        if (!byUserId.has(userId)) {
+          throw badRequest(
+            "VALIDATION_FAILED",
+            `User '${userId}' is not a presenter on event '${eventId}'`
+          );
+        }
+      }
+
+      const now = nowIso();
+      const updated: PresenterOnEvent[] = [];
+
+      for (const [index, userId] of (userIds as string[]).entries()) {
+        const current = byUserId.get(userId)!;
+        const orderIndex = String(index + 1).padStart(3, "0");
+        if (current.orderIndex === orderIndex) {
+          updated.push(current);
+          continue;
+        }
+
+        const next: PresenterOnEvent = { ...current, orderIndex, updatedAt: now };
+        await repository.savePresenterOnEvent(next, event.date);
+        await buildAudit(
+          repository,
+          context,
+          "PresenterOnEvent",
+          `${eventId}:${userId}`,
+          "reorder",
+          current,
+          next
+        );
+        updated.push(next);
+      }
+
+      const untouched = presenters.filter((presenter) => !uniqueIds.has(presenter.userId));
+      const all = [...updated, ...untouched].sort((left, right) =>
+        (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999")
+      );
+
+      return { ok: true, presenters: all };
+    },
+
+    async provisionPresenterTemplate(context, eventId, userId) {
+      requireOrganizer(context);
+      const event = await requireEvent(repository, eventId);
+      const current = await requirePresenter(repository, eventId, userId);
+      const user = await requireUser(repository, userId);
+
+      if (!onedrive || !onedrive.isConfigured()) {
+        throw badRequest(
+          "ONEDRIVE_NOT_CONFIGURED",
+          "OneDrive template provisioning requires Microsoft Graph configuration"
+        );
+      }
+
+      let provisioned;
+      try {
+        provisioned = await onedrive.provisionPresenterTemplate({ event, user });
+      } catch (error) {
+        throw badRequest(
+          "ONEDRIVE_PROVISION_FAILED",
+          error instanceof Error ? error.message : "OneDrive template provisioning failed"
+        );
+      }
+
+      const now = nowIso();
+      const updated: PresenterOnEvent = {
+        ...current,
+        oneDriveTemplateUrl: provisioned.shareUrl,
+        oneDriveTemplateFileName: provisioned.fileName,
+        oneDriveTemplateProvisionedAt: now,
+        // A fresh copy means a fresh link; allow the notification to go
+        // out again (dedupe key still prevents duplicate queue rows).
+        oneDriveTemplateNotifiedAt: undefined,
+        updatedAt: now
+      };
+
+      await repository.savePresenterOnEvent(updated, event.date);
+      await buildAudit(
+        repository,
+        context,
+        "PresenterOnEvent",
+        `${eventId}:${userId}`,
+        "onedrive_template_provision",
+        current,
+        updated
+      );
+
+      const notified = await notifyPresenterTemplateIfReady({
+        repository,
+        notifications,
+        context,
+        event,
+        presenter: updated,
+        user
+      });
+
+      return {
+        ok: true,
+        presenter: notified,
+        notificationQueued: Boolean(notified.oneDriveTemplateNotifiedAt)
+      };
+    },
+
+    async syncPresenterMailchimp(context, eventId, userId) {
+      requireOrganizer(context);
+      const event = await requireEvent(repository, eventId);
+      const current = await requirePresenter(repository, eventId, userId);
+      const user = await requireUser(repository, userId);
+      const configured = mailchimp?.isConfigured() === true;
+
+      if (!mailchimp) {
+        return {
+          ok: true,
+          presenter: current,
+          configured: false,
+          skippedReason: "mailchimp is not configured for this deployment"
+        };
+      }
+
+      const result = await mailchimp.syncPresenterPreferences({
+        user,
+        event,
+        presenter: current
+      });
+
+      if (result.skippedReason && !result.syncedAt && !result.error) {
+        return {
+          ok: true,
+          presenter: current,
+          configured,
+          skippedReason: result.skippedReason
+        };
+      }
+
+      const updated: PresenterOnEvent = {
+        ...current,
+        mailingListPreferences: {
+          ...(current.mailingListPreferences ?? {}),
+          syncedAt: result.syncedAt ?? current.mailingListPreferences?.syncedAt,
+          lastError: result.error
+        },
+        updatedAt: nowIso()
+      };
+
+      await repository.savePresenterOnEvent(updated, event.date);
+      await buildAudit(
+        repository,
+        context,
+        "PresenterOnEvent",
+        `${eventId}:${userId}`,
+        "mailchimp_sync",
+        current,
+        updated
+      );
+
+      return { ok: true, presenter: updated, configured };
+    },
+
+    async deletePresenter(context, eventId, userId) {
+      requireOrganizer(context);
+      const event = await requireEvent(repository, eventId);
+      if (event.status === "completed") {
+        throw conflict("EVENT_COMPLETED", "Presenters cannot be removed from completed events");
+      }
+
+      const presenter = await requirePresenter(repository, eventId, userId);
+      await repository.deletePresenterOnEvent(eventId, userId);
+      await buildAudit(
+        repository,
+        context,
+        "PresenterOnEvent",
+        `${eventId}:${userId}`,
+        "delete",
+        presenter,
+        undefined
+      );
+
+      const grantId = grantIdFor({ kind: "event", eventId, role: "presenter" });
+      await repository.deleteGrant(userId, grantId);
+
+      const tasks = await repository.listTasksForEvent(eventId);
+      for (const task of tasks.filter((entry) => entry.subjectUserId === userId)) {
+        const updated: TaskRecord = { ...task, status: "dismissed", updatedAt: nowIso() };
+        await repository.saveTask(updated);
+        await buildAudit(repository, context, "Task", task.taskId, "dismiss", task, updated);
+      }
+
+      if (identity) {
+        const user = await requireUser(repository, userId);
+        const grants = await repository.listGrantsForUser(userId);
+        await identity.syncUser(user, grants);
+      }
+
+      return { ok: true };
+    },
+
+    async invitePresenter(context, eventId, userId) {
+      requireOrganizer(context);
+      const current = await requirePresenter(repository, eventId, userId);
+      const updated: PresenterOnEvent = {
+        ...current,
+        pipelineStatus:
+          current.pipelineStatus === "prospective" ? "invited" : current.pipelineStatus,
+        invitedAt: current.invitedAt ?? nowIso(),
+        updatedAt: nowIso()
+      };
+
+      await repository.savePresenterOnEvent(
+        updated,
+        (await requireEvent(repository, eventId)).date
+      );
+      await buildAudit(
+        repository,
+        context,
+        "PresenterOnEvent",
+        `${eventId}:${userId}`,
+        "invite",
+        current,
+        updated
+      );
+      await ensurePresenterGrant(repository, context, eventId, userId);
+      await ensurePresenterTasks(
+        repository,
+        context,
+        await requireEvent(repository, eventId),
+        updated
+      );
+
+      const user = await requireUser(repository, userId);
+      const grants = await repository.listGrantsForUser(userId);
+      const identityResult = identity
+        ? await identity.inviteUser(user, grants)
+        : { invitationSent: false, groups: [], accountExists: false };
+
+      // Fast-follow: if a OneDrive template was provisioned before the
+      // presenter was onboarded, send the collaboration link now that
+      // communication has started.
+      const notified = await notifyPresenterTemplateIfReady({
+        repository,
+        notifications,
+        context,
+        event: await requireEvent(repository, eventId),
+        presenter: updated,
+        user
+      });
+
+      return {
+        ok: true,
+        presenter: notified,
+        invitationRecorded: true,
+        invitationSent: identityResult.invitationSent,
+        groups: identityResult.groups
+      };
+    },
+
+    async listTasks(context, eventId, query) {
+      await requireEvent(repository, eventId);
+      requireEventAccess(context, eventId, ["presenter", "emcee", "volunteer"]);
+
+      const includeDismissed = query.includeDismissed === "true";
+      let tasks = await repository.listTasksForEvent(eventId);
+
+      if (!includeDismissed) {
+        tasks = tasks.filter((task) => task.status !== "dismissed");
+      }
+
+      if (!isOrganizer(context)) {
+        tasks = tasks.filter((task) => currentUserCanSeeTask(context, eventId, task));
+      }
+
+      return { ok: true, tasks };
+    },
+
+    async createTask(context, eventId, body) {
+      requireOrganizer(context);
+      await requireEvent(repository, eventId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const dueDate = optionalString(payload.dueDate, "dueDate");
+      const task: TaskRecord = {
+        taskId: makeId("task"),
+        eventId,
+        title: requireString(payload.title, "title"),
+        description: optionalString(payload.description, "description"),
+        templateId: optionalString(payload.templateId, "templateId"),
+        generatorId: optionalString(payload.generatorId, "generatorId"),
+        sourceEntityType: optionalString(payload.sourceEntityType, "sourceEntityType") as
+          | TaskRecord["sourceEntityType"]
+          | undefined,
+        sourceEntityId: optionalString(payload.sourceEntityId, "sourceEntityId"),
+        assigneeIds: dedupeStrings(optionalArrayOfStrings(payload.assigneeIds, "assigneeIds")),
+        eligibleRoles: dedupeRoles(
+          optionalArrayOfStrings(payload.eligibleRoles, "eligibleRoles") ?? ["organizer"]
+        ),
+        assignmentMode: assertEnumValue(
+          payload.assignmentMode ?? "assigned",
+          "assignmentMode",
+          taskAssignmentModes
+        ),
+        dueDate,
+        reminderPolicy: optionalString(payload.reminderPolicy, "reminderPolicy") ?? "default",
+        status: assertEnumValue(payload.status ?? "open", "status", taskStatuses),
+        subjectUserId: optionalString(payload.subjectUserId, "subjectUserId"),
+        visibility: payload.subjectUserId ? "subject_and_organizers" : "eligible_and_organizers",
+        verificationKind: assertEnumValue(
+          payload.verificationKind ?? "self_attest",
+          "verificationKind",
+          verificationKinds
+        ),
+        targetAnchor: optionalString(payload.targetAnchor, "targetAnchor"),
+        nextReminderAt:
+          optionalString(payload.nextReminderAt, "nextReminderAt") ??
+          computeInitialReminderAt(dueDate),
+        reminderStepIndex:
+          typeof payload.reminderStepIndex === "number" ? payload.reminderStepIndex : 0,
+        snoozedUntil: optionalString(payload.snoozedUntil, "snoozedUntil"),
+        createdAt: nowIso(),
+        createdBy: context.actor.userId,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveTask(task);
+      await buildAudit(repository, context, "Task", task.taskId, "create", undefined, task);
+      await notifications?.queueAssignmentNotifications(context, task);
+      return { ok: true, task };
+    },
+
+    async patchTask(context, taskId, body) {
+      const current = await requireTask(repository, taskId);
+      requireEventAccess(context, current.eventId, ["presenter", "emcee", "volunteer"]);
+
+      const payload = optionalRecord(body, "body") ?? {};
+      if (
+        !isOrganizer(context) &&
+        Object.keys(payload).some((key) => !["snoozeDays", "status"].includes(key))
+      ) {
+        throw forbidden("GRANT_REQUIRED", "Only organizers may edit task details");
+      }
+
+      if (!isOrganizer(context) && !canActOnTask(context, current)) {
+        throw forbidden("GRANT_REQUIRED", "This task is not available to the current user");
+      }
+
+      const snoozeDays = typeof payload.snoozeDays === "number" ? payload.snoozeDays : undefined;
+      const dueDate = optionalString(payload.dueDate, "dueDate");
+      const updated: TaskRecord = {
+        ...current,
+        title: isOrganizer(context)
+          ? (optionalString(payload.title, "title") ?? current.title)
+          : current.title,
+        description: isOrganizer(context)
+          ? (optionalString(payload.description, "description") ?? current.description)
+          : current.description,
+        assigneeIds: isOrganizer(context)
+          ? dedupeStrings(
+              optionalArrayOfStrings(payload.assigneeIds, "assigneeIds") ?? current.assigneeIds
+            )
+          : current.assigneeIds,
+        eligibleRoles: isOrganizer(context)
+          ? dedupeRoles(
+              optionalArrayOfStrings(payload.eligibleRoles, "eligibleRoles") ??
+                current.eligibleRoles
+            )
+          : current.eligibleRoles,
+        assignmentMode:
+          isOrganizer(context) && payload.assignmentMode != null
+            ? assertEnumValue(payload.assignmentMode, "assignmentMode", taskAssignmentModes)
+            : current.assignmentMode,
+        dueDate: isOrganizer(context) ? (dueDate ?? current.dueDate) : current.dueDate,
+        reminderPolicy: isOrganizer(context)
+          ? (optionalString(payload.reminderPolicy, "reminderPolicy") ?? current.reminderPolicy)
+          : current.reminderPolicy,
+        status:
+          payload.status != null
+            ? assertEnumValue(payload.status, "status", taskStatuses)
+            : current.status,
+        nextReminderAt:
+          snoozeDays != null
+            ? addDays(nowIso(), snoozeDays)
+            : (optionalString(payload.nextReminderAt, "nextReminderAt") ?? current.nextReminderAt),
+        snoozedUntil: snoozeDays != null ? addDays(nowIso(), snoozeDays) : current.snoozedUntil,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveTask(updated);
+      await buildAudit(repository, context, "Task", taskId, "update", current, updated);
+      if (isOrganizer(context) && updated.assigneeIds.join(",") !== current.assigneeIds.join(",")) {
+        await notifications?.queueAssignmentNotifications(context, updated);
+      }
+      return { ok: true, task: updated };
+    },
+
+    async claimTask(context, taskId) {
+      const current = await requireTask(repository, taskId);
+      requireEventAccess(context, current.eventId, ["presenter", "emcee", "volunteer"]);
+      if (current.assignmentMode !== "claimable") {
+        throw conflict("TASK_NOT_CLAIMABLE", `Task '${taskId}' is not claimable`);
+      }
+
+      if (!currentUserCanSeeTask(context, current.eventId, current)) {
+        throw forbidden("GRANT_REQUIRED", "This task is not visible to the current user");
+      }
+
+      const updated: TaskRecord = {
+        ...current,
+        status: current.status === "open" ? "claimed" : current.status,
+        assigneeIds: dedupeStrings([...current.assigneeIds, context.actor.userId]),
+        updatedAt: nowIso()
+      };
+
+      await repository.saveTask(updated);
+      await buildAudit(repository, context, "Task", taskId, "claim", current, updated);
+      return { ok: true, task: updated };
+    },
+
+    async completeTask(context, taskId, body) {
+      const current = await requireTask(repository, taskId);
+      requireEventAccess(context, current.eventId, ["presenter", "emcee", "volunteer"]);
+      if (!canActOnTask(context, current)) {
+        throw forbidden("GRANT_REQUIRED", "This task is not available to the current user");
+      }
+
+      const payload = optionalRecord(body, "body") ?? {};
+      const event = await requireEvent(repository, current.eventId);
+      const note = optionalString(payload.note, "note");
+
+      if (!verificationSatisfied(current, event) && !note) {
+        throw badRequest(
+          "VERIFICATION_NOTE_REQUIRED",
+          "This verified task needs a note because the expected artifact is not present"
+        );
+      }
+
+      const updated: TaskRecord = {
+        ...current,
+        status: "completed",
+        completedAt: nowIso(),
+        completedBy: context.actor.userId,
+        completionEvidence: {
+          kind: current.verificationKind,
+          note
+        },
+        updatedAt: nowIso()
+      };
+
+      await repository.saveTask(updated);
+      await buildAudit(repository, context, "Task", taskId, "complete", current, updated);
+      return { ok: true, task: updated };
+    },
+
+    async dismissTask(context, taskId, body) {
+      requireOrganizer(context);
+      const current = await requireTask(repository, taskId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const note = optionalString(payload.note, "note");
+
+      const updated: TaskRecord = {
+        ...current,
+        status: "dismissed",
+        completionEvidence: note
+          ? {
+              kind: current.verificationKind,
+              note
+            }
+          : current.completionEvidence,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveTask(updated);
+      await buildAudit(repository, context, "Task", taskId, "dismiss", current, updated);
+      return { ok: true, task: updated };
+    },
+
+    async getEventDashboard(context, eventId) {
+      requireOrganizer(context);
+      const items = await repository.listEventItems(eventId);
+      const event = items.find((item) => item.entityType === "Event")?.data as
+        | EventRecord
+        | undefined;
+      if (!event || event.archivedAt) {
+        throw notFound("EVENT_NOT_FOUND", `Event '${eventId}' was not found`);
+      }
+
+      const sessions = items
+        .filter((item) => item.entityType === "Session")
+        .map((item) => item.data as SessionRecord);
+      const presenters = items
+        .filter((item) => item.entityType === "PresenterOnEvent")
+        .map((item) => item.data as PresenterOnEvent);
+      const tasks = items
+        .filter((item) => item.entityType === "Task")
+        .map((item) => item.data as TaskRecord);
+
+      const presenterCounts = presenters.reduce<Record<string, number>>((counts, presenter) => {
+        counts[presenter.pipelineStatus] = (counts[presenter.pipelineStatus] ?? 0) + 1;
+        return counts;
+      }, {});
+
+      const taskCounts = tasks.reduce<Record<string, number>>((counts, task) => {
+        counts[task.status] = (counts[task.status] ?? 0) + 1;
+        return counts;
+      }, {});
+
+      return {
+        ok: true,
+        dashboard: {
+          event,
+          sessions,
+          presenters,
+          tasks,
+          presenterCounts,
+          taskCounts
+        }
+      };
+    },
+
+    async getRosterMatrix(context, eventId) {
+      requireOrganizer(context);
+      await requireEvent(repository, eventId);
+      const presenters = await repository.listPresentersForEvent(eventId);
+      const tasks = await repository.listTasksForEvent(eventId);
+      const subjectTasks = tasks.filter((task) => task.subjectUserId);
+      const taskColumns = Array.from(
+        new Set(subjectTasks.map((task) => task.templateId ?? task.title))
+      );
+
+      const rows = presenters.map((presenter) => {
+        const row: Record<string, unknown> = {
+          userId: presenter.userId,
+          pipelineStatus: presenter.pipelineStatus,
+          includeInProgram: presenter.includeInProgram
+        };
+
+        for (const column of taskColumns) {
+          const matchingTask = subjectTasks.find(
+            (task) =>
+              task.subjectUserId === presenter.userId && (task.templateId ?? task.title) === column
+          );
+          row[column] = matchingTask?.status ?? null;
+        }
+
+        return row;
+      });
+
+      return { ok: true, presenters, taskColumns, rows };
+    },
+
+    async listAudit(context, query) {
+      requireOrganizer(context);
+      const entityType = requireString(query.entityType, "entityType");
+      const entityId = requireString(query.entityId, "entityId");
+      const entries = await repository.listAudit(entityType, entityId);
+      return { ok: true, entries };
+    },
+
+    async listExpenses(context) {
+      requireOrganizer(context);
+      const expenses = await repository.listExpenses();
+      return { ok: true, expenses };
+    },
+
+    async createExpense(context, body) {
+      requireOrganizer(context);
+      const payload = optionalRecord(body, "body") ?? {};
+      const now = nowIso();
+      const expense: ExpenseRecord = {
+        expenseId: makeId("expense"),
+        eventId: optionalString(payload.eventId, "eventId"),
+        paidByUserId: optionalString(payload.paidByUserId, "paidByUserId"),
+        merchant: optionalString(payload.merchant, "merchant"),
+        category: optionalString(payload.category, "category"),
+        amountCents: optionalNumber(payload.amountCents, "amountCents") ?? 0,
+        currency: optionalString(payload.currency, "currency") ?? "USD",
+        status: assertEnumValue(payload.status ?? "submitted", "status", expenseStatuses),
+        comment: optionalString(payload.comment, "comment"),
+        receiptAssetUrl: optionalString(payload.receiptAssetUrl, "receiptAssetUrl"),
+        occurredAt: optionalString(payload.occurredAt, "occurredAt") ?? now,
+        transfers: [],
+        createdAt: now,
+        createdBy: context.actor.userId,
+        updatedAt: now
+      };
+
+      await repository.saveExpense(expense);
+      await buildAudit(
+        repository,
+        context,
+        "Expense",
+        expense.expenseId,
+        "create",
+        undefined,
+        expense
+      );
+      return { ok: true, expense };
+    },
+
+    async patchExpense(context, expenseId, body) {
+      requireOrganizer(context);
+      const current = await repository.findExpenseById(expenseId);
+      if (!current) {
+        throw notFound("EXPENSE_NOT_FOUND", `Expense '${expenseId}' was not found`);
+      }
+
+      const payload = optionalRecord(body, "body") ?? {};
+      const transferPayload = optionalRecord(payload.transfer, "transfer");
+      const nextTransfers = [...current.transfers];
+      if (transferPayload) {
+        const transfer: ExpenseTransferRecord = {
+          transferId: makeId("expense-transfer"),
+          fromUserId: optionalString(transferPayload.fromUserId, "transfer.fromUserId"),
+          toUserId: optionalString(transferPayload.toUserId, "transfer.toUserId"),
+          amountCents: optionalNumber(transferPayload.amountCents, "transfer.amountCents") ?? 0,
+          note: optionalString(transferPayload.note, "transfer.note"),
+          occurredAt: optionalString(transferPayload.occurredAt, "transfer.occurredAt") ?? nowIso(),
+          recordedBy: context.actor.userId
+        };
+        nextTransfers.push(transfer);
+      }
+
+      const updated: ExpenseRecord = {
+        ...current,
+        eventId: optionalString(payload.eventId, "eventId") ?? current.eventId,
+        paidByUserId: optionalString(payload.paidByUserId, "paidByUserId") ?? current.paidByUserId,
+        merchant: optionalString(payload.merchant, "merchant") ?? current.merchant,
+        category: optionalString(payload.category, "category") ?? current.category,
+        amountCents: optionalNumber(payload.amountCents, "amountCents") ?? current.amountCents,
+        currency: optionalString(payload.currency, "currency") ?? current.currency,
+        status: payload.status
+          ? assertEnumValue(payload.status, "status", expenseStatuses)
+          : current.status,
+        comment: optionalString(payload.comment, "comment") ?? current.comment,
+        receiptAssetUrl:
+          optionalString(payload.receiptAssetUrl, "receiptAssetUrl") ?? current.receiptAssetUrl,
+        occurredAt: optionalString(payload.occurredAt, "occurredAt") ?? current.occurredAt,
+        transfers: nextTransfers,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveExpense(updated);
+      await buildAudit(repository, context, "Expense", expenseId, "update", current, updated);
+      return { ok: true, expense: updated };
+    },
+
+    async listPresenterMeEvents(context) {
+      const presentations = (
+        await repository.listPresentationsForUser(context.actor.userId)
+      ).filter(
+        (presentation) =>
+          presentation.pipelineStatus === "invited" || presentation.pipelineStatus === "confirmed"
+      );
+
+      const pairs: Array<{ event: EventRecord; presenter: PresenterOnEvent }> = [];
+      for (const presenter of presentations) {
+        const event = await repository.findEventById(presenter.eventId);
+        if (event && !event.archivedAt) {
+          const sessions = await repository.listSessionsForEvent(event.eventId);
+          const tasks = (await repository.listTasksForEvent(event.eventId)).filter(
+            (task) => task.subjectUserId === context.actor.userId
+          );
+          pairs.push({
+            event: {
+              ...event,
+              sessions,
+              tasks
+            } as EventRecord & { sessions: SessionRecord[]; tasks: TaskRecord[] },
+            presenter
+          });
+        }
+      }
+
+      return { ok: true, events: pairs };
+    },
+
+    async patchPresenterMeEvent(context, eventId, body) {
+      requireEventAccess(context, eventId, ["presenter"]);
+      const event = await requireEvent(repository, eventId);
+      const presenter = await requirePresenter(repository, eventId, context.actor.userId);
+      const currentUser = await requireUser(repository, context.actor.userId);
+      const payload = optionalRecord(body, "body") ?? {};
+      const nextRsvpBySession =
+        (optionalRecord(payload.rsvpBySession, "rsvpBySession") as
+          | Record<string, string>
+          | undefined) ?? presenter.rsvpBySession;
+      const now = nowIso();
+
+      const updatedUser: User = {
+        ...currentUser,
+        pronouns: optionalString(payload.pronouns, "pronouns") ?? currentUser.pronouns,
+        socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? currentUser.socialLinks,
+        updatedAt: now
+      };
+
+      const updatedPresenter: PresenterOnEvent = {
+        ...presenter,
+        programDisplayName:
+          optionalString(payload.programDisplayName, "programDisplayName") ??
+          presenter.programDisplayName,
+        preferredPronouns:
+          optionalString(payload.preferredPronouns, "preferredPronouns") ??
+          presenter.preferredPronouns,
+        bio: sanitizeRichBio(optionalString(payload.bio, "bio") ?? presenter.bio),
+        headshotUrl: optionalString(payload.headshotUrl, "headshotUrl") ?? presenter.headshotUrl,
+        socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? presenter.socialLinks,
+        oneDriveTemplateUrl:
+          optionalString(payload.oneDriveTemplateUrl, "oneDriveTemplateUrl") ??
+          presenter.oneDriveTemplateUrl,
+        photoUploadUrl:
+          optionalString(payload.photoUploadUrl, "photoUploadUrl") ?? presenter.photoUploadUrl,
+        presentationUploadUrl:
+          optionalString(payload.presentationUploadUrl, "presentationUploadUrl") ??
+          presenter.presentationUploadUrl,
+        externalPresentationUrl:
+          optionalString(payload.externalPresentationUrl, "externalPresentationUrl") ??
+          presenter.externalPresentationUrl,
+        bioSubmittedAt: payload.bio != null ? now : presenter.bioSubmittedAt,
+        photoSubmittedAt: payload.headshotUrl != null ? now : presenter.photoSubmittedAt,
+        rsvpBySession: nextRsvpBySession,
+        dietaryRestrictions:
+          optionalString(payload.dietaryRestrictions, "dietaryRestrictions") ??
+          presenter.dietaryRestrictions,
+        mailingListPreferences: mergeMailingListPreferences(
+          presenter.mailingListPreferences,
+          payload.mailingListPreferences
+        ),
+        videoProofApprovedAt:
+          optionalBoolean(payload.videoProofApproved, "videoProofApproved") === true
+            ? now
+            : presenter.videoProofApprovedAt,
+        updatedAt: now
+      };
+
+      const syncedPresenter = payload.mailingListPreferences
+        ? await syncMailchimpPresenterPreferences({
+            mailchimp,
+            user: updatedUser,
+            event,
+            presenter: updatedPresenter
+          })
+        : updatedPresenter;
+
+      await repository.saveUser(updatedUser);
+      await repository.savePresenterOnEvent(syncedPresenter, event.date);
+      await buildAudit(
+        repository,
+        context,
+        "User",
+        updatedUser.userId,
+        "update",
+        currentUser,
+        updatedUser
+      );
+      await buildAudit(
+        repository,
+        context,
+        "PresenterOnEvent",
+        `${eventId}:${context.actor.userId}`,
+        "update",
+        presenter,
+        syncedPresenter
+      );
+
+      await syncPresenterSubmissionTask(
+        repository,
+        context,
+        eventId,
+        context.actor.userId,
+        "presenter-submit-bio",
+        Boolean(syncedPresenter.bio)
+      );
+      await syncPresenterSubmissionTask(
+        repository,
+        context,
+        eventId,
+        context.actor.userId,
+        "presenter-submit-photo",
+        Boolean(syncedPresenter.headshotUrl)
+      );
+
+      await syncPresenterRsvpTask(repository, context, event, syncedPresenter);
+
+      const rsvpSessionIds = changedSessionIds(
+        presenter.rsvpBySession,
+        syncedPresenter.rsvpBySession
+      );
+      if (rsvpSessionIds.length > 0) {
+        await notifications?.queueRehearsalSummaryNotifications(context, eventId, {
+          sessionIds: rsvpSessionIds
+        });
+      }
+
+      if (payload.bio != null || payload.headshotUrl != null) {
+        await notifications?.queuePresenterSubmissionNotifications(
+          context,
+          eventId,
+          `${context.actor.displayName} submitted presenter materials`
+        );
+      }
+
+      return { ok: true, user: updatedUser, presenter: syncedPresenter };
+    },
+
+    async listSponsors(context) {
+      requireOrganizer(context);
+      const sponsors = await repository.listSponsors();
+      return { ok: true, sponsors };
+    },
+
+    async createSponsor(context, body) {
+      requireOrganizer(context);
+      const payload = optionalRecord(body, "body") ?? {};
+      const now = nowIso();
+      const sponsor: SponsorRecord = {
+        sponsorId: makeId("sponsor"),
+        name: requireString(payload.name, "name"),
+        tier: optionalString(payload.tier, "tier"),
+        url: optionalString(payload.url, "url"),
+        logoUrl: optionalString(payload.logoUrl, "logoUrl"),
+        blurb: optionalString(payload.blurb, "blurb"),
+        active: optionalBoolean(payload.active, "active") ?? true,
+        orderIndex: optionalString(payload.orderIndex, "orderIndex"),
+        createdAt: now,
+        createdBy: context.actor.userId,
+        updatedAt: now
+      };
+
+      await repository.saveSponsor(sponsor);
+      await buildAudit(
+        repository,
+        context,
+        "Sponsor",
+        sponsor.sponsorId,
+        "create",
+        undefined,
+        sponsor
+      );
+      return { ok: true, sponsor };
+    },
+
+    async patchSponsor(context, sponsorId, body) {
+      requireOrganizer(context);
+      const current = await repository.findSponsorById(sponsorId);
+      if (!current) {
+        throw notFound("SPONSOR_NOT_FOUND", `Sponsor '${sponsorId}' was not found`);
+      }
+
+      const payload = optionalRecord(body, "body") ?? {};
+      const updated: SponsorRecord = {
+        ...current,
+        name: optionalString(payload.name, "name") ?? current.name,
+        tier: optionalString(payload.tier, "tier") ?? current.tier,
+        url: optionalString(payload.url, "url") ?? current.url,
+        logoUrl: optionalString(payload.logoUrl, "logoUrl") ?? current.logoUrl,
+        blurb: optionalString(payload.blurb, "blurb") ?? current.blurb,
+        active: optionalBoolean(payload.active, "active") ?? current.active,
+        orderIndex: optionalString(payload.orderIndex, "orderIndex") ?? current.orderIndex,
+        updatedAt: nowIso()
+      };
+
+      await repository.saveSponsor(updated);
+      await buildAudit(repository, context, "Sponsor", sponsorId, "update", current, updated);
+      return { ok: true, sponsor: updated };
+    },
+
+    async deleteSponsor(context, sponsorId) {
+      requireOrganizer(context);
+      const current = await repository.findSponsorById(sponsorId);
+      if (!current) {
+        throw notFound("SPONSOR_NOT_FOUND", `Sponsor '${sponsorId}' was not found`);
+      }
+
+      await repository.deleteSponsor(sponsorId);
+      await buildAudit(repository, context, "Sponsor", sponsorId, "delete", current, undefined);
+      return { ok: true };
+    },
+
+    async listSitePages(context) {
+      requireOrganizer(context);
+      const pages = await repository.listSitePages();
+      return { ok: true, pages };
+    },
+
+    async putSitePage(context, pageId, body) {
+      requireOrganizer(context);
+      const validPageId = assertEnumValue(pageId, "pageId", sitePageIds);
+      const payload = optionalRecord(body, "body") ?? {};
+      const current = await repository.findSitePage(validPageId);
+      const now = nowIso();
+
+      const bodyHtml = optionalString(payload.bodyHtml, "bodyHtml") ?? current?.bodyHtml ?? "";
+      if (bodyHtml.length > 20000) {
+        throw badRequest("VALIDATION_FAILED", "Field 'bodyHtml' must be 20000 characters or fewer");
+      }
+
+      const page: SitePageRecord = {
+        pageId: validPageId,
+        title: optionalString(payload.title, "title") ?? current?.title ?? validPageId,
+        bodyHtml,
+        heroImageUrl:
+          optionalString(payload.heroImageUrl, "heroImageUrl") ?? current?.heroImageUrl,
+        published: optionalBoolean(payload.published, "published") ?? current?.published ?? false,
+        createdAt: current?.createdAt ?? now,
+        createdBy: current?.createdBy ?? context.actor.userId,
+        updatedAt: now
+      };
+
+      await repository.saveSitePage(page);
+      await buildAudit(
+        repository,
+        context,
+        "SitePage",
+        validPageId,
+        current ? "update" : "create",
+        current,
+        page
+      );
+      return { ok: true, page };
+    }
+  };
+}
