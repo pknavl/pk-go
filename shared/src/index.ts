@@ -1,4 +1,4 @@
-export type Role = "admin" | "user";
+export type Role = "admin" | "organizer" | "presenter" | "emcee" | "volunteer";
 
 export interface HelloMessage {
   id: string;

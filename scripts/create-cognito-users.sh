@@ -4,17 +4,17 @@ set -euo pipefail
 
 usage() {
   cat <<EOF
-Create default Cognito users and assign admin/user groups.
+Create default Cognito users and assign app-aligned role groups.
 
 Usage:
   scripts/create-cognito-users.sh \
     --stage dev \
-    --project serverless-app-template \
+    --project pk-go \
     --region us-east-2 \
     --admin-email admin@example.org \
     --admin-password 'TempPassw0rd!' \
-    --user-email user@example.org \
-    --user-password 'TempPassw0rd!'
+    --organizer-email organizer@example.org \
+    --organizer-password 'TempPassw0rd!'
 
 Required:
   --stage           dev or prod
@@ -22,8 +22,8 @@ Required:
   --region          AWS region
   --admin-email     admin username/email
   --admin-password  permanent admin password
-  --user-email      user username/email
-  --user-password   permanent user password
+  --organizer-email organizer username/email
+  --organizer-password permanent organizer password
 
 Notes:
   - User pool id is read from SSM: /<project>/<stage>/cognito/user-pool-id
@@ -69,11 +69,11 @@ while [[ $# -gt 0 ]]; do
       ADMIN_PASSWORD="$2"
       shift 2
       ;;
-    --user-email)
+    --organizer-email)
       USER_EMAIL="$2"
       shift 2
       ;;
-    --user-password)
+    --organizer-password)
       USER_PASSWORD="$2"
       shift 2
       ;;
@@ -151,7 +151,10 @@ ensure_group() {
 }
 
 ensure_group "admin"
-ensure_group "user"
+ensure_group "organizer"
+ensure_group "presenter"
+ensure_group "emcee"
+ensure_group "volunteer"
 
 ensure_user "$ADMIN_EMAIL" "$ADMIN_PASSWORD"
 ensure_user "$USER_EMAIL" "$USER_PASSWORD"
@@ -165,7 +168,7 @@ aws cognito-idp admin-add-user-to-group \
 aws cognito-idp admin-add-user-to-group \
   --user-pool-id "$USER_POOL_ID" \
   --username "$USER_EMAIL" \
-  --group-name "user" \
+  --group-name "organizer" \
   --region "$REGION" >/dev/null
 
 echo "Cognito demo users ready in pool $USER_POOL_ID"

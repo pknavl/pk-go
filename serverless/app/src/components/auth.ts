@@ -39,7 +39,9 @@ function parseBearerToken(event: APIGatewayProxyEventV2): string {
   return authHeader.slice("Bearer ".length);
 }
 
-function extractRoles(payload: VerifiedJwt): Array<"admin" | "user"> {
+function extractRoles(
+  payload: VerifiedJwt
+): Array<"admin" | "organizer" | "presenter" | "emcee" | "volunteer"> {
   const groupsClaim = payload["cognito:groups"];
   const groups = Array.isArray(groupsClaim)
     ? groupsClaim
@@ -47,18 +49,23 @@ function extractRoles(payload: VerifiedJwt): Array<"admin" | "user"> {
       ? [groupsClaim]
       : [];
 
-  const roles: Array<"admin" | "user"> = [];
+  const roles: Array<"admin" | "organizer" | "presenter" | "emcee" | "volunteer"> = [];
   for (const group of groups) {
     if (group === "admin") {
       roles.push("admin");
     }
-    if (group === "user") {
-      roles.push("user");
+    if (group === "organizer") {
+      roles.push("organizer");
     }
-  }
-
-  if (roles.length === 0) {
-    roles.push("user");
+    if (group === "presenter") {
+      roles.push("presenter");
+    }
+    if (group === "emcee") {
+      roles.push("emcee");
+    }
+    if (group === "volunteer") {
+      roles.push("volunteer");
+    }
   }
 
   return roles;

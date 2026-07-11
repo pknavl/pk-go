@@ -9,11 +9,11 @@ describe("shared contracts", () => {
       message: "hello",
       identity: {
         username: "user@example.org",
-        roles: ["user"]
+        roles: ["organizer"]
       }
     };
 
     expect(sample.ok).toBe(true);
-    expect(sample.identity.roles).toContain("user");
+    expect(sample.identity.roles).toContain("organizer");
   });
 });
