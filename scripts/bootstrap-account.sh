@@ -9,7 +9,7 @@ Create Terraform backend prerequisites for one AWS account.
 Usage:
   scripts/bootstrap-account.sh \
     --account org \
-    --project serverless-app-template \
+    --project pk-go \
     --region us-east-2
 
 Required:

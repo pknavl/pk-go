@@ -1,5 +1,5 @@
 {
-  "name": "@serverless-app-template/ws-service",
+  "name": "@pkgo/ws-service",
   "version": "0.1.0",
   "private": true,
   "type": "module",
