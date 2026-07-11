@@ -1,0 +1,34 @@
+import { createNotificationService } from "../features/notifications/service";
+import { createNotificationDeliveryService } from "../features/notifications/delivery";
+import { appRepository } from "../features/data/repository";
+
+const notificationService = createNotificationService(appRepository);
+const deliveryService = createNotificationDeliveryService({ repository: appRepository });
+
+export async function processRemindersHandler() {
+  const [reminders, rehearsalSummaries] = await Promise.all([
+    notificationService.dispatchDueReminders(),
+    notificationService.dispatchUpcomingRehearsalSummaries()
+  ]);
+
+  const delivery = await deliveryService.deliverQueuedNotifications();
+
+  return {
+    statusCode: 200,
+    headers: {
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({
+      ok: true,
+      processedTaskCount: reminders.processedTaskCount,
+      queuedReminderNotificationCount: reminders.queuedNotificationCount,
+      processedRehearsalSessionCount: rehearsalSummaries.processedSessionCount,
+      queuedRehearsalNotificationCount: rehearsalSummaries.queuedNotificationCount,
+      deliveryProcessedCount: delivery.processedCount,
+      deliverySentCount: delivery.sentCount,
+      deliveryFailedCount: delivery.failedCount,
+      deliverySkippedCount: delivery.skippedCount,
+      deliveryDeferredCount: delivery.deferredCount
+    })
+  };
+}

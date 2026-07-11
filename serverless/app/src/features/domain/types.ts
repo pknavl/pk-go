@@ -1,0 +1,331 @@
+export const orgRoles = ["admin", "organizer"] as const;
+export const eventRoles = ["presenter", "emcee", "volunteer"] as const;
+export const allRoles = ["admin", "organizer", "presenter", "emcee", "volunteer"] as const;
+
+export const grantKinds = ["org", "event", "standing"] as const;
+export const userStatuses = ["active", "deactivated", "archived"] as const;
+export const eventStatuses = ["draft", "planned", "in_progress", "completed", "cancelled"] as const;
+export const sessionKinds = [
+  "rehearsal_1",
+  "rehearsal_2",
+  "rehearsal_3",
+  "event",
+  "debrief",
+  "custom"
+] as const;
+export const presenterPipelineStatuses = [
+  "prospective",
+  "invited",
+  "confirmed",
+  "declined",
+  "withdrew"
+] as const;
+export const taskStatuses = ["open", "claimed", "in_progress", "completed", "dismissed"] as const;
+export const taskAssignmentModes = ["claimable", "assigned"] as const;
+export const verificationKinds = ["self_attest", "verified"] as const;
+export const commentVisibilities = ["organizer_only", "task_visible"] as const;
+export const notificationChannels = ["slack", "email", "sms"] as const;
+export const notificationStates = ["queued", "sent", "failed", "skipped"] as const;
+export const expenseStatuses = ["submitted", "paid", "reimbursed"] as const;
+
+export type Role = (typeof allRoles)[number];
+export type OrgRole = (typeof orgRoles)[number];
+export type EventRole = (typeof eventRoles)[number];
+export type GrantKind = (typeof grantKinds)[number];
+export type UserStatus = (typeof userStatuses)[number];
+export type EventStatus = (typeof eventStatuses)[number];
+export type SessionKind = (typeof sessionKinds)[number];
+export type PresenterPipelineStatus = (typeof presenterPipelineStatuses)[number];
+export type TaskStatus = (typeof taskStatuses)[number];
+export type TaskAssignmentMode = (typeof taskAssignmentModes)[number];
+export type VerificationKind = (typeof verificationKinds)[number];
+export type CommentVisibility = (typeof commentVisibilities)[number];
+export type NotificationChannel = (typeof notificationChannels)[number];
+export type NotificationState = (typeof notificationStates)[number];
+export type ExpenseStatus = (typeof expenseStatuses)[number];
+
+export interface NotificationPreferences {
+  channels?: Record<string, unknown>;
+  perEventType?: Record<string, unknown>;
+}
+
+export interface SocialLinks {
+  instagram?: string;
+  bluesky?: string;
+  linkedin?: string;
+  website?: string;
+}
+
+export interface MailingListPreferences {
+  general?: boolean;
+  presenterAlumni?: boolean;
+  syncedAt?: string;
+  lastError?: string;
+}
+
+export interface User {
+  userId: string;
+  displayName: string;
+  pronouns?: string;
+  photoUrl?: string;
+  email?: string;
+  phone?: string;
+  bio?: string;
+  socialLinks?: SocialLinks;
+  notificationPreferences?: NotificationPreferences;
+  slackUserId?: string;
+  status: UserStatus;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  claimedAt?: string;
+  authSubject?: string;
+}
+
+export interface Grant {
+  grantId: string;
+  userId: string;
+  kind: GrantKind;
+  role: Role;
+  eventId?: string;
+  grantedAt: string;
+  grantedBy: string;
+  expiresAt?: string;
+}
+
+export interface EventRecord {
+  eventId: string;
+  slug: string;
+  name: string;
+  isVolume: boolean;
+  volumeNumber?: number;
+  date: string;
+  venueName: string;
+  doorsTime?: string;
+  eventStartTime?: string;
+  eventEndTime?: string;
+  foodTruckInfo?: string;
+  accessibilityNotesOverride?: string;
+  universeEventId?: string;
+  facebookEventId?: string;
+  mailchimpCampaignId?: string;
+  posterAssetIds?: string[];
+  publicDescription?: string;
+  posterImageUrl?: string;
+  ticketUrl?: string;
+  programPublishedAt?: string;
+  status: EventStatus;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  archivedAt?: string;
+}
+
+export interface SessionRecord {
+  sessionId: string;
+  eventId: string;
+  kind: SessionKind;
+  date: string;
+  startTime?: string;
+  endTime?: string;
+  venueOverride?: string;
+  isVirtual?: boolean;
+  meetingUrl?: string;
+  presenterRsvpDeadline?: string;
+  googleCalendarEventId?: string;
+  notes?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface PresenterOnEvent {
+  eventId: string;
+  userId: string;
+  pipelineStatus: PresenterPipelineStatus;
+  invitedAt?: string;
+  confirmedAt?: string;
+  programDisplayName?: string;
+  preferredPronouns?: string;
+  bio?: string;
+  headshotUrl?: string;
+  socialLinks?: SocialLinks;
+  oneDriveTemplateUrl?: string;
+  oneDriveTemplateFileName?: string;
+  oneDriveTemplateProvisionedAt?: string;
+  oneDriveTemplateNotifiedAt?: string;
+  photoUploadUrl?: string;
+  presentationUploadUrl?: string;
+  externalPresentationUrl?: string;
+  bioSubmittedAt?: string;
+  photoSubmittedAt?: string;
+  orderIndex?: string;
+  emceeNotes?: string;
+  internalNotes?: string;
+  dietaryRestrictions?: string;
+  rsvpBySession?: Record<string, string>;
+  mailingListPreferences?: MailingListPreferences;
+  videoProofApprovedAt?: string;
+  includeInProgram: boolean;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface TaskCompletionEvidence {
+  kind: VerificationKind;
+  note?: string;
+}
+
+export interface TaskRecord {
+  taskId: string;
+  eventId: string;
+  title: string;
+  description?: string;
+  templateId?: string;
+  generatorId?: string;
+  sourceEntityType?: "Event" | "Session" | "PresenterOnEvent";
+  sourceEntityId?: string;
+  assigneeIds: string[];
+  eligibleRoles: Role[];
+  assignmentMode: TaskAssignmentMode;
+  dueDate?: string;
+  reminderPolicy: string;
+  status: TaskStatus;
+  completedAt?: string;
+  completedBy?: string;
+  completionEvidence?: TaskCompletionEvidence;
+  subjectUserId?: string;
+  visibility: "eligible_and_organizers" | "subject_and_organizers";
+  verificationKind: VerificationKind;
+  targetAnchor?: string;
+  nextReminderAt?: string;
+  reminderStepIndex?: number;
+  snoozedUntil?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface CommentRecord {
+  commentId: string;
+  targetEntityType: string;
+  targetEntityId: string;
+  authorUserId: string;
+  body: string;
+  visibility: CommentVisibility;
+  createdAt: string;
+}
+
+export interface AuditEntry {
+  auditId: string;
+  actorUserId: string;
+  entityType: string;
+  entityId: string;
+  action: string;
+  before?: unknown;
+  after?: unknown;
+  timestamp: string;
+  requestContext?: {
+    requestId?: string;
+    ip?: string;
+    source?: string;
+  };
+}
+
+export interface NotificationDelivery {
+  notificationId: string;
+  userId: string;
+  channel: NotificationChannel;
+  notificationType: string;
+  dedupeKey?: string;
+  state: NotificationState;
+  taskId?: string;
+  eventId?: string;
+  message: string;
+  attemptCount: number;
+  createdAt: string;
+  updatedAt: string;
+  lastAttemptAt?: string;
+  failureReason?: string;
+}
+
+export interface ExpenseTransferRecord {
+  transferId: string;
+  fromUserId?: string;
+  toUserId?: string;
+  amountCents: number;
+  note?: string;
+  occurredAt: string;
+  recordedBy: string;
+}
+
+export interface ExpenseRecord {
+  expenseId: string;
+  eventId?: string;
+  paidByUserId?: string;
+  merchant?: string;
+  category?: string;
+  amountCents: number;
+  currency: string;
+  status: ExpenseStatus;
+  comment?: string;
+  receiptAssetUrl?: string;
+  occurredAt: string;
+  transfers: ExpenseTransferRecord[];
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface SponsorRecord {
+  sponsorId: string;
+  name: string;
+  tier?: string;
+  url?: string;
+  logoUrl?: string;
+  blurb?: string;
+  active: boolean;
+  orderIndex?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export const sitePageIds = [
+  "what-is-pechakucha",
+  "be-a-presenter",
+  "attend",
+  "organizers",
+  "sponsors"
+] as const;
+
+export type SitePageId = (typeof sitePageIds)[number];
+
+export interface SitePageRecord {
+  pageId: SitePageId;
+  title: string;
+  bodyHtml: string;
+  heroImageUrl?: string;
+  published: boolean;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface EventDashboard {
+  event: EventRecord;
+  sessions: SessionRecord[];
+  presenters: PresenterOnEvent[];
+  tasks: TaskRecord[];
+  presenterCounts: Record<string, number>;
+  taskCounts: Record<string, number>;
+}
+
+export interface AppRequestContext {
+  actor: User;
+  grants: Grant[];
+  cognitoGroups: string[];
+  requestId?: string;
+  sourceIp?: string;
+}

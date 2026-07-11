@@ -1,0 +1,325 @@
+import { describe, expect, it } from "vitest";
+import { createNotificationDeliveryService } from "../src/features/notifications/delivery";
+import {
+  createSesEmailSender,
+  createSlackWebSender,
+  type EmailSender,
+  type SlackSender
+} from "../src/features/notifications/senders";
+import type { AppRepository } from "../src/features/data/repository";
+import type { NotificationDelivery, User } from "../src/features/domain/types";
+
+interface State {
+  users: User[];
+  notifications: NotificationDelivery[];
+}
+
+function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    userId: "user-1",
+    displayName: "User One",
+    email: "user@example.org",
+    status: "active",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    createdBy: "system",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides
+  };
+}
+
+function makeNotification(overrides: Partial<NotificationDelivery> = {}): NotificationDelivery {
+  return {
+    notificationId: "notification-1",
+    userId: "user-1",
+    channel: "email",
+    notificationType: "task_reminder",
+    state: "queued",
+    message: "Reminder: do the thing",
+    attemptCount: 0,
+    createdAt: "2026-07-01T00:00:00.000Z",
+    updatedAt: "2026-07-01T00:00:00.000Z",
+    ...overrides
+  };
+}
+
+function createRepository(state: State): AppRepository {
+  return {
+    async findUserById(userId) {
+      return state.users.find((user) => user.userId === userId);
+    },
+    async findUserByEmail() {
+      return undefined;
+    },
+    async findUserByAuthSubject() {
+      return undefined;
+    },
+    async listUsers() {
+      return [...state.users];
+    },
+    async saveUser() {},
+    async listGrantsForUser() {
+      return [];
+    },
+    async listAllGrants() {
+      return [];
+    },
+    async saveGrant() {},
+    async deleteGrant() {},
+    async findEventById() {
+      return undefined;
+    },
+    async listEvents() {
+      return [];
+    },
+    async saveEvent() {},
+    async findExpenseById() {
+      return undefined;
+    },
+    async listExpenses() {
+      return [];
+    },
+    async saveExpense() {},
+    async listEventItems() {
+      return [];
+    },
+    async listSessionsForEvent() {
+      return [];
+    },
+    async findSession() {
+      return undefined;
+    },
+    async saveSession() {},
+    async deleteSession() {},
+    async listPresentersForEvent() {
+      return [];
+    },
+    async listPresentationsForUser() {
+      return [];
+    },
+    async findPresenterOnEvent() {
+      return undefined;
+    },
+    async savePresenterOnEvent() {},
+    async deletePresenterOnEvent() {},
+    async listTasksForEvent() {
+      return [];
+    },
+    async listTasksNeedingReminder() {
+      return [];
+    },
+    async findTaskById() {
+      return undefined;
+    },
+    async saveTask() {},
+    async deleteTask() {},
+    async listNotificationsForUser(userId) {
+      return state.notifications.filter((notification) => notification.userId === userId);
+    },
+    async listQueuedNotifications() {
+      return state.notifications.filter((notification) => notification.state === "queued");
+    },
+    async saveNotification(notification) {
+      state.notifications = [
+        ...state.notifications.filter(
+          (entry) => entry.notificationId !== notification.notificationId
+        ),
+        notification
+      ];
+    },
+    async listComments() {
+      return [];
+    },
+    async listSponsors() {
+      return [];
+    },
+    async findSponsorById() {
+      return undefined;
+    },
+    async saveSponsor() {},
+    async deleteSponsor() {},
+    async listSitePages() {
+      return [];
+    },
+    async findSitePage() {
+      return undefined;
+    },
+    async saveSitePage() {},
+    async saveComment() {},
+    async listAudit() {
+      return [];
+    },
+    async saveAudit() {}
+  };
+}
+
+function stubEmailSender(outcome: { ok: boolean; detail?: string }, sent: unknown[]): EmailSender {
+  return {
+    isConfigured: () => true,
+    async send(input) {
+      sent.push(input);
+      return outcome;
+    }
+  };
+}
+
+function stubSlackSender(outcome: { ok: boolean; detail?: string }, sent: unknown[]): SlackSender {
+  return {
+    isConfigured: () => true,
+    async send(input) {
+      sent.push(input);
+      return outcome;
+    }
+  };
+}
+
+describe("notification delivery service", () => {
+  it("sends queued email notifications and marks them sent", async () => {
+    const state: State = {
+      users: [makeUser()],
+      notifications: [makeNotification()]
+    };
+    const sent: Array<{ toAddress: string; subject: string; bodyText: string }> = [];
+    const service = createNotificationDeliveryService({
+      repository: createRepository(state),
+      emailSender: stubEmailSender({ ok: true }, sent),
+      slackSender: stubSlackSender({ ok: true }, [])
+    });
+
+    const result = await service.deliverQueuedNotifications("2026-07-02T00:00:00.000Z");
+
+    expect(result.sentCount).toBe(1);
+    expect(sent[0]?.toAddress).toBe("user@example.org");
+    expect(sent[0]?.subject).toContain("task reminder");
+    expect(state.notifications[0]?.state).toBe("sent");
+    expect(state.notifications[0]?.attemptCount).toBe(1);
+    expect(state.notifications[0]?.lastAttemptAt).toBe("2026-07-02T00:00:00.000Z");
+  });
+
+  it("sends queued slack notifications to the linked slack user", async () => {
+    const state: State = {
+      users: [makeUser({ slackUserId: "U123ABC" })],
+      notifications: [makeNotification({ channel: "slack" })]
+    };
+    const sent: Array<{ slackUserId: string; text: string }> = [];
+    const service = createNotificationDeliveryService({
+      repository: createRepository(state),
+      emailSender: stubEmailSender({ ok: true }, []),
+      slackSender: stubSlackSender({ ok: true }, sent)
+    });
+
+    const result = await service.deliverQueuedNotifications();
+
+    expect(result.sentCount).toBe(1);
+    expect(sent[0]?.slackUserId).toBe("U123ABC");
+    expect(state.notifications[0]?.state).toBe("sent");
+  });
+
+  it("marks sms notifications as skipped", async () => {
+    const state: State = {
+      users: [makeUser({ phone: "+18285550123" })],
+      notifications: [makeNotification({ channel: "sms" })]
+    };
+    const service = createNotificationDeliveryService({
+      repository: createRepository(state),
+      emailSender: stubEmailSender({ ok: true }, []),
+      slackSender: stubSlackSender({ ok: true }, [])
+    });
+
+    const result = await service.deliverQueuedNotifications();
+
+    expect(result.skippedCount).toBe(1);
+    expect(state.notifications[0]?.state).toBe("skipped");
+    expect(state.notifications[0]?.failureReason).toContain("sms");
+  });
+
+  it("leaves notifications queued when the channel sender is not configured", async () => {
+    const state: State = {
+      users: [makeUser()],
+      notifications: [makeNotification()]
+    };
+    const service = createNotificationDeliveryService({
+      repository: createRepository(state),
+      emailSender: createSesEmailSender({ fromAddress: "" }),
+      slackSender: createSlackWebSender({ botToken: "" })
+    });
+
+    const result = await service.deliverQueuedNotifications();
+
+    expect(result.deferredCount).toBe(1);
+    expect(state.notifications[0]?.state).toBe("queued");
+    expect(state.notifications[0]?.attemptCount).toBe(0);
+  });
+
+  it("retries failures and marks failed after exhausting attempts", async () => {
+    const state: State = {
+      users: [makeUser()],
+      notifications: [makeNotification()]
+    };
+    const service = createNotificationDeliveryService({
+      repository: createRepository(state),
+      emailSender: stubEmailSender({ ok: false, detail: "smtp exploded" }, []),
+      slackSender: stubSlackSender({ ok: true }, [])
+    });
+
+    await service.deliverQueuedNotifications();
+    expect(state.notifications[0]?.state).toBe("queued");
+    expect(state.notifications[0]?.attemptCount).toBe(1);
+
+    await service.deliverQueuedNotifications();
+    await service.deliverQueuedNotifications();
+
+    expect(state.notifications[0]?.state).toBe("failed");
+    expect(state.notifications[0]?.attemptCount).toBe(3);
+    expect(state.notifications[0]?.failureReason).toBe("smtp exploded");
+  });
+
+  it("skips recipients who are not active users", async () => {
+    const state: State = {
+      users: [makeUser({ status: "deactivated" })],
+      notifications: [makeNotification()]
+    };
+    const service = createNotificationDeliveryService({
+      repository: createRepository(state),
+      emailSender: stubEmailSender({ ok: true }, []),
+      slackSender: stubSlackSender({ ok: true }, [])
+    });
+
+    const result = await service.deliverQueuedNotifications();
+
+    expect(result.skippedCount).toBe(1);
+    expect(state.notifications[0]?.state).toBe("skipped");
+  });
+
+  it("posts to the slack web api with the bot token", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    const sender = createSlackWebSender({ botToken: "xoxb-test", fetchImpl });
+    const outcome = await sender.send({ slackUserId: "U123", text: "hello" });
+
+    expect(outcome.ok).toBe(true);
+    expect(calls[0]?.url).toBe("https://slack.com/api/chat.postMessage");
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers.authorization).toBe("Bearer xoxb-test");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
+      channel: "U123",
+      text: "hello"
+    });
+  });
+
+  it("surfaces slack api errors", async () => {
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ ok: false, error: "channel_not_found" }), {
+        status: 200
+      })) as typeof fetch;
+
+    const sender = createSlackWebSender({ botToken: "xoxb-test", fetchImpl });
+    const outcome = await sender.send({ slackUserId: "U404", text: "hello" });
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toBe("channel_not_found");
+  });
+});

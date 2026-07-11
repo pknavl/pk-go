@@ -1,0 +1,73 @@
+import { forbidden } from "../../shared/app-error";
+import type { AppRequestContext, EventRole, Grant, Role } from "../domain/types";
+
+function hasActiveGrant(grants: Grant[], predicate: (grant: Grant) => boolean): boolean {
+  const now = new Date().toISOString();
+
+  return grants.some((grant) => {
+    if (grant.expiresAt && grant.expiresAt < now) {
+      return false;
+    }
+
+    return predicate(grant);
+  });
+}
+
+export function hasOrgRole(context: AppRequestContext, roles: Role[]): boolean {
+  return hasActiveGrant(
+    context.grants,
+    (grant) => grant.kind === "org" && (roles.includes(grant.role) || grant.role === "admin")
+  );
+}
+
+export function hasEventRole(
+  context: AppRequestContext,
+  eventId: string,
+  roles: EventRole[]
+): boolean {
+  if (hasOrgRole(context, ["admin", "organizer"])) {
+    return true;
+  }
+
+  return hasActiveGrant(context.grants, (grant) => {
+    if (grant.kind === "event" && grant.eventId === eventId) {
+      return roles.includes(grant.role as EventRole);
+    }
+
+    if (grant.kind === "standing" && grant.role === "volunteer") {
+      return roles.includes("volunteer");
+    }
+
+    return false;
+  });
+}
+
+export function requireOrganizer(context: AppRequestContext): void {
+  if (!hasOrgRole(context, ["admin", "organizer"])) {
+    throw forbidden("GRANT_REQUIRED", "Organizer role required");
+  }
+}
+
+export function requireAdmin(context: AppRequestContext): void {
+  if (!hasOrgRole(context, ["admin"])) {
+    throw forbidden("GRANT_REQUIRED", "Admin role required");
+  }
+}
+
+export function requireOwnerOrOrganizer(context: AppRequestContext, userId: string): void {
+  if (context.actor.userId === userId) {
+    return;
+  }
+
+  requireOrganizer(context);
+}
+
+export function requireEventAccess(
+  context: AppRequestContext,
+  eventId: string,
+  roles: EventRole[]
+): void {
+  if (!hasEventRole(context, eventId, roles)) {
+    throw forbidden("GRANT_REQUIRED", `Access to event '${eventId}' is not permitted`);
+  }
+}

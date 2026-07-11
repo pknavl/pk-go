@@ -1,0 +1,710 @@
+import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import { resolveRequestContext } from "../features/auth/context";
+import { createIdentityService } from "../features/auth/identity";
+import { createAppService } from "../features/app/service";
+import { appRepository } from "../features/data/repository";
+import { createMailchimpService } from "../features/integrations/mailchimp-service";
+import { createOneDriveService } from "../features/integrations/onedrive-service";
+import { createSlackService } from "../features/integrations/slack-service";
+import { createNotificationService } from "../features/notifications/service";
+import { assertPrivateAssetAccess } from "../features/uploads/access";
+import {
+  createUploadService,
+  isPrivateAssetValue,
+  organizerOnlyAssetKinds,
+  parsePrivateAssetKey,
+  privateAssetKeyFromValue,
+  type PresenterUploadAssetKind
+} from "../features/uploads/service";
+import {
+  buildExpensesCsv,
+  buildExpensesPdf,
+  filterExpenses
+} from "../features/expenses/export";
+import { created, errorResponse, ok, parseJsonBody } from "../shared/http";
+import { requireEventAccess, requireOrganizer } from "../features/auth/access";
+import { badRequest } from "../shared/app-error";
+
+const notificationService = createNotificationService(appRepository);
+const identityService = createIdentityService();
+const mailchimpService = createMailchimpService();
+const onedriveService = createOneDriveService();
+const service = createAppService(
+  appRepository,
+  notificationService,
+  identityService,
+  mailchimpService,
+  onedriveService
+);
+const slackService = createSlackService(appRepository);
+const uploadService = createUploadService();
+
+function segmentsFor(event: APIGatewayProxyEventV2): string[] {
+  return event.rawPath.split("/").filter(Boolean);
+}
+
+function queryFor(event: APIGatewayProxyEventV2): Record<string, string | undefined> {
+  return event.queryStringParameters ?? {};
+}
+
+export async function v1Handler(event: APIGatewayProxyEventV2) {
+  try {
+    const context = await resolveRequestContext(event, appRepository);
+    const method = event.requestContext.http.method;
+    const segments = segmentsFor(event);
+    const body = parseJsonBody<unknown>(event.body);
+
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "me") {
+      if (method === "GET") {
+        return ok(await service.getMe(context));
+      }
+      if (method === "PATCH") {
+        return ok(await service.patchMe(context, body));
+      }
+    }
+
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "users") {
+      if (method === "GET") {
+        return ok(await service.listUsers(context, queryFor(event)));
+      }
+      if (method === "POST") {
+        return created(await service.createUser(context, body));
+      }
+    }
+
+    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "users") {
+      const userId = segments[2]!;
+      if (method === "GET") {
+        return ok(await service.getUser(context, userId));
+      }
+      if (method === "PATCH") {
+        return ok(await service.patchUser(context, userId, body));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "grants"
+    ) {
+      const userId = segments[2]!;
+      if (method === "POST") {
+        return created(await service.issueGrant(context, userId, body));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "grants"
+    ) {
+      const userId = segments[2]!;
+      const grantId = decodeURIComponent(segments[4]!);
+      if (method === "DELETE") {
+        return ok(await service.revokeGrant(context, userId, grantId));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "deactivate"
+    ) {
+      if (method === "POST") {
+        return ok(await service.deactivateUser(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "invite"
+    ) {
+      if (method === "POST") {
+        return ok(await service.inviteUser(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "account"
+    ) {
+      if (method === "GET") {
+        return ok(await service.getUserAccount(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "password" &&
+      segments[4] === "reset"
+    ) {
+      if (method === "POST") {
+        return ok(await service.resetUserPassword(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "account" &&
+      segments[4] === "disable"
+    ) {
+      if (method === "POST") {
+        return ok(await service.disableUserAccount(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "account" &&
+      segments[4] === "enable"
+    ) {
+      if (method === "POST") {
+        return ok(await service.enableUserAccount(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "archive"
+    ) {
+      if (method === "POST") {
+        return ok(await service.archiveUser(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "comments"
+    ) {
+      const userId = segments[2]!;
+      if (method === "GET") {
+        return ok(await service.listUserComments(context, userId));
+      }
+      if (method === "POST") {
+        return created(await service.addUserComment(context, userId, body));
+      }
+    }
+
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "events") {
+      if (method === "GET") {
+        return ok(await service.listEvents(context, queryFor(event)));
+      }
+      if (method === "POST") {
+        return created(await service.createEvent(context, body));
+      }
+    }
+
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "expenses") {
+      if (method === "GET") {
+        return ok(await service.listExpenses(context));
+      }
+      if (method === "POST") {
+        return created(await service.createExpense(context, body));
+      }
+    }
+
+    if (
+      segments.length === 3 &&
+      segments[0] === "v1" &&
+      segments[1] === "expenses" &&
+      segments[2] === "export"
+    ) {
+      if (method === "GET") {
+        requireOrganizer(context);
+        const query = queryFor(event);
+        const format = (query.format ?? "csv").toLowerCase();
+        const filters = { eventId: query.eventId, status: query.status };
+        const { expenses } = await service.listExpenses(context);
+        const filtered = filterExpenses(expenses, filters);
+        const users = await appRepository.listUsers();
+        const displayNames = Object.fromEntries(
+          users.map((user) => [user.userId, user.displayName])
+        );
+        const stamp = new Date().toISOString().slice(0, 10);
+
+        if (format === "csv") {
+          return {
+            statusCode: 200,
+            headers: {
+              "content-type": "text/csv; charset=utf-8",
+              "content-disposition": `attachment; filename="expenses-${stamp}.csv"`
+            },
+            body: buildExpensesCsv(filtered, displayNames)
+          };
+        }
+
+        if (format === "pdf") {
+          const pdfBytes = await buildExpensesPdf(filtered, {
+            title: filters.eventId
+              ? `Expense Report - ${filters.eventId}`
+              : "Expense Report",
+            displayNames
+          });
+          return {
+            statusCode: 200,
+            headers: {
+              "content-type": "application/pdf",
+              "content-disposition": `attachment; filename="expenses-${stamp}.pdf"`
+            },
+            body: Buffer.from(pdfBytes).toString("base64"),
+            isBase64Encoded: true
+          };
+        }
+
+        throw badRequest("VALIDATION_FAILED", "Query 'format' must be 'csv' or 'pdf'");
+      }
+    }
+
+    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "expenses") {
+      if (method === "PATCH") {
+        return ok(await service.patchExpense(context, segments[2]!, body));
+      }
+    }
+
+    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "events") {
+      const eventId = segments[2]!;
+      if (method === "GET") {
+        return ok(await service.getEvent(context, eventId));
+      }
+      if (method === "PATCH") {
+        return ok(await service.patchEvent(context, eventId, body));
+      }
+      if (method === "DELETE") {
+        return ok(await service.archiveEvent(context, eventId));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "cancel"
+    ) {
+      if (method === "POST") {
+        return ok(await service.cancelEvent(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "sessions"
+    ) {
+      const eventId = segments[2]!;
+      if (method === "GET") {
+        return ok(await service.listSessions(context, eventId));
+      }
+      if (method === "POST") {
+        return created(await service.createSession(context, eventId, body));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "sessions"
+    ) {
+      const eventId = segments[2]!;
+      const sessionId = segments[4]!;
+      if (method === "PATCH") {
+        return ok(await service.patchSession(context, eventId, sessionId, body));
+      }
+      if (method === "DELETE") {
+        return ok(await service.deleteSession(context, eventId, sessionId));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "presenters"
+    ) {
+      const eventId = segments[2]!;
+      if (method === "GET") {
+        return ok(await service.listPresenters(context, eventId));
+      }
+      if (method === "POST") {
+        return created(await service.createPresenter(context, eventId, body));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "presenters" &&
+      segments[4] === "reorder"
+    ) {
+      if (method === "POST") {
+        return ok(await service.reorderPresenters(context, segments[2]!, body));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "presenters"
+    ) {
+      const eventId = segments[2]!;
+      const userId = segments[4]!;
+      if (method === "PATCH") {
+        return ok(await service.patchPresenter(context, eventId, userId, body));
+      }
+      if (method === "DELETE") {
+        return ok(await service.deletePresenter(context, eventId, userId));
+      }
+    }
+
+    if (
+      segments.length === 6 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "presenters" &&
+      segments[5] === "invite"
+    ) {
+      if (method === "POST") {
+        return ok(await service.invitePresenter(context, segments[2]!, segments[4]!));
+      }
+    }
+
+    if (
+      segments.length === 6 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "presenters" &&
+      segments[5] === "mailchimp-sync"
+    ) {
+      if (method === "POST") {
+        return ok(await service.syncPresenterMailchimp(context, segments[2]!, segments[4]!));
+      }
+    }
+
+    if (
+      segments.length === 6 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "presenters" &&
+      segments[5] === "onedrive-template"
+    ) {
+      if (method === "POST") {
+        return ok(await service.provisionPresenterTemplate(context, segments[2]!, segments[4]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "tasks"
+    ) {
+      const eventId = segments[2]!;
+      if (method === "GET") {
+        return ok(await service.listTasks(context, eventId, queryFor(event)));
+      }
+      if (method === "POST") {
+        return created(await service.createTask(context, eventId, body));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "dashboard"
+    ) {
+      if (method === "GET") {
+        return ok(await service.getEventDashboard(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "roster-matrix"
+    ) {
+      if (method === "GET") {
+        return ok(await service.getRosterMatrix(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "rehearsal-summaries"
+    ) {
+      const eventId = segments[2]!;
+      if (method === "GET") {
+        requireOrganizer(context);
+        return ok({
+          ok: true,
+          summaries: await notificationService.previewRehearsalSummaries(eventId)
+        });
+      }
+      if (method === "POST") {
+        requireOrganizer(context);
+        const payload = (body ?? {}) as { sessionIds?: string[] };
+        const result = await notificationService.queueRehearsalSummaryNotifications(
+          context,
+          eventId,
+          {
+            sessionIds: Array.isArray(payload.sessionIds) ? payload.sessionIds : undefined,
+            includeAllDates: true
+          }
+        );
+        return ok({ ok: true, ...result });
+      }
+    }
+
+    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "tasks") {
+      const taskId = segments[2]!;
+      if (method === "PATCH") {
+        return ok(await service.patchTask(context, taskId, body));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "tasks" &&
+      segments[3] === "claim"
+    ) {
+      if (method === "POST") {
+        return ok(await service.claimTask(context, segments[2]!));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "tasks" &&
+      segments[3] === "complete"
+    ) {
+      if (method === "POST") {
+        return ok(await service.completeTask(context, segments[2]!, body));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "tasks" &&
+      segments[3] === "dismiss"
+    ) {
+      if (method === "POST") {
+        return ok(await service.dismissTask(context, segments[2]!, body));
+      }
+    }
+
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "audit") {
+      if (method === "GET") {
+        return ok(await service.listAudit(context, queryFor(event)));
+      }
+    }
+
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "sponsors") {
+      if (method === "GET") {
+        return ok(await service.listSponsors(context));
+      }
+      if (method === "POST") {
+        return created(await service.createSponsor(context, body));
+      }
+    }
+
+    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "sponsors") {
+      const sponsorId = segments[2]!;
+      if (method === "PATCH") {
+        return ok(await service.patchSponsor(context, sponsorId, body));
+      }
+      if (method === "DELETE") {
+        return ok(await service.deleteSponsor(context, sponsorId));
+      }
+    }
+
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "site-pages") {
+      if (method === "GET") {
+        return ok(await service.listSitePages(context));
+      }
+    }
+
+    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "site-pages") {
+      const pageId = segments[2]!;
+      if (method === "PUT") {
+        return ok(await service.putSitePage(context, pageId, body));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "integrations" &&
+      segments[2] === "slack" &&
+      segments[3] === "link"
+    ) {
+      if (method === "POST") {
+        return ok(await slackService.linkCurrentUser(context, body));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "integrations" &&
+      segments[2] === "slack" &&
+      segments[3] === "link-by-email"
+    ) {
+      if (method === "POST") {
+        return ok(await slackService.linkCurrentUserByEmail(context));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "integrations" &&
+      segments[2] === "slack" &&
+      segments[3] === "unlink"
+    ) {
+      if (method === "POST") {
+        return ok(await slackService.unlinkCurrentUser(context));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "presenter" &&
+      segments[2] === "me" &&
+      segments[3] === "events"
+    ) {
+      if (method === "GET") {
+        return ok(await service.listPresenterMeEvents(context));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "presenter" &&
+      segments[2] === "me" &&
+      segments[3] === "events"
+    ) {
+      if (method === "PATCH") {
+        return ok(await service.patchPresenterMeEvent(context, segments[4]!, body));
+      }
+    }
+
+    if (
+      segments.length === 5 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "uploads"
+    ) {
+      if (method === "POST") {
+        const payload = parseJsonBody<Record<string, unknown>>(event.body);
+        const eventId = segments[2]!;
+
+        const assetKind = payload.assetKind;
+        const fileName = payload.fileName;
+        const contentType = payload.contentType;
+
+        const validKinds = [
+          "headshot",
+          "presentation",
+          "receipt",
+          "poster",
+          "sponsorLogo",
+          "pageImage"
+        ] as const;
+
+        if (
+          !validKinds.includes(assetKind as (typeof validKinds)[number]) ||
+          typeof fileName !== "string" ||
+          typeof contentType !== "string"
+        ) {
+          throw badRequest(
+            "VALIDATION_FAILED",
+            "Upload requests require assetKind, fileName, and contentType"
+          );
+        }
+
+        if (
+          organizerOnlyAssetKinds.includes(assetKind as (typeof organizerOnlyAssetKinds)[number])
+        ) {
+          requireOrganizer(context);
+        } else {
+          requireEventAccess(context, eventId, ["presenter", "emcee", "volunteer"]);
+        }
+
+        return ok(
+          await uploadService.createPresenterAssetUpload({
+            eventId,
+            userId: context.actor.userId,
+            assetKind: assetKind as PresenterUploadAssetKind,
+            fileName,
+            contentType
+          })
+        );
+      }
+    }
+
+    if (
+      segments.length === 3 &&
+      segments[0] === "v1" &&
+      segments[1] === "assets" &&
+      segments[2] === "resolve"
+    ) {
+      if (method === "POST") {
+        const payload = (body ?? {}) as { value?: unknown };
+        const value = typeof payload.value === "string" ? payload.value : "";
+
+        if (!isPrivateAssetValue(value)) {
+          throw badRequest("VALIDATION_FAILED", "Field 'value' must be a private asset reference");
+        }
+
+        const parts = parsePrivateAssetKey(privateAssetKeyFromValue(value));
+        if (!parts) {
+          throw badRequest("VALIDATION_FAILED", "Unrecognized private asset reference");
+        }
+
+        assertPrivateAssetAccess(context, parts);
+
+        return ok({
+          ok: true,
+          url: await uploadService.createPrivateDownloadUrl(parts.key),
+          expiresInSeconds: 60 * 15
+        });
+      }
+    }
+
+    return errorResponse({
+      statusCode: 404,
+      code: "NOT_FOUND",
+      message: `No route for ${method} ${event.rawPath}`
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
