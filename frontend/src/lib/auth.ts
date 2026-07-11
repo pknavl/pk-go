@@ -1,4 +1,12 @@
-import { fetchAuthSession, signIn, signOut } from "aws-amplify/auth";
+import {
+  confirmResetPassword,
+  confirmSignIn,
+  fetchAuthSession,
+  resetPassword,
+  signIn,
+  signOut,
+  updatePassword
+} from "aws-amplify/auth";
 
 export interface SessionIdentity {
   username: string;
@@ -6,13 +14,111 @@ export interface SessionIdentity {
   token: string;
 }
 
+export interface LoginResult {
+  nextStep:
+    | {
+        kind: "done";
+      }
+    | {
+        kind: "new_password_required";
+      }
+    | {
+        kind: "email_code_required";
+      };
+}
+
 export async function loginWithPassword(input: { username: string; password: string }) {
   const result = await signIn({
     username: input.username,
-    password: input.password
+    password: input.password,
+    options: {
+      authFlowType: "USER_AUTH",
+      preferredChallenge: "PASSWORD"
+    }
   });
 
-  return result;
+  if (result.isSignedIn) {
+    return { nextStep: { kind: "done" } } satisfies LoginResult;
+  }
+
+  if (result.nextStep.signInStep === "CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED") {
+    return { nextStep: { kind: "new_password_required" } } satisfies LoginResult;
+  }
+
+  if (result.nextStep.signInStep === "CONFIRM_SIGN_IN_WITH_EMAIL_CODE") {
+    return { nextStep: { kind: "email_code_required" } } satisfies LoginResult;
+  }
+
+  throw new Error(`Unsupported sign-in step: ${result.nextStep.signInStep}`);
+}
+
+export async function loginWithEmailOtp(input: { username: string }) {
+  const result = await signIn({
+    username: input.username,
+    options: {
+      authFlowType: "USER_AUTH",
+      preferredChallenge: "EMAIL_OTP"
+    }
+  });
+
+  if (result.isSignedIn) {
+    return { nextStep: { kind: "done" } } satisfies LoginResult;
+  }
+
+  if (result.nextStep.signInStep === "CONFIRM_SIGN_IN_WITH_EMAIL_CODE") {
+    return { nextStep: { kind: "email_code_required" } } satisfies LoginResult;
+  }
+
+  throw new Error(`Unsupported sign-in step: ${result.nextStep.signInStep}`);
+}
+
+export async function completeNewPassword(input: { password: string }) {
+  const result = await confirmSignIn({
+    challengeResponse: input.password
+  });
+
+  if (!result.isSignedIn) {
+    throw new Error(
+      `Unsupported sign-in step after password update: ${result.nextStep.signInStep}`
+    );
+  }
+
+  return { nextStep: { kind: "done" } } satisfies LoginResult;
+}
+
+export async function confirmEmailOtp(input: { code: string }) {
+  const result = await confirmSignIn({
+    challengeResponse: input.code
+  });
+
+  if (!result.isSignedIn) {
+    throw new Error(`Unsupported sign-in step after email code: ${result.nextStep.signInStep}`);
+  }
+
+  return { nextStep: { kind: "done" } } satisfies LoginResult;
+}
+
+export async function requestPasswordReset(input: { username: string }) {
+  return resetPassword({ username: input.username });
+}
+
+export async function confirmPasswordReset(input: {
+  username: string;
+  code: string;
+  password: string;
+}) {
+  await confirmResetPassword({
+    username: input.username,
+    confirmationCode: input.code,
+    newPassword: input.password
+  });
+}
+
+export async function changePassword(input: { oldPassword: string; newPassword: string }) {
+  await updatePassword({
+    oldPassword: input.oldPassword,
+    newPassword: input.newPassword
+  });
 }
 
 export async function logout() {
@@ -35,7 +141,7 @@ export async function getSessionIdentity(): Promise<SessionIdentity> {
     ? groupsRaw.map((value) => String(value))
     : typeof groupsRaw === "string"
       ? [groupsRaw]
-      : ["user"];
+      : [];
 
   return {
     username,

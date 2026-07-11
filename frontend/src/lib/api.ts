@@ -1,97 +1,972 @@
-export interface AppHelloResponse {
+export type AppRole = "admin" | "organizer" | "presenter" | "emcee" | "volunteer";
+
+export interface SocialLinksRecord {
+  instagram?: string;
+  bluesky?: string;
+  linkedin?: string;
+  website?: string;
+}
+
+export interface UserRecord {
+  userId: string;
+  displayName: string;
+  email?: string;
+  phone?: string;
+  bio?: string;
+  photoUrl?: string;
+  pronouns?: string;
+  socialLinks?: SocialLinksRecord;
+  notificationPreferences?: {
+    channels?: Record<string, unknown>;
+    perEventType?: Record<string, unknown>;
+  };
+  slackUserId?: string;
+  status: "active" | "deactivated" | "archived";
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  claimedAt?: string;
+}
+
+export interface GrantRecord {
+  grantId: string;
+  userId: string;
+  kind: "org" | "event" | "standing";
+  role: AppRole;
+  eventId?: string;
+  grantedAt: string;
+  grantedBy: string;
+  expiresAt?: string;
+}
+
+export interface EventRecord {
+  eventId: string;
+  slug: string;
+  name: string;
+  isVolume: boolean;
+  volumeNumber?: number;
+  date: string;
+  venueName: string;
+  doorsTime?: string;
+  eventStartTime?: string;
+  eventEndTime?: string;
+  foodTruckInfo?: string;
+  accessibilityNotesOverride?: string;
+  posterAssetIds?: string[];
+  publicDescription?: string;
+  posterImageUrl?: string;
+  ticketUrl?: string;
+  programPublishedAt?: string;
+  status: "draft" | "planned" | "in_progress" | "completed" | "cancelled";
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  archivedAt?: string;
+  sessions?: SessionRecord[];
+  tasks?: TaskRecord[];
+}
+
+export interface PresenterOnEventRecord {
+  eventId: string;
+  userId: string;
+  pipelineStatus: "prospective" | "invited" | "confirmed" | "declined" | "withdrew";
+  invitedAt?: string;
+  confirmedAt?: string;
+  programDisplayName?: string;
+  preferredPronouns?: string;
+  bio?: string;
+  headshotUrl?: string;
+  socialLinks?: SocialLinksRecord;
+  oneDriveTemplateUrl?: string;
+  oneDriveTemplateFileName?: string;
+  oneDriveTemplateProvisionedAt?: string;
+  oneDriveTemplateNotifiedAt?: string;
+  photoUploadUrl?: string;
+  presentationUploadUrl?: string;
+  externalPresentationUrl?: string;
+  bioSubmittedAt?: string;
+  photoSubmittedAt?: string;
+  orderIndex?: string;
+  emceeNotes?: string;
+  internalNotes?: string;
+  dietaryRestrictions?: string;
+  rsvpBySession?: Record<string, string>;
+  mailingListPreferences?: {
+    general?: boolean;
+    presenterAlumni?: boolean;
+    syncedAt?: string;
+    lastError?: string;
+  };
+  videoProofApprovedAt?: string;
+  includeInProgram: boolean;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface TaskRecord {
+  taskId: string;
+  eventId: string;
+  title: string;
+  description?: string;
+  templateId?: string;
+  generatorId?: string;
+  sourceEntityType?: "Event" | "Session" | "PresenterOnEvent";
+  sourceEntityId?: string;
+  assigneeIds: string[];
+  eligibleRoles: AppRole[];
+  assignmentMode: "claimable" | "assigned";
+  dueDate?: string;
+  reminderPolicy: string;
+  status: "open" | "claimed" | "in_progress" | "completed" | "dismissed";
+  completedAt?: string;
+  completedBy?: string;
+  completionEvidence?: { kind: "self_attest" | "verified"; note?: string };
+  subjectUserId?: string;
+  visibility: "eligible_and_organizers" | "subject_and_organizers";
+  verificationKind: "self_attest" | "verified";
+  targetAnchor?: string;
+  nextReminderAt?: string;
+  reminderStepIndex?: number;
+  snoozedUntil?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface EventDashboard {
+  event: EventRecord;
+  sessions: SessionRecord[];
+  presenters: PresenterOnEventRecord[];
+  tasks: TaskRecord[];
+  presenterCounts: Record<string, number>;
+  taskCounts: Record<string, number>;
+}
+
+export interface CurrentMeResponse {
   ok: true;
-  service: "app";
-  message: string;
-  identity: {
-    username: string;
-    roles: Array<"admin" | "user">;
-  };
-  item?: {
-    id: string;
-    createdAt: string;
-    message: string;
-  };
+  user: UserRecord;
+  grants: GrantRecord[];
 }
 
-export interface AppHelloRequest {
-  message: string;
+export interface SessionRecord {
+  sessionId: string;
+  eventId: string;
+  kind: "rehearsal_1" | "rehearsal_2" | "rehearsal_3" | "event" | "debrief" | "custom";
+  date: string;
+  startTime?: string;
+  endTime?: string;
+  venueOverride?: string;
+  isVirtual?: boolean;
+  meetingUrl?: string;
+  presenterRsvpDeadline?: string;
+  googleCalendarEventId?: string;
+  notes?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
 }
 
-export async function postHello(input: {
+export interface CommentRecord {
+  commentId: string;
+  targetEntityType: string;
+  targetEntityId: string;
+  authorUserId: string;
+  body: string;
+  visibility: "organizer_only" | "task_visible";
+  createdAt: string;
+}
+
+export interface AuditEntry {
+  auditId: string;
+  actorUserId: string;
+  entityType: string;
+  entityId: string;
+  action: string;
+  before?: unknown;
+  after?: unknown;
+  timestamp: string;
+}
+
+export interface UserAccountRecord {
+  ok: true;
+  user: UserRecord;
+  accountExists: boolean;
+  enabled?: boolean;
+  userStatus?: string;
+  groups: string[];
+}
+
+export interface PresenterAssetUploadRecord {
+  assetKind: "headshot" | "presentation" | "receipt" | "poster" | "sponsorLogo" | "pageImage";
+  assetKey: string;
+  assetUrl: string;
+  uploadUrl: string;
+  headers: Record<string, string>;
+}
+
+export interface ExpenseTransferRecord {
+  transferId: string;
+  fromUserId?: string;
+  toUserId?: string;
+  amountCents: number;
+  note?: string;
+  occurredAt: string;
+  recordedBy: string;
+}
+
+export interface ExpenseRecord {
+  expenseId: string;
+  eventId?: string;
+  paidByUserId?: string;
+  merchant?: string;
+  category?: string;
+  amountCents: number;
+  currency: string;
+  status: "submitted" | "paid" | "reimbursed";
+  comment?: string;
+  receiptAssetUrl?: string;
+  occurredAt: string;
+  transfers: ExpenseTransferRecord[];
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+async function request<T>(input: {
   baseUrl: string;
   token: string;
-  body: AppHelloRequest;
-}): Promise<AppHelloResponse> {
-  const response = await fetch(`${input.baseUrl}/hello`, {
-    method: "POST",
+  path: string;
+  method?: string;
+  body?: unknown;
+}): Promise<T> {
+  const response = await fetch(`${input.baseUrl}${input.path}`, {
+    method: input.method ?? "GET",
     headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${input.token}`
+      authorization: `Bearer ${input.token}`,
+      ...(input.body ? { "content-type": "application/json" } : {})
     },
-    body: JSON.stringify(input.body)
+    body: input.body ? JSON.stringify(input.body) : undefined
   });
 
   if (!response.ok) {
-    throw new Error(`POST /hello failed (${response.status})`);
+    const text = await response.text();
+    throw new Error(
+      `${input.method ?? "GET"} ${input.path} failed (${response.status})${text ? `: ${text}` : ""}`
+    );
   }
 
-  return (await response.json()) as AppHelloResponse;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
 }
 
-export async function getLatestHello(input: {
-  baseUrl: string;
-  token: string;
-}): Promise<AppHelloResponse> {
-  const response = await fetch(`${input.baseUrl}/hello/latest`, {
-    method: "GET",
-    headers: {
-      authorization: `Bearer ${input.token}`
-    }
-  });
-
-  if (!response.ok) {
-    throw new Error(`GET /hello/latest failed (${response.status})`);
-  }
-
-  return (await response.json()) as AppHelloResponse;
+export function getMe(input: { baseUrl: string; token: string }) {
+  return request<CurrentMeResponse>({ ...input, path: "/v1/me" });
 }
 
-export async function getMe(input: {
-  baseUrl: string;
-  token: string;
-}): Promise<{ ok: true; identity: { username: string; roles: Array<"admin" | "user"> } }> {
-  const response = await fetch(`${input.baseUrl}/me`, {
-    method: "GET",
-    headers: {
-      authorization: `Bearer ${input.token}`
-    }
+export function patchMe(input: { baseUrl: string; token: string; body: Partial<UserRecord> }) {
+  return request<CurrentMeResponse>({
+    ...input,
+    path: "/v1/me",
+    method: "PATCH",
+    body: input.body
   });
-
-  if (!response.ok) {
-    throw new Error(`GET /me failed (${response.status})`);
-  }
-
-  return (await response.json()) as { ok: true; identity: { username: string; roles: Array<"admin" | "user"> } };
 }
 
-export async function getAdminPanel(input: {
+export function listUsers(input: { baseUrl: string; token: string; search?: string }) {
+  const query = input.search ? `?search=${encodeURIComponent(input.search)}` : "";
+  return request<{ ok: true; users: UserRecord[] }>({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: `/v1/users${query}`
+  });
+}
+
+export function createUser(input: {
   baseUrl: string;
   token: string;
-}): Promise<{ ok: true; panel: string; identity: { username: string; roles: Array<"admin" | "user"> } }> {
-  const response = await fetch(`${input.baseUrl}/admin`, {
-    method: "GET",
-    headers: {
-      authorization: `Bearer ${input.token}`
-    }
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; user: UserRecord }>({
+    ...input,
+    path: "/v1/users",
+    method: "POST",
+    body: input.body
   });
+}
 
-  if (!response.ok) {
-    throw new Error(`GET /admin failed (${response.status})`);
-  }
+export function getUser(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{ ok: true; user: UserRecord; grants: GrantRecord[] }>({
+    ...input,
+    path: `/v1/users/${input.userId}`
+  });
+}
 
-  return (await response.json()) as {
+export function issueGrant(input: {
+  baseUrl: string;
+  token: string;
+  userId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; grant: GrantRecord }>({
+    ...input,
+    path: `/v1/users/${input.userId}/grants`,
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function revokeGrant(input: {
+  baseUrl: string;
+  token: string;
+  userId: string;
+  grantId: string;
+}) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `/v1/users/${input.userId}/grants/${encodeURIComponent(input.grantId)}`,
+    method: "DELETE"
+  });
+}
+
+export function inviteUser(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{ ok: true; user: UserRecord; invitationSent: boolean; groups: string[] }>({
+    ...input,
+    path: `/v1/users/${input.userId}/invite`,
+    method: "POST"
+  });
+}
+
+export function getUserAccount(input: { baseUrl: string; token: string; userId: string }) {
+  return request<UserAccountRecord>({
+    ...input,
+    path: `/v1/users/${input.userId}/account`
+  });
+}
+
+export function resetUserPassword(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{
     ok: true;
-    panel: string;
-    identity: { username: string; roles: Array<"admin" | "user"> };
+    user: UserRecord;
+    passwordResetSent: boolean;
+    accountExists: boolean;
+    enabled?: boolean;
+    userStatus?: string;
+    groups: string[];
+  }>({
+    ...input,
+    path: `/v1/users/${input.userId}/password/reset`,
+    method: "POST"
+  });
+}
+
+export function disableUserAccount(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{
+    ok: true;
+    user: UserRecord;
+    accountUpdated: boolean;
+    accountExists: boolean;
+    enabled?: boolean;
+    userStatus?: string;
+    groups: string[];
+  }>({
+    ...input,
+    path: `/v1/users/${input.userId}/account/disable`,
+    method: "POST"
+  });
+}
+
+export function enableUserAccount(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{
+    ok: true;
+    user: UserRecord;
+    accountUpdated: boolean;
+    accountExists: boolean;
+    enabled?: boolean;
+    userStatus?: string;
+    groups: string[];
+  }>({
+    ...input,
+    path: `/v1/users/${input.userId}/account/enable`,
+    method: "POST"
+  });
+}
+
+export function listUserComments(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{ ok: true; comments: CommentRecord[] }>({
+    ...input,
+    path: `/v1/users/${input.userId}/comments`
+  });
+}
+
+export function addUserComment(input: {
+  baseUrl: string;
+  token: string;
+  userId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; comment: CommentRecord }>({
+    ...input,
+    path: `/v1/users/${input.userId}/comments`,
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function listEvents(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; events: EventRecord[] }>({ ...input, path: "/v1/events" });
+}
+
+export function createEvent(input: {
+  baseUrl: string;
+  token: string;
+  body: Partial<EventRecord> & { slug: string; date: string };
+}) {
+  return request<{ ok: true; event: EventRecord; createdTasks: TaskRecord[] }>({
+    ...input,
+    path: "/v1/events",
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function getEventDashboard(input: { baseUrl: string; token: string; eventId: string }) {
+  return request<{ ok: true; dashboard: EventDashboard }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/dashboard`
+  });
+}
+
+export function listExpenses(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; expenses: ExpenseRecord[] }>({
+    ...input,
+    path: "/v1/expenses"
+  });
+}
+
+export function createExpense(input: {
+  baseUrl: string;
+  token: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; expense: ExpenseRecord }>({
+    ...input,
+    path: "/v1/expenses",
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function patchExpense(input: {
+  baseUrl: string;
+  token: string;
+  expenseId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; expense: ExpenseRecord }>({
+    ...input,
+    path: `/v1/expenses/${input.expenseId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function listSessions(input: { baseUrl: string; token: string; eventId: string }) {
+  return request<{ ok: true; sessions: SessionRecord[] }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/sessions`
+  });
+}
+
+export function createSession(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; session: SessionRecord }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/sessions`,
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function patchSession(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  sessionId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; session: SessionRecord }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/sessions/${input.sessionId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function listAudit(input: {
+  baseUrl: string;
+  token: string;
+  entityType: string;
+  entityId: string;
+}) {
+  const query = new URLSearchParams({
+    entityType: input.entityType,
+    entityId: input.entityId
+  }).toString();
+
+  return request<{ ok: true; entries: AuditEntry[] }>({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: `/v1/audit?${query}`
+  });
+}
+
+export function listEventTasks(input: { baseUrl: string; token: string; eventId: string }) {
+  return request<{ ok: true; tasks: TaskRecord[] }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/tasks`
+  });
+}
+
+export function createEventTask(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  body: Partial<TaskRecord> & { title: string };
+}) {
+  return request<{ ok: true; task: TaskRecord }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/tasks`,
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function patchTask(input: {
+  baseUrl: string;
+  token: string;
+  taskId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; task: TaskRecord }>({
+    ...input,
+    path: `/v1/tasks/${input.taskId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function claimTask(input: { baseUrl: string; token: string; taskId: string }) {
+  return request<{ ok: true; task: TaskRecord }>({
+    ...input,
+    path: `/v1/tasks/${input.taskId}/claim`,
+    method: "POST"
+  });
+}
+
+export function completeTask(input: {
+  baseUrl: string;
+  token: string;
+  taskId: string;
+  note?: string;
+}) {
+  return request<{ ok: true; task: TaskRecord }>({
+    ...input,
+    path: `/v1/tasks/${input.taskId}/complete`,
+    method: "POST",
+    body: input.note ? { note: input.note } : {}
+  });
+}
+
+export function dismissTask(input: {
+  baseUrl: string;
+  token: string;
+  taskId: string;
+  note?: string;
+}) {
+  return request<{ ok: true; task: TaskRecord }>({
+    ...input,
+    path: `/v1/tasks/${input.taskId}/dismiss`,
+    method: "POST",
+    body: input.note ? { note: input.note } : {}
+  });
+}
+
+export function listPresenters(input: { baseUrl: string; token: string; eventId: string }) {
+  return request<{ ok: true; presenters: PresenterOnEventRecord[] }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/presenters`
+  });
+}
+
+export function createPresenter(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; presenter: PresenterOnEventRecord; user: UserRecord }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/presenters`,
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function patchPresenter(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  userId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; presenter: PresenterOnEventRecord }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/presenters/${input.userId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function invitePresenter(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  userId: string;
+}) {
+  return request<{
+    ok: true;
+    presenter: PresenterOnEventRecord;
+    invitationRecorded: true;
+    invitationSent: boolean;
+    groups: string[];
+  }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/presenters/${input.userId}/invite`,
+    method: "POST"
+  });
+}
+
+export function listPresenterMeEvents(input: { baseUrl: string; token: string }) {
+  return request<{
+    ok: true;
+    events: Array<{ event: EventRecord; presenter: PresenterOnEventRecord }>;
+  }>({
+    ...input,
+    path: "/v1/presenter/me/events"
+  });
+}
+
+export function patchPresenterMeEvent(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; user: UserRecord; presenter: PresenterOnEventRecord }>({
+    ...input,
+    path: `/v1/presenter/me/events/${input.eventId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function createPresenterAssetUpload(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<PresenterAssetUploadRecord>({
+    ...input,
+    path: `/v1/events/${input.eventId}/uploads`,
+    method: "POST",
+    body: input.body
+  });
+}
+
+export async function fetchExpenseExport(input: {
+  baseUrl: string;
+  token: string;
+  format: "csv" | "pdf";
+  eventId?: string;
+  status?: string;
+}): Promise<{ blob: Blob; fileName: string }> {
+  const params = new URLSearchParams({ format: input.format });
+  if (input.eventId) {
+    params.set("eventId", input.eventId);
+  }
+  if (input.status) {
+    params.set("status", input.status);
+  }
+
+  const response = await fetch(`${input.baseUrl}/v1/expenses/export?${params.toString()}`, {
+    headers: {
+      authorization: `Bearer ${input.token}`
+    }
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(
+      `GET /v1/expenses/export failed (${response.status})${text ? `: ${text}` : ""}`
+    );
+  }
+
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const match = disposition.match(/filename="([^"]+)"/);
+  const fileName = match?.[1] ?? `expenses.${input.format}`;
+  return { blob: await response.blob(), fileName };
+}
+
+export interface SponsorRecord {
+  sponsorId: string;
+  name: string;
+  tier?: string;
+  url?: string;
+  logoUrl?: string;
+  blurb?: string;
+  active: boolean;
+  orderIndex?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface SitePageRecord {
+  pageId: string;
+  title: string;
+  bodyHtml: string;
+  heroImageUrl?: string;
+  published: boolean;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export function patchEvent(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; event: EventRecord }>({
+    ...input,
+    path: `/v1/events/${input.eventId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function listSponsors(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; sponsors: SponsorRecord[] }>({
+    ...input,
+    path: "/v1/sponsors"
+  });
+}
+
+export function createSponsor(input: {
+  baseUrl: string;
+  token: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; sponsor: SponsorRecord }>({
+    ...input,
+    path: "/v1/sponsors",
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function patchSponsor(input: {
+  baseUrl: string;
+  token: string;
+  sponsorId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; sponsor: SponsorRecord }>({
+    ...input,
+    path: `/v1/sponsors/${input.sponsorId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function deleteSponsor(input: { baseUrl: string; token: string; sponsorId: string }) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `/v1/sponsors/${input.sponsorId}`,
+    method: "DELETE"
+  });
+}
+
+export function listSitePages(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; pages: SitePageRecord[] }>({
+    ...input,
+    path: "/v1/site-pages"
+  });
+}
+
+export function putSitePage(input: {
+  baseUrl: string;
+  token: string;
+  pageId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; page: SitePageRecord }>({
+    ...input,
+    path: `/v1/site-pages/${input.pageId}`,
+    method: "PUT",
+    body: input.body
+  });
+}
+
+export function reorderPresenters(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  userIds: string[];
+}) {
+  return request<{ ok: true; presenters: PresenterOnEventRecord[] }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/presenters/reorder`,
+    method: "POST",
+    body: { userIds: input.userIds }
+  });
+}
+
+export const PRIVATE_ASSET_SCHEME = "s3-private://";
+
+export function isPrivateAssetValue(value: string | undefined): value is string {
+  return typeof value === "string" && value.startsWith(PRIVATE_ASSET_SCHEME);
+}
+
+export function resolveAsset(input: { baseUrl: string; token: string; value: string }) {
+  return request<{ ok: true; url: string; expiresInSeconds: number }>({
+    ...input,
+    path: "/v1/assets/resolve",
+    method: "POST",
+    body: { value: input.value }
+  });
+}
+
+export function provisionPresenterTemplate(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  userId: string;
+}) {
+  return request<{
+    ok: true;
+    presenter: PresenterOnEventRecord;
+    notificationQueued: boolean;
+  }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/presenters/${input.userId}/onedrive-template`,
+    method: "POST"
+  });
+}
+
+export function syncPresenterMailchimp(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  userId: string;
+}) {
+  return request<{
+    ok: true;
+    presenter: PresenterOnEventRecord;
+    configured: boolean;
+    skippedReason?: string;
+  }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/presenters/${input.userId}/mailchimp-sync`,
+    method: "POST"
+  });
+}
+
+export interface RehearsalSummaryRecord {
+  sessionId: string;
+  eventId: string;
+  kind: string;
+  date: string;
+  counts: {
+    yes: number;
+    maybe: number;
+    no: number;
+    pending: number;
   };
+  dietary: string[];
+  message: string;
+}
+
+export function getRehearsalSummaries(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+}) {
+  return request<{ ok: true; summaries: RehearsalSummaryRecord[] }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/rehearsal-summaries`,
+    method: "GET"
+  });
+}
+
+export function queueRehearsalSummaries(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  sessionIds?: string[];
+}) {
+  return request<{ ok: true; processedSessionCount: number; queuedNotificationCount: number }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/rehearsal-summaries`,
+    method: "POST",
+    body: input.sessionIds ? { sessionIds: input.sessionIds } : {}
+  });
+}
+
+export interface SlackProfileRecord {
+  slackUserId: string;
+  displayName?: string;
+  email?: string;
+}
+
+export interface SlackLinkResponse {
+  ok: true;
+  user: UserRecord;
+  slackProfile?: SlackProfileRecord;
+  verified: boolean;
+}
+
+export function linkSlack(input: { baseUrl: string; token: string; slackUserId: string }) {
+  return request<SlackLinkResponse>({
+    ...input,
+    path: "/v1/integrations/slack/link",
+    method: "POST",
+    body: { slackUserId: input.slackUserId }
+  });
+}
+
+export function linkSlackByEmail(input: { baseUrl: string; token: string }) {
+  return request<SlackLinkResponse>({
+    ...input,
+    path: "/v1/integrations/slack/link-by-email",
+    method: "POST"
+  });
+}
+
+export function unlinkSlack(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; user: UserRecord }>({
+    ...input,
+    path: "/v1/integrations/slack/unlink",
+    method: "POST"
+  });
 }
