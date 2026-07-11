@@ -27,7 +27,7 @@ This template is designed so you can:
   - `serverless/ws` (WebSocket API)
   - `serverless/api` (REST API for third parties)
 - Frontend app (`frontend`) using Vite + React + TypeScript
-- Cognito user pool, app client, and `admin` / `user` groups
+- Cognito user pool, app client, and app-aligned role groups (`admin`, `organizer`, `presenter`, `emcee`, `volunteer`)
 - Single-table DynamoDB starter table
 - API key + usage plan for third-party REST API
 - GitHub Actions workflows for PR checks, automated deploys, and manual deploy
@@ -109,9 +109,9 @@ Create and secure:
 Run this once in each account context/profile:
 
 ```bash
-scripts/bootstrap-account.sh --account org --project serverless-app-template --region us-east-2
-scripts/bootstrap-account.sh --account dev --project serverless-app-template --region us-east-2
-scripts/bootstrap-account.sh --account prod --project serverless-app-template --region us-east-2
+scripts/bootstrap-account.sh --account org --project pk-go --region us-east-2
+scripts/bootstrap-account.sh --account dev --project pk-go --region us-east-2
+scripts/bootstrap-account.sh --account prod --project pk-go --region us-east-2
 ```
 
 This creates only:
@@ -130,18 +130,19 @@ Example for dev:
 
 ```bash
 terraform -chdir=infra/terraform/bootstrap init \
-  -backend-config="bucket=serverless-app-template-dev-tf-state" \
+  -backend-config="bucket=pk-go-dev-tf-state" \
   -backend-config="key=terraform/bootstrap-dev.tfstate" \
   -backend-config="region=us-east-2" \
-  -backend-config="dynamodb_table=serverless-app-template-dev-tf-locks" \
+  -backend-config="dynamodb_table=pk-go-dev-tf-locks" \
   -backend-config="encrypt=true"
 
 terraform -chdir=infra/terraform/bootstrap apply \
-  -var "project_name=serverless-app-template" \
+  -var "project_name=pk-go" \
   -var "account_name=dev" \
   -var "region=us-east-2" \
   -var "github_owner=<your-github-owner>" \
   -var "github_repo=<your-repo-name>"
+```
 
 Repeat for org/prod with the correct `account_name` and backend config key.
 
@@ -149,12 +150,12 @@ For dev/prod bootstrap apply, include org role ARN once org Terraform has been a
 
 ```bash
 terraform -chdir=infra/terraform/bootstrap apply \
-  -var "project_name=serverless-app-template" \
+  -var "project_name=pk-go" \
   -var "account_name=dev" \
   -var "region=us-east-2" \
   -var "github_owner=<your-github-owner>" \
   -var "github_repo=<your-repo-name>" \
-  -var "org_route53_role_arn=arn:aws:iam::<ORG_ACCOUNT_ID>:role/serverless-app-template-route53-manager"
+  -var "org_route53_role_arn=arn:aws:iam::<ORG_ACCOUNT_ID>:role/pk-go-route53-manager"
 ```
 
 Run similarly for `org` and `prod` (`account_name=org` / `prod`).
@@ -165,34 +166,34 @@ After org bootstrap role is available:
 
 ```bash
 terraform -chdir=infra/terraform/org init \
-  -backend-config="bucket=serverless-app-template-org-tf-state" \
+  -backend-config="bucket=pk-go-org-tf-state" \
   -backend-config="key=terraform/org.tfstate" \
   -backend-config="region=us-east-2" \
-  -backend-config="dynamodb_table=serverless-app-template-org-tf-locks" \
+  -backend-config="dynamodb_table=pk-go-org-tf-locks" \
   -backend-config="encrypt=true"
 
 terraform -chdir=infra/terraform/org apply \
-  -var "project_name=serverless-app-template" \
+  -var "project_name=pk-go" \
   -var "domain=<domain.tld>" \
   -var "zone_id=<hosted-zone-id>" \
-  -var 'trusted_role_arns=["arn:aws:iam::<DEV_ACCOUNT_ID>:role/serverless-app-template-dev-github-deploy","arn:aws:iam::<PROD_ACCOUNT_ID>:role/serverless-app-template-prod-github-deploy"]'
+  -var 'trusted_role_arns=["arn:aws:iam::<DEV_ACCOUNT_ID>:role/pk-go-dev-github-deploy","arn:aws:iam::<PROD_ACCOUNT_ID>:role/pk-go-prod-github-deploy"]'
 ```
 
 ### 6) Apply Env Terraform (dev, then prod)
 
 ```bash
 terraform -chdir=infra/terraform/dev init \
-  -backend-config="bucket=serverless-app-template-dev-tf-state" \
+  -backend-config="bucket=pk-go-dev-tf-state" \
   -backend-config="key=terraform/dev.tfstate" \
   -backend-config="region=us-east-2" \
-  -backend-config="dynamodb_table=serverless-app-template-dev-tf-locks" \
+  -backend-config="dynamodb_table=pk-go-dev-tf-locks" \
   -backend-config="encrypt=true"
 
 terraform -chdir=infra/terraform/dev apply \
-  -var "project_name=serverless-app-template" \
+  -var "project_name=pk-go" \
   -var "domain=<domain.tld>" \
   -var "zone_id=<hosted-zone-id>" \
-  -var "org_route53_role_arn=arn:aws:iam::<ORG_ACCOUNT_ID>:role/serverless-app-template-route53-manager"
+  -var "org_route53_role_arn=arn:aws:iam::<ORG_ACCOUNT_ID>:role/pk-go-route53-manager"
 ```
 
 Repeat for prod (`infra/terraform/prod`).
@@ -201,9 +202,9 @@ Repeat for prod (`infra/terraform/prod`).
 
 After local bootstrap and org apply, set the role-ARN variables that regular workflows use:
 
-- `ORG_DEPLOY_ROLE_ARN=arn:aws:iam::<ORG_ACCOUNT_ID>:role/serverless-app-template-org-github-deploy`
-- `DEV_DEPLOY_ROLE_ARN=arn:aws:iam::<DEV_ACCOUNT_ID>:role/serverless-app-template-dev-github-deploy`
-- `PROD_DEPLOY_ROLE_ARN=arn:aws:iam::<PROD_ACCOUNT_ID>:role/serverless-app-template-prod-github-deploy`
+- `ORG_DEPLOY_ROLE_ARN=arn:aws:iam::<ORG_ACCOUNT_ID>:role/pk-go-org-github-deploy`
+- `DEV_DEPLOY_ROLE_ARN=arn:aws:iam::<DEV_ACCOUNT_ID>:role/pk-go-dev-github-deploy`
+- `PROD_DEPLOY_ROLE_ARN=arn:aws:iam::<PROD_ACCOUNT_ID>:role/pk-go-prod-github-deploy`
 - `ORG_ROUTE53_ROLE_ARN=<output org_route53_role_arn from infra/terraform/org>`
 
 ## GitHub Variables
@@ -214,10 +215,10 @@ Set repository variables:
 - `PROJECT_SLUG` (required; no default)
 - `DOMAIN` (example `example.org`)
 - `ROUTE53_ZONE_ID` (hosted zone id in org account)
-- `ORG_DEPLOY_ROLE_ARN` (example `arn:aws:iam::<ORG_ACCOUNT_ID>:role/serverless-app-template-org-github-deploy`)
-- `DEV_DEPLOY_ROLE_ARN` (example `arn:aws:iam::<DEV_ACCOUNT_ID>:role/serverless-app-template-dev-github-deploy`)
-- `PROD_DEPLOY_ROLE_ARN` (example `arn:aws:iam::<PROD_ACCOUNT_ID>:role/serverless-app-template-prod-github-deploy`)
-- `ORG_ROUTE53_ROLE_ARN` (example `arn:aws:iam::<ORG_ACCOUNT_ID>:role/serverless-app-template-route53-manager`)
+- `ORG_DEPLOY_ROLE_ARN` (example `arn:aws:iam::<ORG_ACCOUNT_ID>:role/pk-go-org-github-deploy`)
+- `DEV_DEPLOY_ROLE_ARN` (example `arn:aws:iam::<DEV_ACCOUNT_ID>:role/pk-go-dev-github-deploy`)
+- `PROD_DEPLOY_ROLE_ARN` (example `arn:aws:iam::<PROD_ACCOUNT_ID>:role/pk-go-prod-github-deploy`)
+- `ORG_ROUTE53_ROLE_ARN` (example `arn:aws:iam::<ORG_ACCOUNT_ID>:role/pk-go-route53-manager`)
 - `AWS_SIGNIN_START_URL` (optional; set only when using aws.<domain> redirect feature)
 
 Optional but recommended:
@@ -265,7 +266,7 @@ npm run check
 Run frontend:
 
 ```bash
-npm run dev --workspace @serverless-app-template/frontend
+npm run dev --workspace @pkgo/frontend
 ```
 
 Deploy backend locally (after AWS auth + terraform baseline):
@@ -281,15 +282,15 @@ Use helper script after Cognito is created:
 ```bash
 scripts/create-cognito-users.sh \
   --stage dev \
-  --project serverless-app-template \
+  --project pk-go \
   --region us-east-2 \
   --admin-email admin@example.org \
   --admin-password 'TempPassw0rd!' \
-  --user-email user@example.org \
-  --user-password 'TempPassw0rd!'
+  --organizer-email organizer@example.org \
+  --organizer-password 'TempPassw0rd!'
 ```
 
-This creates one user in `admin` group and one in `user` group.
+This creates one user in `admin` and one in `organizer`, and ensures the full role group set exists.
 
 ## Notes
 
@@ -304,4 +305,4 @@ This creates one user in `admin` group and one in `user` group.
 - Domain: pechakuchaavl.org
 - Region: us-east-2
 
-This repository was generated by serverless-app-generator.
+This repository was originally generated by serverless-app-generator and then adapted for pk-go.
