@@ -1,17 +1,15 @@
 {
-  "name": "serverless-app-template",
+  "name": "pk-go",
   "private": true,
   "version": "0.1.0",
   "workspaces": [
     "shared",
     "serverless/infra",
     "serverless/app",
-    
     "serverless/ws",
-    
     "serverless/api",
-    
-    "frontend"
+    "frontend",
+    "website"
   ],
   "scripts": {
     "bootstrap:account": "bash scripts/bootstrap-account.sh",

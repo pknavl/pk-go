@@ -1,5 +1,5 @@
 {
-  "name": "@serverless-app-template/app-service",
+  "name": "@pkgo/app-service",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,9 +10,14 @@
   },
   "dependencies": {
     "@aws-sdk/client-apigatewaymanagementapi": "^3.758.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.1057.0",
     "@aws-sdk/client-dynamodb": "^3.758.0",
+    "@aws-sdk/client-s3": "^3.1057.0",
+    "@aws-sdk/client-sesv2": "^3.1085.0",
     "@aws-sdk/lib-dynamodb": "^3.758.0",
-    "aws-jwt-verify": "^5.1.0"
+    "@aws-sdk/s3-request-presigner": "^3.1057.0",
+    "aws-jwt-verify": "^5.1.0",
+    "pdf-lib": "^1.17.1"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.147"

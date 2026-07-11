@@ -1,5 +1,5 @@
 {
-  "name": "@serverless-app-template/serverless-root",
+  "name": "@pkgo/serverless-root",
   "version": "0.1.0",
   "private": true,
   "devDependencies": {

@@ -1,5 +1,5 @@
 {
-  "name": "@serverless-app-template/api-service",
+  "name": "@pkgo/api-service",
   "version": "0.1.0",
   "private": true,
   "type": "module",

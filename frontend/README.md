@@ -5,7 +5,7 @@ Vite + React + TypeScript application deployed to S3 + CloudFront.
 ## What It Demonstrates
 
 - Cognito sign-in
-- Role-aware UI (`admin` vs `user`)
+- Role-aware UI using Cognito groups aligned to app roles
 - HTTP call to `app-api`
 - WebSocket subscription to `app-ws`
 - DynamoDB-backed hello message flow via backend
@@ -23,9 +23,9 @@ Required for build/runtime:
 ## Commands
 
 ```bash
-npm run dev --workspace @serverless-app-template/frontend
-npm run lint --workspace @serverless-app-template/frontend
-npm run typecheck --workspace @serverless-app-template/frontend
-npm run test --workspace @serverless-app-template/frontend
-npm run build --workspace @serverless-app-template/frontend
+npm run dev --workspace @pkgo/frontend
+npm run lint --workspace @pkgo/frontend
+npm run typecheck --workspace @pkgo/frontend
+npm run test --workspace @pkgo/frontend
+npm run build --workspace @pkgo/frontend
 ```

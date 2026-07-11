@@ -9,10 +9,10 @@ Upsert API custom domain Route53 alias records in org account.
 Usage:
   scripts/sync-api-dns.sh \
     --stage dev \
-    --project serverless-app-template \
+    --project pk-go \
     --domain example.org \
     --zone-id Z1234567890 \
-    --org-role-arn arn:aws:iam::123456789012:role/serverless-app-template-route53-manager \
+    --org-role-arn arn:aws:iam::123456789012:role/pk-go-route53-manager \
     --region us-east-2
 
 Required:
