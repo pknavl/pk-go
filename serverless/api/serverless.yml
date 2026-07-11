@@ -8,6 +8,7 @@ provider:
   stage: ${opt:stage, 'dev'}
   environment:
     APIGW_CERTIFICATE_ARN: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/acm/apigw-certificate-arn}
+    SLACK_SIGNING_SECRET: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/slack/signing-secret, ''}
 
   apiGateway:
     disableDefaultEndpoint: true
@@ -42,6 +43,20 @@ functions:
           path: health
           method: get
           private: true
+
+  slackEvents:
+    handler: handlers/index.slackEventsHandler
+    events:
+      - http:
+          path: slack/events
+          method: post
+
+  slackInteractivity:
+    handler: handlers/index.slackInteractivityHandler
+    events:
+      - http:
+          path: slack/interactivity
+          method: post
 
 resources:
   Resources:
