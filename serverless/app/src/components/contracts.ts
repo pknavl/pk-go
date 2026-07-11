@@ -1,6 +1,6 @@
 export interface AppIdentity {
   username: string;
-  roles: Array<"admin" | "user">;
+  roles: Array<"admin" | "organizer" | "presenter" | "emcee" | "volunteer">;
 }
 
 export interface HelloMessage {
@@ -35,5 +35,7 @@ export interface AppService {
   postHello(input: { identity: AppIdentity; message: string }): Promise<AppHelloResponse>;
   getLatest(input: { identity: AppIdentity }): Promise<AppHelloResponse>;
   getMe(input: { identity: AppIdentity }): Promise<{ ok: true; identity: AppIdentity }>;
-  getAdmin(input: { identity: AppIdentity }): Promise<{ ok: true; panel: string; identity: AppIdentity }>;
+  getAdmin(input: {
+    identity: AppIdentity;
+  }): Promise<{ ok: true; panel: string; identity: AppIdentity }>;
 }
