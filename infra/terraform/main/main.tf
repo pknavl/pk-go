@@ -141,8 +141,20 @@ resource "aws_s3_bucket" "app" {
   bucket = local.app_domain_name
 }
 
+resource "aws_s3_bucket" "presenter_uploads" {
+  bucket = "${var.project_name}-${var.environment}-presenter-uploads"
+}
+
 resource "aws_s3_bucket_versioning" "app" {
   bucket = aws_s3_bucket.app.id
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "presenter_uploads" {
+  bucket = aws_s3_bucket.presenter_uploads.id
 
   versioning_configuration {
     status = "Enabled"
@@ -159,6 +171,16 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "app" {
   }
 }
 
+resource "aws_s3_bucket_server_side_encryption_configuration" "presenter_uploads" {
+  bucket = aws_s3_bucket.presenter_uploads.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
 resource "aws_s3_bucket_public_access_block" "app" {
   bucket = aws_s3_bucket.app.id
 
@@ -166,6 +188,59 @@ resource "aws_s3_bucket_public_access_block" "app" {
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_public_access_block" "presenter_uploads" {
+  bucket = aws_s3_bucket.presenter_uploads.id
+
+  block_public_acls       = true
+  block_public_policy     = false
+  ignore_public_acls      = true
+  restrict_public_buckets = false
+}
+
+# Only objects under public/ (headshots, posters, sponsor logos, page images)
+# are anonymously readable. Private objects (receipts, presentation files)
+# live under private/ and are served via short-lived presigned GET URLs from
+# the app API.
+data "aws_iam_policy_document" "presenter_uploads_public_read" {
+  statement {
+    effect = "Allow"
+    actions = [
+      "s3:GetObject"
+    ]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    resources = [
+      "${aws_s3_bucket.presenter_uploads.arn}/public/*"
+    ]
+  }
+}
+
+resource "aws_s3_bucket_policy" "presenter_uploads" {
+  bucket = aws_s3_bucket.presenter_uploads.id
+  policy = data.aws_iam_policy_document.presenter_uploads_public_read.json
+}
+
+# The browser uploads directly to S3 with presigned PUT URLs from the app,
+# so the bucket must allow cross-origin PUTs from the app origin (plus the
+# local dev server outside prod).
+resource "aws_s3_bucket_cors_configuration" "presenter_uploads" {
+  bucket = aws_s3_bucket.presenter_uploads.id
+
+  cors_rule {
+    allowed_methods = ["PUT"]
+    allowed_origins = compact([
+      "https://${local.app_domain_name}",
+      local.is_prod ? "" : "http://localhost:5173"
+    ])
+    allowed_headers = ["content-type"]
+    max_age_seconds = 3600
+  }
 }
 
 resource "aws_cloudfront_origin_access_control" "apex" {
@@ -399,12 +474,21 @@ resource "aws_cognito_user_pool" "main" {
   auto_verified_attributes = ["email"]
   username_attributes      = ["email"]
 
+  admin_create_user_config {
+    allow_admin_create_user_only = true
+  }
+
+  sign_in_policy {
+    allowed_first_auth_factors = ["PASSWORD", "EMAIL_OTP"]
+  }
+
   password_policy {
-    minimum_length    = 8
-    require_lowercase = true
-    require_uppercase = true
-    require_numbers   = true
-    require_symbols   = false
+    minimum_length                   = 8
+    require_lowercase                = true
+    require_uppercase                = true
+    require_numbers                  = true
+    require_symbols                  = false
+    temporary_password_validity_days = 30
   }
 }
 
@@ -415,7 +499,8 @@ resource "aws_cognito_user_pool_client" "app" {
   explicit_auth_flows = [
     "ALLOW_USER_SRP_AUTH",
     "ALLOW_REFRESH_TOKEN_AUTH",
-    "ALLOW_USER_PASSWORD_AUTH"
+    "ALLOW_USER_PASSWORD_AUTH",
+    "ALLOW_USER_AUTH"
   ]
 
   generate_secret = false
@@ -427,10 +512,28 @@ resource "aws_cognito_user_group" "admin" {
   description  = "Admin role"
 }
 
-resource "aws_cognito_user_group" "user" {
+resource "aws_cognito_user_group" "organizer" {
   user_pool_id = aws_cognito_user_pool.main.id
-  name         = "user"
-  description  = "Default user role"
+  name         = "organizer"
+  description  = "Organizer role"
+}
+
+resource "aws_cognito_user_group" "presenter" {
+  user_pool_id = aws_cognito_user_pool.main.id
+  name         = "presenter"
+  description  = "Presenter role"
+}
+
+resource "aws_cognito_user_group" "emcee" {
+  user_pool_id = aws_cognito_user_pool.main.id
+  name         = "emcee"
+  description  = "Emcee role"
+}
+
+resource "aws_cognito_user_group" "volunteer" {
+  user_pool_id = aws_cognito_user_pool.main.id
+  name         = "volunteer"
+  description  = "Volunteer role"
 }
 
 resource "aws_ssm_parameter" "cognito_pool_id" {
@@ -469,6 +572,12 @@ resource "aws_ssm_parameter" "frontend_app_bucket" {
   name  = "/${var.project_name}/${var.environment}/frontend/app-bucket"
   type  = "String"
   value = aws_s3_bucket.app.bucket
+}
+
+resource "aws_ssm_parameter" "presenter_uploads_bucket" {
+  name  = "/${var.project_name}/${var.environment}/app/presenter-uploads-bucket"
+  type  = "String"
+  value = aws_s3_bucket.presenter_uploads.bucket
 }
 
 resource "aws_ssm_parameter" "frontend_apex_distribution_id" {

@@ -13,6 +13,19 @@ provider:
     COGNITO_APP_CLIENT_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/cognito/app-client-id}
     WS_MANAGEMENT_ENDPOINT: ${cf:ws-${self:provider.stage}.AppWsManagementEndpoint, ''}
     APIGW_CERTIFICATE_ARN: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/acm/apigw-certificate-arn}
+    PRESENTER_UPLOADS_BUCKET_NAME: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/app/presenter-uploads-bucket}
+    MAILCHIMP_API_KEY: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/mailchimp/api-key, ''}
+    MAILCHIMP_SERVER_PREFIX: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/mailchimp/server-prefix, ''}
+    MAILCHIMP_GENERAL_AUDIENCE_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/mailchimp/general-audience-id, ''}
+    MAILCHIMP_PRESENTER_ALUMNI_AUDIENCE_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/mailchimp/presenter-alumni-audience-id, ''}
+    NOTIFICATIONS_EMAIL_FROM: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/notifications/email-from, ''}
+    SLACK_BOT_TOKEN: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/slack/bot-token, ''}
+    MSGRAPH_TENANT_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/msgraph/tenant-id, ''}
+    MSGRAPH_CLIENT_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/msgraph/client-id, ''}
+    MSGRAPH_CLIENT_SECRET: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/msgraph/client-secret, ''}
+    ONEDRIVE_DRIVE_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/onedrive/drive-id, ''}
+    ONEDRIVE_TEMPLATE_PATH: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/onedrive/template-path, ''}
+    ONEDRIVE_EVENTS_ROOT_PATH: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/onedrive/events-root-path, ''}
   iam:
     role:
       statements:
@@ -35,6 +48,28 @@ provider:
             - ssm:GetParameter
           Resource:
             - arn:aws:ssm:${self:provider.region}:${aws:accountId}:parameter/${env:PROJECT_SLUG}/*
+        - Effect: Allow
+          Action:
+            - cognito-idp:AdminCreateUser
+            - cognito-idp:AdminGetUser
+            - cognito-idp:AdminAddUserToGroup
+            - cognito-idp:AdminRemoveUserFromGroup
+            - cognito-idp:AdminListGroupsForUser
+            - cognito-idp:AdminResetUserPassword
+            - cognito-idp:AdminDisableUser
+            - cognito-idp:AdminEnableUser
+          Resource:
+            - arn:aws:cognito-idp:${self:provider.region}:${aws:accountId}:userpool/${self:provider.environment.COGNITO_USER_POOL_ID}
+        - Effect: Allow
+          Action:
+            - s3:PutObject
+            - s3:GetObject
+          Resource:
+            - arn:aws:s3:::${self:provider.environment.PRESENTER_UPLOADS_BUCKET_NAME}/*
+        - Effect: Allow
+          Action:
+            - ses:SendEmail
+          Resource: "*"
 
   httpApi:
     cors: true
@@ -59,6 +94,26 @@ package:
   individually: true
 
 functions:
+  processReminders:
+    handler: handlers/index.processRemindersHandler
+    events:
+      - schedule: rate(5 minutes)
+
+  v1:
+    handler: handlers/index.v1Handler
+    events:
+      - httpApi:
+          path: /v1/{proxy+}
+          method: any
+          authorizer: cognitoAuth
+
+  public:
+    handler: handlers/index.publicHandler
+    events:
+      - httpApi:
+          path: /public/{proxy+}
+          method: get
+
   postHello:
     handler: handlers/index.postHelloHandler
     events:
