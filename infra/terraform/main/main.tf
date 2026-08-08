@@ -474,12 +474,30 @@ resource "aws_cognito_user_pool" "main" {
   auto_verified_attributes = ["email"]
   username_attributes      = ["email"]
 
+  # Choice-based auth (ALLOW_USER_AUTH) and the EMAIL_OTP first auth factor
+  # below are only available on the Essentials feature plan or higher, so the
+  # tier is pinned explicitly rather than left to the provider default.
+  user_pool_tier = "ESSENTIALS"
+
   admin_create_user_config {
     allow_admin_create_user_only = true
   }
 
   sign_in_policy {
     allowed_first_auth_factors = ["PASSWORD", "EMAIL_OTP"]
+  }
+
+  # Cognito's built-in sender is capped at ~50 emails/day, which is not enough
+  # for OTP sign-in. Point the pool at SES once a sending identity is verified;
+  # leaving the variables empty keeps the default sender for early dev.
+  dynamic "email_configuration" {
+    for_each = var.cognito_ses_source_arn == "" ? [] : [1]
+
+    content {
+      email_sending_account = "DEVELOPER"
+      source_arn            = var.cognito_ses_source_arn
+      from_email_address    = var.cognito_from_email_address
+    }
   }
 
   password_policy {
