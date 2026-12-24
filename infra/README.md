@@ -11,7 +11,8 @@ Terraform is organized by account scope:
 ## Trust model
 
 - `bootstrap` creates one GitHub OIDC deploy role per account.
-- `org` Route53 manager trust is scoped to specific deploy role ARNs (dev/prod), not account root principals.
+- `org` creates the cross-account Route 53 manager role. Its trust policy allows the AWS accounts represented by `trusted_role_arns`; the dev/prod GitHub deploy roles receive identity permissions to assume that specific role.
+- A local SSO identity is not automatically authorized to assume the Route 53 role. Local Terraform operations that use the aliased `org` provider require both caller permission and target-role trust. Prefer the GitHub Actions workflow, which uses the configured OIDC roles, rather than broadening interactive-user access.
 - GitHub workflows consume role ARNs from repository variables (OIDC-first, no long-lived AWS secrets).
 
 ## Execution model
