@@ -15,6 +15,7 @@
     "bootstrap:account": "bash scripts/bootstrap-account.sh",
     "sync:api-dns": "bash scripts/sync-api-dns.sh",
     "create:cognito-demo-users": "bash scripts/create-cognito-users.sh",
+    "provision:initial-admin": "node serverless/app/scripts/provision-initial-admin.mjs",
     "compose:deploy:dev": "cd serverless && npx serverless deploy --stage dev",
     "compose:deploy:prod": "cd serverless && npx serverless deploy --stage prod",
     "lint": "npm run lint --workspaces --if-present",
