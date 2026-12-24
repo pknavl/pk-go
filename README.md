@@ -1,43 +1,28 @@
-# pk-go
+# PechaKucha Night Operations Platform (`pk-go`)
 
-A reusable TypeScript template for bootstrapping AWS serverless applications with Terraform, Serverless Framework, Vite/React, and GitHub Actions.
+The PechaKucha Night Operations Platform is an AWS-hosted application for event organizers and presenters. It includes an authenticated operations portal, presenter self-service workflows, a public program/marketing site, and integrations for communications and event logistics.
 
-This template is designed so you can:
+The application uses React/Vite, TypeScript Lambda services, Amazon Cognito, DynamoDB, Terraform, Serverless Framework Compose, and GitHub Actions. Deployment defaults in this repository target the PechaKucha Asheville domain; account IDs, domain names, and identity-provider settings must be supplied for each installation.
 
-- create org/dev/prod AWS accounts,
-- run minimal one-time backend bootstrap prerequisites,
-- run bootstrap prerequisites and bootstrap Terraform locally, then use regular GitHub workflows for ongoing Terraform/deploy,
-- configure GitHub Actions OIDC role ARNs as repository variables,
-- merge to `main` and get a working end-to-end platform quickly.
+## What the Repository Contains
 
-## What This Template Includes
+- Terraform-managed AWS account infrastructure, including Cognito, S3, CloudFront, certificates, and Route 53 integration
+- Serverless Framework Compose services for shared DynamoDB resources, the authenticated app API, WebSocket events, and third-party REST API
+- `frontend/`: authenticated React/Vite operations portal
+- `website/`: public React/Vite marketing and program site
+- `shared/`: code shared across services
+- GitHub Actions workflows for checks, Terraform plans/applies, and dev/prod deployments
+- `docs/deployment.md`: deployment and integration configuration for operators
 
-- Multi-account AWS setup model (`org`, `dev`, `prod`)
-- Route53 hosted zone in `org` account (manual hosted zone creation)
-- Cross-account Route53 management role created in `org` Terraform
-- Prerequisites script (`scripts/bootstrap-account.sh`) for Terraform state bucket + lock table
-- Terraform layout:
-  - `infra/terraform/bootstrap` (per-account bootstrap baseline)
-  - `infra/terraform/org` (org-level DNS role and metadata)
-  - `infra/terraform/dev`, `infra/terraform/prod` (env baseline + frontend + Cognito)
-  - `infra/terraform/main` (shared module)
-- Serverless Compose with four services:
-  - `serverless/infra` (shared app resources)
-  - `serverless/app` (HTTP API for browser app)
-  - `serverless/ws` (WebSocket API)
-  - `serverless/api` (REST API for third parties)
-- Frontend app (`frontend`) using Vite + React + TypeScript
-- Cognito user pool, app client, and app-aligned role groups (`admin`, `organizer`, `presenter`, `emcee`, `volunteer`)
-- Single-table DynamoDB starter table
-- API key + usage plan for third-party REST API
-- GitHub Actions workflows for PR checks, automated deploys, and manual deploy
-- Root `AGENTS.md` for LLM coding agents
+Authorization is based on application `Grant` records in DynamoDB. Cognito authenticates users and carries app-aligned groups, but group membership alone does not grant application permissions.
+
+See [`docs/deployment.md`](docs/deployment.md) for resource ownership, deployment order, and integration configuration.
 
 ## URL Layout
 
 Expected DNS pattern:
 
-- `domain.tld` -> marketing site placeholder (apex)
+- `domain.tld` -> public marketing/program site (apex, production)
 - `app.domain.tld` -> prod app frontend
 - `app-dev.domain.tld` -> dev app frontend
 - `app-api.domain.tld` -> prod app HTTP API
@@ -51,9 +36,11 @@ Expected DNS pattern:
 
 ```text
 .
-├── AGENTS.md
 ├── README.md
+├── docs/
+│   └── deployment.md
 ├── frontend/
+├── website/
 ├── infra/
 │   └── terraform/
 │       ├── bootstrap/
@@ -73,7 +60,7 @@ Expected DNS pattern:
 
 ## Testing Convention
 
-This template uses `src/` and `tests/` as sibling directories across packages.
+The application workspaces use `src/` and `tests/` directories for implementation and unit/component tests.
 
 - `src/` contains implementation.
 - `tests/` contains unit/component tests.
@@ -88,6 +75,37 @@ Lambda handlers are intentionally thin wrappers; most tests should focus on reus
 - Terraform 1.6+
 - AWS CLI v2
 - `jq`
+
+## How Infrastructure and Application Deployment Fit Together
+
+This repository uses two infrastructure-as-code systems that manage separate resource groups. Use the appropriate system for each resource; Terraform and Serverless deploy different parts of the platform.
+
+### Terraform: account and environment infrastructure
+
+- `scripts/bootstrap-account.sh` creates only the remote Terraform state bucket and lock table in an AWS account.
+- `infra/terraform/bootstrap` creates account-level deployment prerequisites, including the GitHub Actions OIDC role. It does not create the application's DynamoDB tables or Lambda services.
+- `infra/terraform/org` manages organization-level DNS access and related Route 53 resources.
+- `infra/terraform/dev` and `infra/terraform/prod` call the shared `infra/terraform/main` module to create environment resources such as Cognito, uploads/frontend S3 buckets, CloudFront, certificates, and SSM parameters.
+
+### Serverless Framework Compose: application services
+
+The root `serverless/serverless-compose.yml` deploys separate CloudFormation stacks:
+
+1. `serverless/infra` creates the app and WebSocket DynamoDB tables. This service must be deployed before services that import its outputs.
+2. `serverless/app` deploys the authenticated HTTP API and scheduled jobs.
+3. `serverless/ws` deploys the WebSocket API.
+4. `serverless/api` deploys the third-party REST API.
+
+Compose deploys `app`, `ws`, and `api` after `infra` and may deploy those three services in parallel. Their Lambda functions and API resources are not Terraform-managed. App data in DynamoDB is separate from Terraform state and Serverless deployment artifacts.
+
+### Normal deployment sequence
+
+1. Apply the one-time account and organization prerequisites where needed.
+2. Apply the target environment's Terraform (`dev` or `prod`). Terraform must publish required values such as the uploads bucket name to SSM before Serverless resolves its configuration.
+3. Deploy the Serverless Compose project for the same stage.
+4. Build and publish the frontend. GitHub Actions performs this as part of the configured deployment workflow.
+
+For ongoing changes, use GitHub Actions. The `main` branch deploys dev; the `live` branch deploys prod. Review pull-request checks and Terraform plans before merging. The Manual Deploy workflow can deploy a selected branch to dev.
 
 ## Manual Setup (One Time)
 
@@ -181,6 +199,8 @@ terraform -chdir=infra/terraform/org apply \
 
 ### 6) Apply Env Terraform (dev, then prod)
 
+An environment apply uses the `org_route53_role_arn` to manage Route 53 records in the organization account. The caller must have permission to assume that role, and the role must trust the caller. The configured GitHub Actions deployment roles satisfy this trust path; an interactive SSO profile may not. Use the CI workflow for ongoing plans/applies unless local cross-account access has been explicitly authorized.
+
 ```bash
 terraform -chdir=infra/terraform/dev init \
   -backend-config="bucket=pk-go-dev-tf-state" \
@@ -251,58 +271,102 @@ Important naming convention:
 
 ## Local Development
 
-Install dependencies:
+Install dependencies and run the repository checks:
 
 ```bash
 npm ci
-```
-
-Run checks:
-
-```bash
 npm run check
 ```
 
-Run frontend:
+Run the operations portal:
 
 ```bash
 npm run dev --workspace @pkgo/frontend
 ```
 
-Deploy backend locally (after AWS auth + terraform baseline):
+To deploy from a workstation, first complete the one-time Terraform setup and authenticate to the target AWS account with a temporary profile. Set the values used by Serverless configuration, then deploy the dev Compose project:
 
 ```bash
+export AWS_PROFILE=your-dev-profile
+export AWS_SDK_LOAD_CONFIG=1
+export AWS_REGION=us-east-2
+export PROJECT_SLUG=pk-go
+export DOMAIN=pechakuchaavl.org
+aws sso login --profile "$AWS_PROFILE"
+
 npm run compose:deploy:dev
 ```
 
-## Demo Cognito Users
+The `AWS_PROFILE` value is the name of an AWS CLI profile configured for the dev account. For routine deployments, use GitHub Actions rather than a workstation profile.
 
-Use helper script after Cognito is created:
+## Initial App Administrator (After Deployment)
+
+This is **not** the infrastructure `bootstrap` step above. Infrastructure bootstrap creates Terraform state/lock resources and deployment roles. Initial app-admin provisioning happens only after Terraform and all Serverless Compose services have deployed, because it writes application records to the app DynamoDB table.
+
+The app uses Cognito to authenticate people, but DynamoDB `Grant` records are the authorization source of truth. Cognito group membership by itself does not grant app-admin access. This one-time operator command creates the app `User`, organization-level `admin` `Grant`, audit record, and matching Cognito account/group membership. Cognito sends an invitation; no password is passed on the command line.
+
+Requirements:
+
+- Deploy the environment's Terraform and Serverless services first (`infra`, `app`, `ws`, and `api`); GSI2/GSI3 and the Cognito `admin` group must be active.
+- Use temporary AWS Identity Center credentials for the target account. Do not use a read-only profile or long-lived access keys for this write operation.
+- The operator must control the invited email address. The command account-checks against `--expected-account-id`, and writes are disabled by default.
+- The operator role needs narrowly scoped permissions: `ssm:GetParameter` for the environment Cognito pool ID; DynamoDB `DescribeTable`, `GetItem`, `Query`, `BatchGetItem`, and `TransactWriteItems` for the app table and its GSI2/GSI3 indexes; and Cognito `GetGroup`, `AdminGetUser`, `AdminCreateUser`, `AdminListGroupsForUser`, and `AdminAddUserToGroup` for that environment's user pool.
+
+Replace `YOUR_12_DIGIT_DEV_ACCOUNT_ID` below with the dev account ID verified from `aws sts get-caller-identity`. First, run a dry run in dev and review the target account, table, user pool, email, and planned actions:
 
 ```bash
-scripts/create-cognito-users.sh \
+export AWS_PROFILE=your-dev-sso-profile
+export AWS_SDK_LOAD_CONFIG=1
+export AWS_REGION=us-east-2
+
+aws sso login --profile "$AWS_PROFILE"
+
+npm run provision:initial-admin -- \
   --stage dev \
-  --project pk-go \
   --region us-east-2 \
-  --admin-email admin@example.org \
-  --admin-password 'TempPassw0rd!' \
-  --organizer-email organizer@example.org \
-  --organizer-password 'TempPassw0rd!'
+  --email admin@example.org \
+  --expected-account-id YOUR_12_DIGIT_DEV_ACCOUNT_ID
 ```
 
-This creates one user in `admin` and one in `organizer`, and ensures the full role group set exists.
+If the dry run is correct, repeat with explicit write confirmation:
 
-## Notes
+```bash
+npm run provision:initial-admin -- \
+  --stage dev \
+  --region us-east-2 \
+  --email admin@example.org \
+  --expected-account-id YOUR_12_DIGIT_DEV_ACCOUNT_ID \
+  --apply \
+  --confirm-email admin@example.org
+```
 
-- DNS records for API custom domains are synchronized by `scripts/sync-api-dns.sh` during deployment.
-- `serverless/infra` must deploy first; `app`, `ws`, and `api` can deploy in parallel (managed by compose dependencies).
-- The frontend demo includes Cognito login, app-api call, ws push display, DynamoDB-backed data retrieval, and an admin-only panel.
-- Serverless `app` and `ws` services verify Cognito ID tokens for role-aware identity (`cognito:groups`).
+The command is limited to the first app admin. It refuses to proceed if a different organization admin already exists, if the account ID does not match, if the Cognito identity is bound to another subject, or if required table indexes/groups are missing. Re-running for the same email is safe and can resume a partially completed Cognito invitation/group step. Additional administrators should be granted through the app by an existing admin.
 
-## Generated Project Metadata
+For production, use the production SSO profile and account ID only after dev acceptance. Production writes additionally require an explicit confirmation string:
 
-- Project slug: pk-go
-- Domain: pechakuchaavl.org
-- Region: us-east-2
+```bash
+--confirm-production "prod:YOUR_12_DIGIT_PROD_ACCOUNT_ID:admin@example.org"
+```
 
-This repository was originally generated by serverless-app-generator and then adapted for pk-go.
+Keep the dev and production provisioning operations separate; never make initial-admin provisioning an automatic step in routine Terraform or Serverless deploys.
+
+## Legacy Cognito Demo Users (Generator Only)
+
+`scripts/create-cognito-users.sh` is retained for the original generator demo. It creates Cognito users/groups and sets passwords, but it does **not** create the app's DynamoDB `User` or `Grant` records. It is not the initial app-admin provisioning process described above.
+
+## Operational Notes
+
+- `scripts/sync-api-dns.sh` updates API custom-domain DNS aliases in the organization account after Serverless deploys.
+- Deploy `serverless/infra` before the app services; Compose defines this dependency.
+- Cognito verifies identity. The application authorizes requests from DynamoDB grants; Cognito groups are synchronized role claims, not the permission source of truth.
+- Integration credentials are optional unless the corresponding integration is needed. See `docs/deployment.md` for SSM parameters and setup details.
+
+## Default Deployment Values
+
+The repository's current deployment defaults are:
+
+- Project slug: `pk-go`
+- Domain: `pechakuchaavl.org`
+- AWS region: `us-east-2`
+
+These values identify this deployment, not universal requirements. Configure the domain, AWS accounts, region, hosted-zone ID, and GitHub Actions variables for a different installation.
