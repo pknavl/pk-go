@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "lint": "eslint src tests handlers",
+    "lint": "eslint src tests handlers scripts/provision-initial-admin.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
