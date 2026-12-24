@@ -9,6 +9,9 @@ provider:
 custom:
   tableName: ${env:PROJECT_SLUG}-${self:provider.stage}
   wsConnectionTableName: ${env:PROJECT_SLUG}-ws-connections-${self:provider.stage}
+  appDataTableDeletionProtection:
+    dev: false
+    prod: true
 
 resources:
   Resources:
@@ -17,6 +20,7 @@ resources:
       Properties:
         TableName: ${self:custom.tableName}
         BillingMode: PAY_PER_REQUEST
+        DeletionProtectionEnabled: ${self:custom.appDataTableDeletionProtection.${self:provider.stage}}
         AttributeDefinitions:
           - AttributeName: PK
             AttributeType: S
