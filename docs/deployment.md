@@ -1,0 +1,248 @@
+# Deployment Architecture and Integration Configuration
+
+This guide explains which deployment tool owns each resource, the required deployment order, and how to configure optional integrations.
+
+SSM parameter paths listed here are suffixes under `/${PROJECT_SLUG}/${stage}` unless a full path is shown. For example, the dev uploads-bucket parameter is `/pk-go/dev/app/presenter-uploads-bucket`.
+
+## Resource ownership and deployment order
+
+Terraform and Serverless Framework Compose manage separate resource groups:
+
+- `scripts/bootstrap-account.sh` creates the remote Terraform state bucket and lock table.
+- `infra/terraform/bootstrap` creates account-level prerequisites such as GitHub OIDC deployment roles. It does not create application resources.
+- `infra/terraform/org` manages organization-level DNS access and related resources.
+- `infra/terraform/dev` and `infra/terraform/prod` invoke `infra/terraform/main` to create environment resources such as Cognito, frontend and uploads buckets, CloudFront, certificates, and SSM parameters.
+- `serverless/infra` creates the application and WebSocket DynamoDB tables.
+- `serverless/app`, `serverless/ws`, and `serverless/api` create application Lambda/API Gateway resources. Serverless Compose deploys `infra` first, then dependent services.
+- GitHub Actions coordinates ongoing Terraform and Serverless deployments. `main` targets dev; `live` targets production. The Manual Deploy workflow can deploy a selected branch to dev.
+
+Terraform state, Serverless CloudFormation deployment state, and app data are distinct. Removing the Serverless `infra` stack deletes its DynamoDB tables and application records; it does not remove Terraform-managed Cognito, S3 uploads, CloudFront, or DNS resources. Use `serverless remove` only for an intentional service teardown, not as an update procedure.
+
+**Terraform must apply before Serverless deploys.** The app service resolves `/app/presenter-uploads-bucket` from SSM at deploy time, so Terraform must create the bucket and parameter first.
+
+## Core parameters (required)
+
+Provisioned by Terraform (`infra/terraform/main`) and published to SSM:
+
+- `/cognito/user-pool-id`, `/cognito/app-client-id`
+- `/acm/apigw-certificate-arn`
+- `/app/presenter-uploads-bucket`
+
+## First deploy and existing-environment constraints
+
+Review a `terraform plan` and the Serverless CloudFormation changes before applying them, especially when the AWS account already contains resources from an earlier version of the application or generator template.
+
+The uploads bucket name is published to SSM by Terraform and resolved by `serverless/app/serverless.yml`. Therefore, apply the target environment's Terraform before deploying any Serverless service.
+
+`serverless/infra` declares GSI1-GSI3 on the app table. DynamoDB permits only one global secondary index creation per `UpdateTable`; adding all three to an existing table in one stack update can fail. If data must be retained, add indexes in separate updates and verify each update completes before proceeding. A destructive reset of disposable pre-launch data is documented separately under **Destructive dev reset**; it is not part of the normal deployment sequence.
+
+## Production DynamoDB deletion protection
+
+The `serverless/infra` CloudFormation template enables `DeletionProtectionEnabled` on the app-data table for the `prod` stage and leaves it disabled for `dev`. The WebSocket connections table remains unprotected because it contains transient connection state, not durable application records.
+
+With production deletion protection enabled, deleting the production `serverless/infra` stack will fail rather than delete the app-data table. This is intentional. An approved production teardown or migration must first disable the protection through the production Serverless template and deploy that change, then perform the separately reviewed deletion. Never disable production protection as part of a routine deploy or reset workflow.
+
+The repository already writes `GSI1PK`/`GSI2PK`/`GSI3PK` attributes on every
+record for planned access patterns (email lookup, status collections,
+presenter history), while reads currently use partition queries and a full
+scan. Because the attributes are written up front, indexes can be attached
+later without a backfill.
+
+**The Cognito `user` group is replaced, not renamed.** Terraform destroys the legacy `user` group and creates app-aligned groups such as `admin`, `organizer`, `presenter`, `emcee`, and `volunteer`. Memberships in the legacy group are lost. Cognito group membership is not the app authorization source of truth; app permissions come from DynamoDB `Grant` records. Re-provision invited users and app grants through the application procedures after deployment. `scripts/create-cognito-users.sh` is only a legacy generator-demo helper and does not create app `User` or `Grant` records.
+
+**The Cognito pool runs on the Essentials feature plan.** `user_pool_tier` is
+pinned to `ESSENTIALS` because choice-based auth (`ALLOW_USER_AUTH`) and the
+`EMAIL_OTP` first auth factor require it. This tier is billed per monthly
+active user; Lite will not support OTP sign-in.
+
+**Account-level S3 Block Public Access must be off.** The uploads bucket sets
+`block_public_policy = false` so the `public/*` read policy can attach. If the
+account has Block Public Access enabled at the account level, the bucket policy
+apply fails.
+
+## Uploads bucket layout and access model
+
+The uploads bucket is split by prefix:
+
+- `public/...` — anonymously readable marketing/program assets (headshots,
+  event posters, sponsor logos, page images). Plain S3 URLs are stored on
+  records and rendered directly by the app and public site.
+- `private/...` — receipts and presentation files. These are **not** publicly
+  readable. Records store a `s3-private://{key}` reference and the app
+  resolves it to a short-lived (15 min) presigned GET URL via
+  `POST /v1/assets/resolve` (receipts: organizer-only; presentation files:
+  owner or organizer).
+
+The bucket has a CORS configuration allowing presigned `PUT` uploads from the
+app origin (plus `http://localhost:5173` outside prod). Without it, direct
+browser uploads fail.
+
+## Account binding
+
+App accounts are bound to the immutable Cognito `sub` claim on first sign-in.
+Email is only used to claim pre-provisioned (invited) accounts that have never
+signed in; once bound, a token whose email matches but whose subject differs
+is rejected with `AUTH_SUBJECT_MISMATCH`.
+
+## Initial app administrator
+
+A new environment needs an app-level organization `admin` grant before anyone can use administrator-only workflows. Cognito group membership alone does not create this grant. After Terraform and all Serverless services have deployed, an authorized operator runs `npm run provision:initial-admin` as documented in the root `README.md`. The command writes the app user, admin grant, and audit record, then ensures a Cognito invitation and `admin` group membership.
+
+Run this operation separately for each environment using temporary credentials scoped to that environment. It is not part of Terraform infrastructure bootstrap and must not run automatically on normal deployments.
+
+## Email delivery (SES)
+
+Queued `email` notifications are delivered by the scheduled `processReminders`
+function through SES.
+
+- SSM: `/notifications/email-from` — the From address, e.g. `no-reply@pechakuchaavl.org`
+- SES setup (one-time, per account/region):
+  1. Verify the sending domain (or address) in SES.
+  2. If the account is in the SES sandbox, request production access or verify
+     recipient addresses for testing.
+- When unset, email notifications stay in `queued` state (deferred) and are
+  delivered automatically once the sender is configured.
+
+Sign-in email (OTP codes, invitations) is delivered by Cognito itself and is
+configured separately from the notification sender above. Cognito's built-in
+sender is capped at roughly 50 emails per day, which will not carry OTP
+sign-in beyond early testing. Point the pool at SES with the Terraform
+variables `cognito_ses_source_arn` (verified identity ARN) and
+`cognito_from_email_address`; leaving them empty keeps the default sender.
+
+## Slack (bot token)
+
+Used for:
+
+- delivering queued `slack` notifications (DMs to linked organizers)
+- verifying Slack member IDs when organizers link accounts
+- linking by workspace email lookup
+
+Setup:
+
+1. Create a Slack app in the workspace (or reuse the existing one used for
+   `serverless/api` event subscriptions).
+2. Add bot token scopes: `chat:write`, `users:read`, `users:read.email`, `im:write`.
+3. Install the app to the workspace and copy the bot token (`xoxb-...`).
+4. Store it in SSM: `/integrations/slack/bot-token`.
+
+When unset:
+
+- Slack notifications stay `queued` (deferred).
+- Manual member-ID linking still works but is unverified.
+- Email lookup linking returns `SLACK_NOT_CONFIGURED`.
+
+The separate `serverless/api` service also reads a Slack signing secret from
+SSM for event/interactivity endpoints (see `serverless/api/serverless.yml`).
+
+## SMS
+
+Not implemented. Queued `sms` notifications are marked `skipped` by the
+delivery job. Twilio (or SNS) can be added later behind the same
+`NotificationDelivery` queue.
+
+## Mailchimp
+
+Presenter mailing-list opt-ins sync to Mailchimp audiences.
+
+SSM parameters:
+
+- `/integrations/mailchimp/api-key`
+- `/integrations/mailchimp/server-prefix` — e.g. `us9`
+- `/integrations/mailchimp/general-audience-id`
+- `/integrations/mailchimp/presenter-alumni-audience-id`
+
+Behavior:
+
+- Sync runs best-effort whenever a presenter (or organizer on their behalf)
+  updates `mailingListPreferences`.
+- Results are recorded on `PresenterOnEvent.mailingListPreferences`
+  (`syncedAt`, `lastError`) and surfaced in the organizer roster with a
+  per-presenter "Retry Sync" action
+  (`POST /v1/events/{eventId}/presenters/{userId}/mailchimp-sync`).
+- When unconfigured, sync attempts report an explicit
+  "mailchimp is not configured" skip reason instead of failing silently.
+
+## OneDrive / PowerPoint templates (Microsoft Graph)
+
+Organizers can provision a per-presenter PowerPoint file by copying a template
+into an event folder on OneDrive and sharing it with an anyone-with-the-link
+edit link. The link is stored on `PresenterOnEvent.oneDriveTemplateUrl` and
+shows up on the presenter's self-service page and in the organizer roster.
+
+Naming convention: `PechaKucha-v{volume}-{firstName}.pptx`, with conflicts
+resolved as `{firstName}{LastInitial}`, then `{firstName}-{lastName}`, then a
+numeric suffix. Files land in `{events-root}/PechaKucha-v{volume}/`.
+
+Azure AD app registration (one-time):
+
+1. Register an app in Entra ID (Azure AD) for the tenant that owns the OneDrive.
+2. Add **application** permission `Files.ReadWrite.All` (Microsoft Graph) and
+   grant admin consent.
+3. Create a client secret.
+4. Find the drive ID for the target OneDrive/SharePoint document library
+   (`GET /users/{upn}/drive` or `GET /sites/{site-id}/drive`).
+5. Anonymous ("anyone with the link") sharing must be allowed by the tenant /
+   site sharing policy for `createLink` with `scope: anonymous` to succeed.
+
+SSM parameters:
+
+- `/integrations/msgraph/tenant-id`
+- `/integrations/msgraph/client-id`
+- `/integrations/msgraph/client-secret`
+- `/integrations/onedrive/drive-id`
+- `/integrations/onedrive/template-path` — e.g. `/Templates/PechaKucha-Template.pptx`
+- `/integrations/onedrive/events-root-path` — optional, defaults to `/PechaKucha Events`
+
+Behavior:
+
+- `POST /v1/events/{eventId}/presenters/{userId}/onedrive-template`
+  (organizer-only; "Create PPT Template" button in the roster) copies the
+  template, creates the share link, and stores it.
+- If the presenter is already onboarded (`invited`/`confirmed`), a
+  `presentation_template_ready` notification with the collaboration link is
+  queued immediately and delivered through the normal channels.
+- If the presenter is still `prospective`, the link is stored silently and the
+  notification fast-follows automatically when they are invited/confirmed.
+- Re-provisioning creates a fresh copy/link and re-notifies (deduped per
+  event+presenter).
+- When unconfigured, the endpoint returns `ONEDRIVE_NOT_CONFIGURED`.
+
+## Public marketing site
+
+The `website/` workspace (`@pkgo/website`) is a Vite app served from the apex
+S3 bucket/CloudFront distribution (prod only).
+
+- Build-time env: `VITE_PUBLIC_API_URL` (CI passes the app API URL, e.g.
+  `https://app-api.<domain>`); optional `VITE_SUBSCRIBE_URL` to override the
+  Mailchimp signup link.
+- Data comes from unauthenticated app-service routes:
+  - `GET /public/site` — published events (upcoming/past), active sponsors, published pages
+  - `GET /public/events/{slug}` — event detail with confirmed, include-in-program presenters
+- Content is managed in the admin portal:
+  - "Public Site Content" card: sponsors and static pages (publish flag per page)
+  - "Public Program" panel per event: description, ticket URL, poster upload, publish/unpublish
+- Go-live: the apex Route53 alias record is intentionally disabled in
+  `infra/terraform/main/main.tf`; enable it when ready to point the apex domain
+  at the new site instead of SquareSpace.
+
+## Verifying a deployment
+
+1. `POST /v1/integrations/slack/link-by-email` as an organizer — confirms the
+   bot token works.
+2. Create a task due soon and wait for the reminder schedule (5 min) — the
+   `processReminders` response logs queue + delivery counts.
+3. Check `NotificationDelivery` rows in DynamoDB: `state` should move from
+   `queued` to `sent` (or `skipped`/`failed` with `failureReason`).
+
+## Destructive dev reset (pre-launch only)
+
+This is an exceptional recovery/reset procedure, not a deployment step. Use it only when the target stage's application data is confirmed disposable. It removes Serverless-managed CloudFormation stacks and the DynamoDB data in `serverless/infra`; it does not remove Terraform-managed Cognito, uploads, frontend hosting, certificates, or DNS resources.
+
+1. Verify AWS credentials resolve to the intended dev account and stage. Never use this procedure against production.
+2. Remove dependent services first (`api`, `ws`, `app`) and the shared `infra` service last. Use Serverless Compose/service commands so CloudFormation owns stack deletion.
+3. If deletion fails because a custom-domain API mapping blocks deletion of an API Gateway stage, inspect the stack resources and events. Only remove a mapping after confirming its domain, API, stage, and account; then retry stack removal.
+4. Redeploy with Serverless Compose. `infra` is recreated first, followed by dependent services, including the DynamoDB indexes defined in `serverless/infra/serverless.yml`.
+5. Re-provision the initial app administrator using the root README instructions, then run the dev acceptance checklist.
+
+Do not delete individual DynamoDB items or manually recreate CloudFormation-managed resources as a substitute for this process. For production data or a non-disposable table, plan an explicit migration and backup instead of a reset.
