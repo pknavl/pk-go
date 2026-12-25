@@ -107,6 +107,13 @@ functions:
           method: any
           authorizer: cognitoAuth
 
+  v1Options:
+    handler: handlers/index.optionsHandler
+    events:
+      - httpApi:
+          path: /v1/{proxy+}
+          method: options
+
   public:
     handler: handlers/index.publicHandler
     events:
