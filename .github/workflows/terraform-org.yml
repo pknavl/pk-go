@@ -40,23 +40,6 @@ on:
         description: IAM Identity Center start URL
         required: false
         type: string
-    secrets:
-      AWS_REGION:
-        required: false
-      PROJECT_SLUG:
-        required: false
-      DOMAIN:
-        required: false
-      ROUTE53_ZONE_ID:
-        required: false
-      ORG_DEPLOY_ROLE_ARN:
-        required: false
-      DEV_DEPLOY_ROLE_ARN:
-        required: false
-      PROD_DEPLOY_ROLE_ARN:
-        required: false
-      AWS_SIGNIN_START_URL:
-        required: false
   workflow_dispatch:
     inputs:
       action:
@@ -78,14 +61,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: org
     env:
-      AWS_REGION: ${{ inputs.aws_region != '' && inputs.aws_region || vars.AWS_REGION != '' && vars.AWS_REGION || secrets.AWS_REGION != '' && secrets.AWS_REGION || 'us-east-2' }}
-      PROJECT_SLUG: ${{ inputs.project_slug != '' && inputs.project_slug || vars.PROJECT_SLUG != '' && vars.PROJECT_SLUG || secrets.PROJECT_SLUG != '' && secrets.PROJECT_SLUG || '' }}
-      DOMAIN: ${{ inputs.domain != '' && inputs.domain || vars.DOMAIN != '' && vars.DOMAIN || secrets.DOMAIN != '' && secrets.DOMAIN || '' }}
-      ZONE_ID: ${{ inputs.zone_id != '' && inputs.zone_id || vars.ROUTE53_ZONE_ID != '' && vars.ROUTE53_ZONE_ID || secrets.ROUTE53_ZONE_ID != '' && secrets.ROUTE53_ZONE_ID || '' }}
-      AWS_SIGNIN_START_URL: ${{ inputs.aws_signin_start_url != '' && inputs.aws_signin_start_url || vars.AWS_SIGNIN_START_URL != '' && vars.AWS_SIGNIN_START_URL || secrets.AWS_SIGNIN_START_URL != '' && secrets.AWS_SIGNIN_START_URL || '' }}
-      ORG_DEPLOY_ROLE_ARN: ${{ inputs.org_deploy_role_arn != '' && inputs.org_deploy_role_arn || vars.ORG_DEPLOY_ROLE_ARN != '' && vars.ORG_DEPLOY_ROLE_ARN || secrets.ORG_DEPLOY_ROLE_ARN != '' && secrets.ORG_DEPLOY_ROLE_ARN || '' }}
-      DEV_DEPLOY_ROLE_ARN: ${{ inputs.dev_deploy_role_arn != '' && inputs.dev_deploy_role_arn || vars.DEV_DEPLOY_ROLE_ARN != '' && vars.DEV_DEPLOY_ROLE_ARN || secrets.DEV_DEPLOY_ROLE_ARN != '' && secrets.DEV_DEPLOY_ROLE_ARN || '' }}
-      PROD_DEPLOY_ROLE_ARN: ${{ inputs.prod_deploy_role_arn != '' && inputs.prod_deploy_role_arn || vars.PROD_DEPLOY_ROLE_ARN != '' && vars.PROD_DEPLOY_ROLE_ARN || secrets.PROD_DEPLOY_ROLE_ARN != '' && secrets.PROD_DEPLOY_ROLE_ARN || '' }}
+      AWS_REGION: ${{ inputs.aws_region != '' && inputs.aws_region || vars.AWS_REGION || 'us-east-2' }}
+      PROJECT_SLUG: ${{ inputs.project_slug != '' && inputs.project_slug || vars.PROJECT_SLUG || '' }}
+      DOMAIN: ${{ inputs.domain != '' && inputs.domain || vars.DOMAIN || '' }}
+      ZONE_ID: ${{ inputs.zone_id != '' && inputs.zone_id || vars.ROUTE53_ZONE_ID || '' }}
+      AWS_SIGNIN_START_URL: ${{ inputs.aws_signin_start_url != '' && inputs.aws_signin_start_url || vars.AWS_SIGNIN_START_URL || '' }}
+      ORG_DEPLOY_ROLE_ARN: ${{ inputs.org_deploy_role_arn != '' && inputs.org_deploy_role_arn || vars.ORG_DEPLOY_ROLE_ARN || '' }}
+      DEV_DEPLOY_ROLE_ARN: ${{ inputs.dev_deploy_role_arn != '' && inputs.dev_deploy_role_arn || vars.DEV_DEPLOY_ROLE_ARN || '' }}
+      PROD_DEPLOY_ROLE_ARN: ${{ inputs.prod_deploy_role_arn != '' && inputs.prod_deploy_role_arn || vars.PROD_DEPLOY_ROLE_ARN || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -100,7 +83,7 @@ jobs:
           done
           if ((${#missing[@]} > 0)); then
             printf 'Missing required GitHub Actions configuration: %s\n' "${missing[*]}" >&2
-            echo "Set these as GitHub Actions Variables or Secrets before rerunning this workflow." >&2
+            echo "Set these as GitHub Actions Variables before rerunning this workflow." >&2
             exit 1
           fi
 
