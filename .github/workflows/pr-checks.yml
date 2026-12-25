@@ -39,14 +39,14 @@ jobs:
     runs-on: ubuntu-latest
     environment: org
     env:
-      AWS_REGION: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || secrets.AWS_REGION != '' && secrets.AWS_REGION || 'us-east-2' }}
-      PROJECT_SLUG: ${{ vars.PROJECT_SLUG != '' && vars.PROJECT_SLUG || secrets.PROJECT_SLUG != '' && secrets.PROJECT_SLUG || '' }}
-      DOMAIN: ${{ vars.DOMAIN != '' && vars.DOMAIN || secrets.DOMAIN != '' && secrets.DOMAIN || '' }}
-      ZONE_ID: ${{ vars.ROUTE53_ZONE_ID != '' && vars.ROUTE53_ZONE_ID || secrets.ROUTE53_ZONE_ID != '' && secrets.ROUTE53_ZONE_ID || '' }}
-      AWS_SIGNIN_START_URL: ${{ vars.AWS_SIGNIN_START_URL != '' && vars.AWS_SIGNIN_START_URL || secrets.AWS_SIGNIN_START_URL != '' && secrets.AWS_SIGNIN_START_URL || '' }}
-      ORG_DEPLOY_ROLE_ARN: ${{ vars.ORG_DEPLOY_ROLE_ARN != '' && vars.ORG_DEPLOY_ROLE_ARN || secrets.ORG_DEPLOY_ROLE_ARN != '' && secrets.ORG_DEPLOY_ROLE_ARN || '' }}
-      DEV_DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN != '' && vars.DEV_DEPLOY_ROLE_ARN || secrets.DEV_DEPLOY_ROLE_ARN != '' && secrets.DEV_DEPLOY_ROLE_ARN || '' }}
-      PROD_DEPLOY_ROLE_ARN: ${{ vars.PROD_DEPLOY_ROLE_ARN != '' && vars.PROD_DEPLOY_ROLE_ARN || secrets.PROD_DEPLOY_ROLE_ARN != '' && secrets.PROD_DEPLOY_ROLE_ARN || '' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+      PROJECT_SLUG: ${{ vars.PROJECT_SLUG || '' }}
+      DOMAIN: ${{ vars.DOMAIN || '' }}
+      ZONE_ID: ${{ vars.ROUTE53_ZONE_ID || '' }}
+      AWS_SIGNIN_START_URL: ${{ vars.AWS_SIGNIN_START_URL || '' }}
+      ORG_DEPLOY_ROLE_ARN: ${{ vars.ORG_DEPLOY_ROLE_ARN || '' }}
+      DEV_DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN || '' }}
+      PROD_DEPLOY_ROLE_ARN: ${{ vars.PROD_DEPLOY_ROLE_ARN || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -94,12 +94,12 @@ jobs:
     runs-on: ubuntu-latest
     environment: dev
     env:
-      AWS_REGION: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || secrets.AWS_REGION != '' && secrets.AWS_REGION || 'us-east-2' }}
-      PROJECT_SLUG: ${{ vars.PROJECT_SLUG != '' && vars.PROJECT_SLUG || secrets.PROJECT_SLUG != '' && secrets.PROJECT_SLUG || '' }}
-      DOMAIN: ${{ vars.DOMAIN != '' && vars.DOMAIN || secrets.DOMAIN != '' && secrets.DOMAIN || '' }}
-      ZONE_ID: ${{ vars.ROUTE53_ZONE_ID != '' && vars.ROUTE53_ZONE_ID || secrets.ROUTE53_ZONE_ID != '' && secrets.ROUTE53_ZONE_ID || '' }}
-      ORG_ROUTE53_ROLE_ARN: ${{ vars.ORG_ROUTE53_ROLE_ARN != '' && vars.ORG_ROUTE53_ROLE_ARN || secrets.ORG_ROUTE53_ROLE_ARN != '' && secrets.ORG_ROUTE53_ROLE_ARN || '' }}
-      DEV_DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN != '' && vars.DEV_DEPLOY_ROLE_ARN || secrets.DEV_DEPLOY_ROLE_ARN != '' && secrets.DEV_DEPLOY_ROLE_ARN || '' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+      PROJECT_SLUG: ${{ vars.PROJECT_SLUG || '' }}
+      DOMAIN: ${{ vars.DOMAIN || '' }}
+      ZONE_ID: ${{ vars.ROUTE53_ZONE_ID || '' }}
+      ORG_ROUTE53_ROLE_ARN: ${{ vars.ORG_ROUTE53_ROLE_ARN || '' }}
+      DEV_DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -141,12 +141,12 @@ jobs:
     runs-on: ubuntu-latest
     environment: prod
     env:
-      AWS_REGION: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || secrets.AWS_REGION != '' && secrets.AWS_REGION || 'us-east-2' }}
-      PROJECT_SLUG: ${{ vars.PROJECT_SLUG != '' && vars.PROJECT_SLUG || secrets.PROJECT_SLUG != '' && secrets.PROJECT_SLUG || '' }}
-      DOMAIN: ${{ vars.DOMAIN != '' && vars.DOMAIN || secrets.DOMAIN != '' && secrets.DOMAIN || '' }}
-      ZONE_ID: ${{ vars.ROUTE53_ZONE_ID != '' && vars.ROUTE53_ZONE_ID || secrets.ROUTE53_ZONE_ID != '' && secrets.ROUTE53_ZONE_ID || '' }}
-      ORG_ROUTE53_ROLE_ARN: ${{ vars.ORG_ROUTE53_ROLE_ARN != '' && vars.ORG_ROUTE53_ROLE_ARN || secrets.ORG_ROUTE53_ROLE_ARN != '' && secrets.ORG_ROUTE53_ROLE_ARN || '' }}
-      PROD_DEPLOY_ROLE_ARN: ${{ vars.PROD_DEPLOY_ROLE_ARN != '' && vars.PROD_DEPLOY_ROLE_ARN || secrets.PROD_DEPLOY_ROLE_ARN != '' && secrets.PROD_DEPLOY_ROLE_ARN || '' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+      PROJECT_SLUG: ${{ vars.PROJECT_SLUG || '' }}
+      DOMAIN: ${{ vars.DOMAIN || '' }}
+      ZONE_ID: ${{ vars.ROUTE53_ZONE_ID || '' }}
+      ORG_ROUTE53_ROLE_ARN: ${{ vars.ORG_ROUTE53_ROLE_ARN || '' }}
+      PROD_DEPLOY_ROLE_ARN: ${{ vars.PROD_DEPLOY_ROLE_ARN || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6

@@ -46,8 +46,7 @@ jobs:
       org_deploy_role_arn: ${{ vars.ORG_DEPLOY_ROLE_ARN }}
       dev_deploy_role_arn: ${{ vars.DEV_DEPLOY_ROLE_ARN }}
       prod_deploy_role_arn: ${{ vars.PROD_DEPLOY_ROLE_ARN }}
-      aws_signin_start_url: ${{ vars.AWS_SIGNIN_START_URL != '' && vars.AWS_SIGNIN_START_URL || '' }}
-    secrets: inherit
+      aws_signin_start_url: ${{ vars.AWS_SIGNIN_START_URL || '' }}
 
   terraform-env:
     name: Terraform Env
@@ -57,12 +56,12 @@ jobs:
     environment: dev
     env:
       STAGE: dev
-      DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN != '' && vars.DEV_DEPLOY_ROLE_ARN || secrets.DEV_DEPLOY_ROLE_ARN != '' && secrets.DEV_DEPLOY_ROLE_ARN || '' }}
-      AWS_REGION: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || secrets.AWS_REGION != '' && secrets.AWS_REGION || 'us-east-2' }}
-      PROJECT_SLUG: ${{ vars.PROJECT_SLUG != '' && vars.PROJECT_SLUG || secrets.PROJECT_SLUG != '' && secrets.PROJECT_SLUG || '' }}
-      DOMAIN: ${{ vars.DOMAIN != '' && vars.DOMAIN || secrets.DOMAIN != '' && secrets.DOMAIN || '' }}
-      ZONE_ID: ${{ vars.ROUTE53_ZONE_ID != '' && vars.ROUTE53_ZONE_ID || secrets.ROUTE53_ZONE_ID != '' && secrets.ROUTE53_ZONE_ID || '' }}
-      ORG_ROUTE53_ROLE_ARN: ${{ vars.ORG_ROUTE53_ROLE_ARN != '' && vars.ORG_ROUTE53_ROLE_ARN || secrets.ORG_ROUTE53_ROLE_ARN != '' && secrets.ORG_ROUTE53_ROLE_ARN || '' }}
+      DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN || '' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+      PROJECT_SLUG: ${{ vars.PROJECT_SLUG || '' }}
+      DOMAIN: ${{ vars.DOMAIN || '' }}
+      ZONE_ID: ${{ vars.ROUTE53_ZONE_ID || '' }}
+      ORG_ROUTE53_ROLE_ARN: ${{ vars.ORG_ROUTE53_ROLE_ARN || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -106,12 +105,12 @@ jobs:
     environment: dev
     env:
       STAGE: dev
-      DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN != '' && vars.DEV_DEPLOY_ROLE_ARN || secrets.DEV_DEPLOY_ROLE_ARN != '' && secrets.DEV_DEPLOY_ROLE_ARN || '' }}
-      AWS_REGION: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || secrets.AWS_REGION != '' && secrets.AWS_REGION || 'us-east-2' }}
-      PROJECT_SLUG: ${{ vars.PROJECT_SLUG != '' && vars.PROJECT_SLUG || secrets.PROJECT_SLUG != '' && secrets.PROJECT_SLUG || '' }}
-      DOMAIN: ${{ vars.DOMAIN != '' && vars.DOMAIN || secrets.DOMAIN != '' && secrets.DOMAIN || '' }}
-      ORG_ROUTE53_ROLE_ARN: ${{ vars.ORG_ROUTE53_ROLE_ARN != '' && vars.ORG_ROUTE53_ROLE_ARN || secrets.ORG_ROUTE53_ROLE_ARN != '' && secrets.ORG_ROUTE53_ROLE_ARN || '' }}
-      ROUTE53_ZONE_ID: ${{ vars.ROUTE53_ZONE_ID != '' && vars.ROUTE53_ZONE_ID || secrets.ROUTE53_ZONE_ID != '' && secrets.ROUTE53_ZONE_ID || '' }}
+      DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN || '' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+      PROJECT_SLUG: ${{ vars.PROJECT_SLUG || '' }}
+      DOMAIN: ${{ vars.DOMAIN || '' }}
+      ORG_ROUTE53_ROLE_ARN: ${{ vars.ORG_ROUTE53_ROLE_ARN || '' }}
+      ROUTE53_ZONE_ID: ${{ vars.ROUTE53_ZONE_ID || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -156,10 +155,10 @@ jobs:
     environment: dev
     env:
       STAGE: dev
-      DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN != '' && vars.DEV_DEPLOY_ROLE_ARN || secrets.DEV_DEPLOY_ROLE_ARN != '' && secrets.DEV_DEPLOY_ROLE_ARN || '' }}
-      AWS_REGION: ${{ vars.AWS_REGION != '' && vars.AWS_REGION || secrets.AWS_REGION != '' && secrets.AWS_REGION || 'us-east-2' }}
-      PROJECT_SLUG: ${{ vars.PROJECT_SLUG != '' && vars.PROJECT_SLUG || secrets.PROJECT_SLUG != '' && secrets.PROJECT_SLUG || '' }}
-      DOMAIN: ${{ vars.DOMAIN != '' && vars.DOMAIN || secrets.DOMAIN != '' && secrets.DOMAIN || '' }}
+      DEPLOY_ROLE_ARN: ${{ vars.DEV_DEPLOY_ROLE_ARN || '' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-2' }}
+      PROJECT_SLUG: ${{ vars.PROJECT_SLUG || '' }}
+      DOMAIN: ${{ vars.DOMAIN || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
