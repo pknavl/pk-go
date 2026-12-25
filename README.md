@@ -229,6 +229,8 @@ After local bootstrap and org apply, set the role-ARN variables that regular wor
 
 ## GitHub Variables
 
+Set these as GitHub Actions **repository Variables** (not Secrets). Secrets are for sensitive values only; role ARNs and deployment identifiers are configuration and should be visible in repository settings.
+
 Set repository variables:
 
 - `AWS_REGION` (example `us-east-2`)
