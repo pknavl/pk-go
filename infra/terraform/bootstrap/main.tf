@@ -67,6 +67,34 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
+    sid    = "EventBridgeSchedules"
+    effect = "Allow"
+    actions = [
+      "events:DescribeRule",
+      "events:PutRule",
+      "events:DeleteRule",
+      "events:PutTargets",
+      "events:RemoveTargets",
+      "events:ListTargetsByRule",
+      "events:TagResource",
+      "events:UntagResource",
+      "events:ListTagsForResource"
+    ]
+    resources = [
+      "arn:aws:events:${var.region}:${data.aws_caller_identity.current.account_id}:rule/app-${var.account_name}-*"
+    ]
+  }
+
+  statement {
+    sid     = "EventBridgeListRules"
+    effect  = "Allow"
+    actions = ["events:ListRules"]
+    resources = [
+      "*"
+    ]
+  }
+
+  statement {
     sid    = "ApiGateway"
     effect = "Allow"
     actions = [
