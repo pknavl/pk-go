@@ -46,13 +46,12 @@ export function buildExpensesCsv(
     "category",
     "amount",
     "currency",
-    "amountCents",
     "status",
     "paidBy",
     "comment",
     "receiptUrl",
     "transferCount",
-    "transferredCents",
+    "transferredAmount",
     "lastTransferAt"
   ];
 
@@ -78,13 +77,12 @@ export function buildExpensesCsv(
       expense.category ?? "",
       (expense.amountCents / 100).toFixed(2),
       expense.currency,
-      String(expense.amountCents),
       expense.status,
       paidBy,
       expense.comment ?? "",
       expense.receiptAssetUrl ?? "",
       String(expense.transfers.length),
-      String(transferredCents),
+      (transferredCents / 100).toFixed(2),
       lastTransferAt ?? ""
     ];
   });

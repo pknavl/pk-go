@@ -1144,7 +1144,7 @@ describe("frontend app", () => {
 
     const scoped = within(expensesSection as HTMLElement);
     fireEvent.change(scoped.getByLabelText(/Merchant/i), { target: { value: "Staples" } });
-    fireEvent.change(scoped.getByLabelText(/^Amount \(cents\)$/i), { target: { value: "4200" } });
+    fireEvent.change(scoped.getByLabelText(/^Amount$/i), { target: { value: "42.00" } });
     fireEvent.click(scoped.getByRole("button", { name: /record expense/i }));
 
     await waitFor(() => {
@@ -1171,8 +1171,8 @@ describe("frontend app", () => {
     fireEvent.change(scoped.getByLabelText(/Reimburse To/i), {
       target: { value: "presenter-1" }
     });
-    fireEvent.change(scoped.getByLabelText(/Transfer Amount \(cents\)/i), {
-      target: { value: "12000" }
+    fireEvent.change(scoped.getByLabelText(/Transfer Amount/i), {
+      target: { value: "120.00" }
     });
     fireEvent.change(scoped.getByLabelText(/Transfer Note/i), {
       target: { value: "Paid back by check" }
@@ -1204,6 +1204,7 @@ describe("frontend app", () => {
     const upload = await screen.findByLabelText("Upload Receipt");
     fireEvent.change(upload, { target: { files: [file] } });
     await screen.findByText("Receipt attached");
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "8.50" } });
     fireEvent.click(screen.getByRole("button", { name: "Record Expense" }));
 
     await waitFor(() =>

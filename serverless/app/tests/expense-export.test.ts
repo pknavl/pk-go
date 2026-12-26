@@ -67,7 +67,9 @@ describe("expense export", () => {
     expect(lines[1]).toContain('"Say ""Cheese"", LLC"');
     expect(lines[1]).toContain('"line1\nline2"');
     expect(lines[1]).toContain("Pat Presenter");
-    expect(lines[1]).toContain("42.00");
+    expect(lines[0]).not.toMatch(/cents/i);
+    expect(lines[1]).toContain(",42.00,USD,");
+    expect(lines[1]).toContain(",1,42.00,");
     expect(lines[1]).toContain("2026-07-02T00:00:00.000Z");
   });
 
