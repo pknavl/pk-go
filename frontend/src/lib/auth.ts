@@ -125,6 +125,12 @@ export async function logout() {
   await signOut();
 }
 
+// Amplify renews an expired ID token here using the refresh token.
+export async function getIdToken(): Promise<string | undefined> {
+  const session = await fetchAuthSession();
+  return session.tokens?.idToken?.toString();
+}
+
 export async function getSessionIdentity(): Promise<SessionIdentity> {
   const session = await fetchAuthSession();
   const idToken = session.tokens?.idToken?.toString();
