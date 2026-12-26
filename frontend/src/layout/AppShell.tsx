@@ -1,0 +1,274 @@
+import {
+  faAnglesLeft,
+  faAnglesRight,
+  faBars,
+  faKeyboard,
+  faRightFromBracket,
+  faUser,
+  faXmark
+} from "@fortawesome/free-solid-svg-icons";
+import * as Headless from "@headlessui/react";
+import clsx from "clsx";
+import { Suspense, useEffect, useState } from "react";
+import { Outlet, useLocation } from "react-router";
+import { useAuth, useSignedIn } from "../auth/AuthContext";
+import { Button } from "../components/catalyst/button";
+import {
+  Dropdown,
+  DropdownButton,
+  DropdownDivider,
+  DropdownItem,
+  DropdownLabel,
+  DropdownMenu
+} from "../components/catalyst/dropdown";
+import {
+  Sidebar,
+  SidebarBody,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarHeading,
+  SidebarItem,
+  SidebarLabel,
+  SidebarSection,
+  SidebarSpacer
+} from "../components/catalyst/sidebar";
+import { ErrorBoundary } from "../components/ErrorBoundary";
+import { Logo } from "../components/Logo";
+import { useToast } from "../components/toast";
+import { Icon, Loading } from "../components/ui";
+import { UserAvatar } from "../components/UserAvatar";
+import { NavItem, organizerNav, workspaceNav } from "./nav";
+import { ShortcutHelp } from "./ShortcutHelp";
+import { useShortcuts } from "./useShortcuts";
+
+const COLLAPSED_KEY = "pkn.sidebarCollapsed";
+
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function NavSection({
+  heading,
+  items,
+  collapsed
+}: {
+  heading?: string;
+  items: NavItem[];
+  collapsed: boolean;
+}) {
+  const { pathname } = useLocation();
+
+  if (items.length === 0) {
+    return null;
+  }
+
+  return (
+    <SidebarSection>
+      {heading && !collapsed ? <SidebarHeading>{heading}</SidebarHeading> : null}
+      {items.map((item) => {
+        const current =
+          item.href === "/"
+            ? pathname === "/"
+            : pathname === item.href || pathname.startsWith(`${item.href}/`);
+        return (
+          <SidebarItem
+            key={item.href}
+            href={item.href}
+            current={current}
+            aria-current={current ? "page" : undefined}
+            title={collapsed ? item.name : undefined}
+          >
+            <Icon icon={item.icon} />
+            <SidebarLabel className={collapsed ? "sr-only" : undefined}>{item.name}</SidebarLabel>
+          </SidebarItem>
+        );
+      })}
+    </SidebarSection>
+  );
+}
+
+function SidebarContent({
+  collapsed,
+  onToggle,
+  onShortcuts
+}: {
+  collapsed: boolean;
+  onToggle?: () => void;
+  onShortcuts: () => void;
+}) {
+  const { me, access } = useSignedIn();
+  const { signOut } = useAuth();
+  const toast = useToast();
+
+  return (
+    <Sidebar aria-label="Main">
+      <SidebarHeader className={collapsed ? "items-center gap-2 !px-2" : undefined}>
+        <div className={clsx("flex items-center gap-3", collapsed && "flex-col")}>
+          <Logo />
+          {collapsed ? null : (
+            <span className={clsx("min-w-0 flex-1 text-sm/5 font-semibold", !onToggle && "pr-10")}>
+              PechaKucha Night Operations
+            </span>
+          )}
+          {onToggle ? (
+            <Button
+              plain
+              onClick={onToggle}
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
+            >
+              <Icon icon={collapsed ? faAnglesRight : faAnglesLeft} />
+            </Button>
+          ) : null}
+        </div>
+      </SidebarHeader>
+
+      <SidebarBody className={collapsed ? "!px-2 [&_a]:justify-center" : undefined}>
+        <NavSection
+          items={workspaceNav.filter((item) => item.show(access))}
+          collapsed={collapsed}
+        />
+        <NavSection
+          heading="Organize"
+          items={organizerNav.filter((item) => item.show(access))}
+          collapsed={collapsed}
+        />
+        <SidebarSpacer />
+      </SidebarBody>
+
+      <SidebarFooter className={collapsed ? "!px-2" : undefined}>
+        <Dropdown>
+          <DropdownButton as={SidebarItem} aria-label="Account menu">
+            <span className="flex min-w-0 items-center gap-3">
+              <UserAvatar src={me.user.photoUrl} className={collapsed ? "size-8" : undefined} />
+              <span className={clsx("min-w-0 text-left", collapsed && "sr-only")}>
+                <span className="block truncate text-sm/5 font-medium">{me.user.displayName}</span>
+                <span className="block truncate text-xs/5 font-normal text-zinc-500">
+                  {me.user.email}
+                </span>
+              </span>
+            </span>
+          </DropdownButton>
+          <DropdownMenu className="min-w-60 z-50" anchor="top start">
+            <DropdownItem href="/profile">
+              <Icon icon={faUser} />
+              <DropdownLabel>My Profile</DropdownLabel>
+            </DropdownItem>
+            <DropdownItem onClick={onShortcuts}>
+              <Icon icon={faKeyboard} />
+              <DropdownLabel>Keyboard shortcuts</DropdownLabel>
+            </DropdownItem>
+            <DropdownDivider />
+            <DropdownItem onClick={() => void signOut().catch(toast.error)}>
+              <Icon icon={faRightFromBracket} />
+              <DropdownLabel>Sign Out</DropdownLabel>
+            </DropdownItem>
+          </DropdownMenu>
+        </Dropdown>
+      </SidebarFooter>
+    </Sidebar>
+  );
+}
+
+export function AppShell() {
+  const { access } = useSignedIn();
+  const { pathname } = useLocation();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const items = [...workspaceNav, ...organizerNav].filter((item) => item.show(access));
+  const openHelp = () => {
+    setDrawerOpen(false);
+    setHelpOpen(true);
+  };
+
+  useShortcuts(items, openHelp);
+
+  useEffect(() => {
+    setDrawerOpen(false);
+    window.scrollTo?.(0, 0);
+  }, [pathname]);
+
+  function toggle() {
+    setCollapsed((current) => {
+      try {
+        window.localStorage.setItem(COLLAPSED_KEY, String(!current));
+      } catch {
+        // The preference just won't be remembered.
+      }
+      return !current;
+    });
+  }
+
+  return (
+    <div className="relative isolate flex min-h-svh w-full max-lg:flex-col">
+      <a
+        href="#content"
+        className="sr-only z-50 rounded-lg bg-white px-3 py-2 text-sm text-zinc-950 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        Skip to content
+      </a>
+
+      <div
+        className={clsx(
+          "fixed inset-y-0 left-0 transition-[width] max-lg:hidden",
+          collapsed ? "w-18" : "w-64"
+        )}
+      >
+        <SidebarContent collapsed={collapsed} onToggle={toggle} onShortcuts={openHelp} />
+      </div>
+
+      <Headless.Dialog
+        open={drawerOpen}
+        onClose={setDrawerOpen}
+        className="relative z-40 lg:hidden"
+      >
+        <Headless.DialogBackdrop className="fixed inset-0 bg-black/30" />
+        <Headless.DialogPanel className="fixed inset-y-0 w-full max-w-80 p-2">
+          <div className="relative flex h-full flex-col rounded-lg bg-white shadow-xs ring-1 ring-zinc-950/5 dark:bg-zinc-900 dark:ring-white/10">
+            {/* Catalyst buttons are position: relative, so the wrapper does the placing. */}
+            <div className="absolute top-4 right-3 z-10">
+              <Button plain aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
+                <Icon icon={faXmark} />
+              </Button>
+            </div>
+            <SidebarContent collapsed={false} onShortcuts={openHelp} />
+          </div>
+        </Headless.DialogPanel>
+      </Headless.Dialog>
+
+      <header className="flex items-center gap-3 px-4 py-2.5 lg:hidden">
+        <Button plain aria-label="Open navigation" onClick={() => setDrawerOpen(true)}>
+          <Icon icon={faBars} />
+        </Button>
+        <Logo className="size-8" />
+        <span className="truncate text-sm font-semibold">PechaKucha Night Operations</span>
+      </header>
+
+      <main
+        id="content"
+        className={clsx(
+          "flex min-w-0 flex-1 flex-col pb-2 transition-[padding] lg:pt-2 lg:pr-2",
+          collapsed ? "lg:pl-18" : "lg:pl-64"
+        )}
+      >
+        <div className="grow p-4 sm:p-6 lg:rounded-lg lg:bg-white lg:p-10 lg:shadow-xs lg:ring-1 lg:ring-zinc-950/5 dark:lg:bg-zinc-900 dark:lg:ring-white/10">
+          <div className="mx-auto max-w-6xl">
+            {/* Keyed so that moving to another page clears a failure. */}
+            <ErrorBoundary key={pathname}>
+              <Suspense fallback={<Loading what="Loading page" />}>
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
+          </div>
+        </div>
+      </main>
+
+      <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} items={items} />
+    </div>
+  );
+}

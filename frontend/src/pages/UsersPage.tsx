@@ -1,0 +1,154 @@
+import { faPlus, faUsers } from "@fortawesome/free-solid-svg-icons";
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import { useSignedIn } from "../auth/AuthContext";
+import { Button } from "../components/catalyst/button";
+import { Field, Label } from "../components/catalyst/fieldset";
+import { Input } from "../components/catalyst/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from "../components/catalyst/table";
+import { EmptyState, FormDialog, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
+import { UserAvatar } from "../components/UserAvatar";
+import { useAction } from "../hooks/useAction";
+import { useDirectory } from "../hooks/useDirectory";
+import { createUser } from "../lib/api";
+
+const emptyUser = { email: "", displayName: "", phone: "" };
+
+export default function UsersPage() {
+  const { api } = useSignedIn();
+  const directory = useDirectory();
+  const navigate = useNavigate();
+  const { busy, run } = useAction();
+  const [search, setSearch] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [form, setForm] = useState(emptyUser);
+  const query = search.trim().toLowerCase();
+
+  async function submit() {
+    let userId = "";
+    const created = await run(async () => {
+      const result = await createUser({
+        ...api,
+        body: {
+          email: form.email || undefined,
+          displayName: form.displayName || undefined,
+          phone: form.phone || undefined
+        }
+      });
+      userId = result.user?.userId ?? "";
+      return `User created: ${result.user?.displayName ?? form.displayName}`;
+    });
+
+    if (created) {
+      setForm(emptyUser);
+      setCreating(false);
+      if (userId) {
+        void navigate(`/users/${userId}`);
+      } else {
+        await directory.reload();
+      }
+    }
+  }
+
+  return (
+    <>
+      <PageHeader title="Users & Access" description="Accounts, invitations, grants and notes.">
+        <Button onClick={() => setCreating(true)}>
+          <Icon icon={faPlus} />
+          New user
+        </Button>
+      </PageHeader>
+
+      <Field className="mb-6 max-w-md">
+        <Label>Search</Label>
+        <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </Field>
+
+      <Loaded resource={directory}>
+        {({ users }) => {
+          const shown = users.filter(
+            (user) =>
+              user.status !== "archived" &&
+              (!query ||
+                user.displayName.toLowerCase().includes(query) ||
+                user.email?.toLowerCase().includes(query))
+          );
+
+          return shown.length === 0 ? (
+            <EmptyState icon={faUsers}>No users match.</EmptyState>
+          ) : (
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableHeader>Name</TableHeader>
+                  <TableHeader>Email</TableHeader>
+                  <TableHeader>Status</TableHeader>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {shown.map((user) => (
+                  <TableRow
+                    key={user.userId}
+                    href={`/users/${user.userId}`}
+                    title={user.displayName}
+                  >
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <UserAvatar src={user.photoUrl} />
+                        <span className="font-medium">{user.displayName}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-zinc-500">{user.email ?? "—"}</TableCell>
+                    <TableCell>
+                      <StatusBadge status={user.status} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          );
+        }}
+      </Loaded>
+
+      <FormDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="New user"
+        submitLabel="Create User"
+        busy={busy}
+        onSubmit={() => void submit()}
+      >
+        <Field>
+          <Label>Email</Label>
+          <Input
+            type="email"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+          />
+        </Field>
+        <Field>
+          <Label>Display Name</Label>
+          <Input
+            value={form.displayName}
+            onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+          />
+        </Field>
+        <Field>
+          <Label>Phone</Label>
+          <Input
+            type="tel"
+            value={form.phone}
+            onChange={(e) => setForm({ ...form, phone: e.target.value })}
+          />
+        </Field>
+      </FormDialog>
+    </>
+  );
+}
