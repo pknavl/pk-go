@@ -1196,6 +1196,28 @@ describe("frontend app", () => {
     });
   });
 
+  it("records an expense with its uploaded receipt", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
+
+    const file = new File(["receipt"], "receipt.pdf", { type: "application/pdf" });
+    const upload = await screen.findByLabelText("Upload Receipt");
+    fireEvent.change(upload, { target: { files: [file] } });
+    await screen.findByText("Receipt attached");
+    fireEvent.click(screen.getByRole("button", { name: "Record Expense" }));
+
+    await waitFor(() =>
+      expect(apiMocks.createExpense).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            receiptAssetUrl: "https://uploads.example.org/headshot.jpg"
+          })
+        })
+      )
+    );
+    await waitFor(() => expect(screen.queryByText("Receipt attached")).not.toBeInTheDocument());
+  });
+
   it("opens private receipts through the resolve endpoint", async () => {
     const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     render(<App />);
