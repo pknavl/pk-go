@@ -133,6 +133,8 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Deploy backend with serverless compose
+        env:
+          SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
         run: |
           cd serverless
           npx serverless deploy --stage "$STAGE"

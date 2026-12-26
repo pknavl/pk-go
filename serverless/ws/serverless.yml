@@ -1,8 +1,12 @@
 service: ws
-frameworkVersion: "3"
+frameworkVersion: "4"
 
 provider:
   name: aws
+  # Version 4 defaults to direct deploys; keep reviewing changes as CloudFormation change sets.
+  deploymentMethod: changesets
+  # Keep the deployment bucket in this stack. Version 4 would otherwise use a shared one.
+  enableLegacyDeploymentBucket: true
   runtime: nodejs20.x
   region: ${env:AWS_REGION, 'us-east-2'}
   stage: ${opt:stage, 'dev'}
@@ -25,9 +29,6 @@ provider:
             - ssm:GetParameter
           Resource:
             - arn:aws:ssm:${self:provider.region}:${aws:accountId}:parameter/${env:PROJECT_SLUG}/*
-
-plugins:
-  - serverless-esbuild
 
 custom:
   infraServiceName: ${env:PROJECT_SLUG}-infra
