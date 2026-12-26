@@ -70,8 +70,8 @@ Lambda handlers are intentionally thin wrappers; most tests should focus on reus
 
 ## Prerequisites
 
-- Node.js 20+
-- npm 10+
+- Node.js 26+ (`nvm install` picks up `.nvmrc`)
+- npm 11+
 - Terraform 1.6+
 - AWS CLI v2
 - `jq`
