@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import type { TaskRecord } from "../src/lib/api";
+import { monthDays, rollUpTasks } from "../src/lib/calendar";
+import {
+  dayKey,
+  formatDate,
+  fromDateInput,
+  fromDateTimeInput,
+  fromExpiryInput,
+  toDateTimeInput
+} from "../src/lib/dates";
+import { sanitizeBioHtml } from "../src/lib/sanitize";
+import { filterTasks, isOverdue, TaskFilters } from "../src/lib/tasks";
+
+const task = (values: Partial<TaskRecord>): TaskRecord =>
+  ({
+    taskId: "t",
+    eventId: "e1",
+    title: "Submit your bio",
+    assigneeIds: [],
+    assignmentMode: "assigned",
+    status: "open",
+    dueDate: "2026-03-10T00:00:00.000Z",
+    ...values
+  }) as TaskRecord;
+
+describe("dates", () => {
+  it("keeps a calendar date on its day in any time zone", () => {
+    expect(dayKey("2026-03-10T00:00:00.000Z")).toBe("2026-03-10");
+    expect(dayKey("2026-03-10T23:59:59.999Z")).toBe("2026-03-10");
+    expect(dayKey("2026-03-10")).toBe("2026-03-10");
+    expect(formatDate("2026-03-10T00:00:00.000Z")).toMatch(/10/);
+  });
+
+  it("converts picker values to stored values", () => {
+    expect(fromDateInput("2026-03-10")).toBe("2026-03-10T12:00:00.000Z");
+    expect(dayKey(fromDateInput("2026-03-10"))).toBe("2026-03-10");
+    expect(fromDateInput("")).toBe("");
+    expect(fromExpiryInput("2026-03-10")).toBe("2026-03-10T23:59:59.999Z");
+    const instant = "2026-03-10T18:30:00.000Z";
+    expect(fromDateTimeInput(toDateTimeInput(instant))).toBe(instant);
+  });
+
+  it("copes with missing and malformed values", () => {
+    expect(dayKey(undefined)).toBe("");
+    expect(dayKey("soon")).toBe("");
+    expect(formatDate(undefined)).toBe("—");
+    expect(formatDate("soon")).toBe("soon");
+    expect(toDateTimeInput("soon")).toBe("");
+  });
+});
+
+describe("tasks", () => {
+  const all: TaskFilters = {
+    scope: "all",
+    status: "all",
+    eventId: "",
+    assigneeId: "",
+    search: ""
+  };
+  const tasks = [
+    task({ taskId: "mine", assigneeIds: ["me"] }),
+    task({ taskId: "about-me", subjectUserId: "me", status: "completed" }),
+    task({ taskId: "free", assignmentMode: "claimable", eventId: "e2", title: "Buy ice" })
+  ];
+  const ids = (filters: Partial<TaskFilters>) =>
+    filterTasks(tasks, { ...all, ...filters }, "me").map((item) => item.taskId);
+
+  it("filters by owner, status, event, assignee and words", () => {
+    expect(ids({ scope: "mine" })).toEqual(["mine", "about-me"]);
+    expect(ids({ scope: "available" })).toEqual(["free"]);
+    expect(ids({ status: "open" })).toEqual(["free", "mine"]);
+    expect(ids({ status: "completed" })).toEqual(["about-me"]);
+    expect(ids({ eventId: "e2" })).toEqual(["free"]);
+    expect(ids({ assigneeId: "me" })).toEqual(["mine"]);
+    expect(ids({ search: "ICE" })).toEqual(["free"]);
+  });
+
+  it("is overdue only when open and past its day", () => {
+    expect(isOverdue(task({}), "2026-03-11")).toBe(true);
+    expect(isOverdue(task({}), "2026-03-10")).toBe(false);
+    expect(isOverdue(task({ status: "completed" }), "2026-03-11")).toBe(false);
+  });
+});
+
+describe("calendar rollup", () => {
+  const bios = Array.from({ length: 8 }, (_, index) =>
+    task({ taskId: `${index}`, status: index < 5 ? "completed" : "open" })
+  );
+
+  it("counts open instances, or completed out of all", () => {
+    expect(rollUpTasks(bios, false)).toMatchObject([{ day: "2026-03-10", badge: "(3)" }]);
+    expect(rollUpTasks(bios, true)).toMatchObject([{ badge: "(5/8)" }]);
+  });
+
+  it("keeps different days, events and kinds of task apart", () => {
+    const rollups = rollUpTasks(
+      [
+        task({}),
+        task({ eventId: "e2" }),
+        task({ title: "Submit your headshot" }),
+        task({ dueDate: "2026-03-11T00:00:00.000Z" })
+      ],
+      false
+    );
+
+    expect(rollups).toHaveLength(4);
+    expect(rollups.every((rollup) => rollup.badge === "")).toBe(true);
+  });
+
+  it("drops dismissed, undated and fully completed groups", () => {
+    expect(
+      rollUpTasks([task({ status: "dismissed" }), task({ dueDate: undefined })], true)
+    ).toEqual([]);
+    expect(rollUpTasks([task({ status: "completed" })], false)).toEqual([]);
+  });
+
+  it("lays out six weeks starting on a Sunday", () => {
+    const days = monthDays(2026, 2);
+    expect(days).toHaveLength(42);
+    expect(days[0]).toBe("2026-03-01");
+    expect(days[41]).toBe("2026-04-11");
+  });
+});
+
+describe("bio sanitizing", () => {
+  it("removes scripts and unsupported markup", () => {
+    expect(sanitizeBioHtml('<p onclick="x()">Hi<script>x()</script><img src=x></p>')).toBe(
+      "<p>Hi</p>"
+    );
+  });
+});
