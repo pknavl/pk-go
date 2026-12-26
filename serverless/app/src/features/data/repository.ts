@@ -47,7 +47,10 @@ if (!TABLE_NAME) {
   throw new Error("APP_TABLE_NAME is required");
 }
 
-const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+// Records carry optional fields that are often undefined, which DynamoDB rejects.
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
+  marshallOptions: { removeUndefinedValues: true }
+});
 
 interface TableItem {
   PK: string;
