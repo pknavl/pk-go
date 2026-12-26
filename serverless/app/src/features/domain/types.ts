@@ -185,8 +185,6 @@ export interface TaskRecord {
   description?: string;
   templateId?: string;
   generatorId?: string;
-  sourceEntityType?: "Event" | "Session" | "PresenterOnEvent";
-  sourceEntityId?: string;
   assigneeIds: string[];
   eligibleRoles: Role[];
   assignmentMode: TaskAssignmentMode;
