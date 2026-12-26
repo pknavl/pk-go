@@ -460,6 +460,11 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  function sessionLabelFor(sessionId: string): string {
+    const match = organizerState.dashboard?.sessions.find((item) => item.sessionId === sessionId);
+    return match ? prettySessionLabel(match) : sessionId;
+  }
+
   function nameFor(userId: string): string {
     return organizerState.users.find((user) => user.userId === userId)?.displayName ?? userId;
   }
@@ -1714,6 +1719,8 @@ export function App() {
         dashboard: dashboardResponse.dashboard
       }));
       setGrantForm((current) => ({ ...current, eventId }));
+      setTaskForm((current) => ({ ...current, sourceEntityId: "" }));
+      setPresenterUpdate((current) => ({ ...current, userId: "" }));
       setAuditQuery((current) =>
         current.entityType === "Event" ? { entityType: "Event", entityId: eventId } : current
       );
@@ -2594,25 +2601,38 @@ export function App() {
                           <option value="PresenterOnEvent">presenter on event</option>
                         </select>
                       </label>
-                      <label>
-                        Source Entity ID
-                        <input
-                          value={taskForm.sourceEntityId}
-                          onChange={(event) =>
-                            setTaskForm((current) => ({
-                              ...current,
-                              sourceEntityId: event.target.value
-                            }))
-                          }
-                          placeholder={
-                            taskForm.sourceEntityType === "PresenterOnEvent"
-                              ? "event-1:user-1"
-                              : taskForm.sourceEntityType === "Session"
-                                ? "session-1"
-                                : "optional"
-                          }
-                        />
-                      </label>
+                      {taskForm.sourceEntityType ? (
+                        <label>
+                          {taskForm.sourceEntityType === "Session"
+                            ? "Source Session"
+                            : "Source Presenter"}
+                          <select
+                            value={taskForm.sourceEntityId}
+                            onChange={(event) =>
+                              setTaskForm((current) => ({
+                                ...current,
+                                sourceEntityId: event.target.value
+                              }))
+                            }
+                          >
+                            <option value="">Select...</option>
+                            {taskForm.sourceEntityType === "Session"
+                              ? organizerState.dashboard.sessions.map((sessionRecord) => (
+                                  <option
+                                    key={sessionRecord.sessionId}
+                                    value={sessionRecord.sessionId}
+                                  >
+                                    {prettySessionLabel(sessionRecord)}
+                                  </option>
+                                ))
+                              : organizerState.dashboard.presenters.map(({ eventId, userId }) => (
+                                  <option key={userId} value={`${eventId}:${userId}`}>
+                                    {nameFor(userId)}
+                                  </option>
+                                ))}
+                          </select>
+                        </label>
+                      ) : null}
                       <label>
                         Target Section Anchor
                         <select
@@ -3288,7 +3308,7 @@ export function App() {
                               {task.sourceEntityType && task.sourceEntityId
                                 ? task.sourceEntityType === "PresenterOnEvent"
                                   ? ` · Presenter ${nameFor(task.sourceEntityId.split(":")[1] ?? "")}`
-                                  : ` · Source ${task.sourceEntityType}:${task.sourceEntityId}`
+                                  : ` · Session ${sessionLabelFor(task.sourceEntityId)}`
                                 : ""}
                             </p>
                             {task.targetAnchor ? (
