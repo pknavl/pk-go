@@ -554,8 +554,8 @@ describe("frontend app", () => {
     fireEvent.change(screen.getByLabelText(/Source Entity Type/i), {
       target: { value: "PresenterOnEvent" }
     });
-    fireEvent.change(screen.getByLabelText(/Source Entity ID/i), {
-      target: { value: "event-1:user-1" }
+    fireEvent.change(screen.getByLabelText(/Source Presenter/i), {
+      target: { value: "event-1:presenter-1" }
     });
     fireEvent.change(screen.getByLabelText(/Target Section Anchor/i), {
       target: { value: "profile" }
@@ -569,7 +569,7 @@ describe("frontend app", () => {
             title: "Confirm bio copy",
             dueDate: "2026-08-10T00:00:00.000Z",
             sourceEntityType: "PresenterOnEvent",
-            sourceEntityId: "event-1:user-1",
+            sourceEntityId: "event-1:presenter-1",
             targetAnchor: "profile"
           })
         })
@@ -1213,5 +1213,23 @@ describe("frontend app", () => {
       );
     });
     expect(await screen.findByText(/Downloaded expenses-2026-07-11.csv/i)).toBeInTheDocument();
+  });
+
+  it("clears the presenter being advanced when switching events", async () => {
+    const { events } = await apiMocks.listEvents();
+    const other = { ...events[0]!, eventId: "event-2", name: "PechaKucha Night Vol. 43" };
+    apiMocks.listEvents.mockResolvedValueOnce({ ok: true, events: [...events, other] });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
+    const form = (await screen.findByRole("heading", { name: "Advance Presenter" })).closest(
+      "form"
+    )!;
+    const presenter = within(form).getAllByRole("combobox")[0]!;
+    fireEvent.change(presenter, { target: { value: "presenter-1" } });
+    expect(presenter).toHaveValue("presenter-1");
+
+    fireEvent.click(screen.getByRole("button", { name: /Vol\. 43/ }));
+
+    await waitFor(() => expect(presenter).toHaveValue(""));
   });
 });
