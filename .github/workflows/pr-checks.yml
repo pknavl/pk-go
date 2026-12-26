@@ -36,6 +36,8 @@ jobs:
 
   terraform-plan-org:
     name: Terraform Plan (org)
+    # Dependabot's updates don't touch Terraform, and their plans contend for the state locks.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     environment: org
     env:
@@ -91,6 +93,7 @@ jobs:
 
   terraform-plan-dev:
     name: Terraform Plan (dev)
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     environment: dev
     env:
@@ -138,6 +141,7 @@ jobs:
 
   terraform-plan-prod:
     name: Terraform Plan (prod)
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     environment: prod
     env:
