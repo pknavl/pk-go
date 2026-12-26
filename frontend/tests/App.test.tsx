@@ -571,6 +571,16 @@ describe("frontend app", () => {
     });
   });
 
+  it("submits the sign-in form from the password field", async () => {
+    render(<App />);
+
+    const password = await screen.findByLabelText("Password");
+    fireEvent.submit(password.closest("form")!);
+
+    await waitFor(() => expect(authMocks.loginWithPassword).toHaveBeenCalledTimes(1));
+    expect(authMocks.loginWithEmailOtp).not.toHaveBeenCalled();
+  });
+
   it("supports email-code sign in", async () => {
     render(<App />);
 

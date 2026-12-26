@@ -614,6 +614,23 @@ export function App() {
     }
   }
 
+  function submitSignInForm(event: FormEvent) {
+    event.preventDefault();
+    if (busy) {
+      return;
+    }
+
+    if (authStep === "email_code_required") {
+      void handleConfirmEmailCode();
+    } else if (authStep === "password_reset_required") {
+      void handleConfirmPasswordReset();
+    } else if (authStep === "new_password_required") {
+      void handleCompleteNewPassword();
+    } else {
+      void handleSignIn();
+    }
+  }
+
   async function handleSignIn() {
     setBusy(true);
     setError("");
@@ -2013,7 +2030,7 @@ export function App() {
         </div>
 
         {showSignInForm ? (
-          <>
+          <form onSubmit={submitSignInForm}>
             <div className="auth-grid">
               <label>
                 Email
@@ -2056,22 +2073,31 @@ export function App() {
 
             <div className="row">
               {authStep === "email_code_required" ? (
-                <button onClick={handleConfirmEmailCode} disabled={busy || !emailCode.trim()}>
+                <button type="submit" disabled={busy || !emailCode.trim()}>
                   Confirm Code
                 </button>
               ) : authStep === "password_reset_required" ? (
                 <button
-                  onClick={handleConfirmPasswordReset}
+                  type="submit"
                   disabled={busy || !passwordResetCode.trim() || !passwordResetNewPassword}
                 >
                   Save Password
                 </button>
               ) : (
                 <>
-                  <button onClick={handleSignIn} disabled={busy || !password}>
+                  <button
+                    type={authStep === "new_password_required" ? "button" : "submit"}
+                    onClick={authStep === "new_password_required" ? handleSignIn : undefined}
+                    disabled={busy || !password}
+                  >
                     Sign In
                   </button>
-                  <button className="secondary" onClick={handleEmailCodeSignIn} disabled={busy}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={handleEmailCodeSignIn}
+                    disabled={busy}
+                  >
                     Email Me a Code
                   </button>
                 </>
@@ -2092,7 +2118,7 @@ export function App() {
                   />
                 </label>
                 <div className="row">
-                  <button onClick={handleCompleteNewPassword} disabled={busy || !newPassword}>
+                  <button type="submit" disabled={busy || !newPassword}>
                     Set New Password
                   </button>
                 </div>
@@ -2106,10 +2132,16 @@ export function App() {
                   password sign-in.
                 </p>
                 <div className="row">
-                  <button className="secondary" onClick={handleEmailCodeSignIn} disabled={busy}>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={handleEmailCodeSignIn}
+                    disabled={busy}
+                  >
                     Resend Code
                   </button>
                   <button
+                    type="button"
                     className="secondary"
                     onClick={() => setAuthStep("sign_in")}
                     disabled={busy}
@@ -2128,6 +2160,7 @@ export function App() {
                 </p>
                 <div className="row">
                   <button
+                    type="button"
                     className="secondary"
                     onClick={handleRequestPasswordReset}
                     disabled={busy}
@@ -2135,6 +2168,7 @@ export function App() {
                     Resend Password Email
                   </button>
                   <button
+                    type="button"
                     className="secondary"
                     onClick={() => setAuthStep("sign_in")}
                     disabled={busy}
@@ -2147,12 +2181,17 @@ export function App() {
 
             {authStep === "sign_in" ? (
               <div className="row">
-                <button className="secondary" onClick={handleRequestPasswordReset} disabled={busy}>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={handleRequestPasswordReset}
+                  disabled={busy}
+                >
                   Create or Reset Password
                 </button>
               </div>
             ) : null}
-          </>
+          </form>
         ) : null}
 
         {session ? (
