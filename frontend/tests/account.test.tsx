@@ -1,0 +1,193 @@
+import "./support/mocks";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import apiMock from "./support/apiMock";
+import authMock from "./support/authMock";
+import { grant, heading, renderApp, resetMocks, signInAs } from "./support/render";
+
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+const press = async (name: string | RegExp) => {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+};
+
+async function openProfile() {
+  renderApp("/profile");
+  await heading("My Profile");
+}
+
+describe("my profile", () => {
+  beforeEach(async () => {
+    resetMocks();
+    await signInAs([grant("organizer")]);
+  });
+
+  it("saves the display name and phone", async () => {
+    await openProfile();
+    type("Display Name", "Alex O");
+    type("Phone", "+18285550123");
+    await press("Save Profile");
+
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { displayName: "Alex O", phone: "+18285550123" } })
+      )
+    );
+    expect(screen.getByRole("checkbox", { name: "SMS reminders" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+  });
+
+  it("saves notification preferences", async () => {
+    await signInAs([grant("organizer")], { phoneConfirmedAt: "2026-01-01T00:00:00.000Z" });
+    await openProfile();
+    fireEvent.click(screen.getByRole("checkbox", { name: "SMS reminders" }));
+    await press("Save Notification Preferences");
+
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: {
+            notificationPreferences: { channels: { email: true, sms: false, slack: true } }
+          }
+        })
+      )
+    );
+  });
+
+  it("offers no Slack options to non-organizers and omits the channel on save", async () => {
+    await signInAs([grant("presenter")]);
+    await openProfile();
+
+    expect(screen.queryByRole("checkbox", { name: "Slack reminders" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Slack Member ID or Mention")).not.toBeInTheDocument();
+    await press("Save Notification Preferences");
+
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: { notificationPreferences: { channels: { email: true, sms: true } } }
+        })
+      )
+    );
+  });
+
+  it("links Slack using a mention, by email, and unlinks", async () => {
+    await openProfile();
+    type("Slack Member ID or Mention", "<@U123ABC|alex>");
+    await press("Link Slack");
+    await waitFor(() =>
+      expect(apiMock.linkSlack).toHaveBeenCalledWith(
+        expect.objectContaining({ slackUserId: "<@U123ABC|alex>" })
+      )
+    );
+    await press("Find My Slack by Email");
+    expect(
+      await screen.findByText(/linked via workspace email lookup as Alice/)
+    ).toBeInTheDocument();
+    await press("Unlink Slack");
+    await waitFor(() => expect(apiMock.unlinkSlack).toHaveBeenCalled());
+  });
+
+  it("changes the password", async () => {
+    await openProfile();
+    type("Current password", "old-secret");
+    type("New password", "new-secret");
+    await press("Update Password");
+
+    expect(await screen.findByText("Password changed")).toBeInTheDocument();
+    expect(authMock.changePassword).toHaveBeenCalledWith({
+      oldPassword: "old-secret",
+      newPassword: "new-secret"
+    });
+  });
+
+  it("resets the password with an emailed code", async () => {
+    await openProfile();
+    await press("Email Me a Password Code");
+    const form = within(await screen.findByRole("dialog", { name: "Reset password" }));
+    fireEvent.change(form.getByLabelText("Email code"), { target: { value: "111222" } });
+    fireEvent.change(form.getByLabelText("New password"), { target: { value: "Next-secret1" } });
+    fireEvent.click(form.getByRole("button", { name: "Save Password" }));
+
+    await waitFor(() =>
+      expect(authMock.confirmPasswordReset).toHaveBeenCalledWith({
+        username: "organizer@example.org",
+        code: "111222",
+        password: "Next-secret1"
+      })
+    );
+  });
+});
+
+describe("presenter self-service", () => {
+  beforeEach(async () => {
+    resetMocks();
+    await signInAs([grant("presenter")]);
+  });
+
+  it("shows tasks without links into page sections", async () => {
+    renderApp("/presentations");
+    const tasks = (await heading("My tasks")).closest("section")!;
+
+    expect(within(tasks).getByText("RSVP to rehearsals")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Go to section" })).not.toBeInTheDocument();
+  });
+
+  it("saves event materials and RSVPs", async () => {
+    renderApp("/presentations");
+    await heading("Presenter profile");
+    type("Display Name for Event Materials", "Alex on Stage");
+    type("Preferred Pronouns", "she/they");
+    type("Headshot URL", "https://example.org/new-headshot.jpg");
+    type("Alternate Presentation Upload URL", "https://example.org/deck.pdf");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Join the general mailing list" }));
+    type(/Rehearsal 1/, "maybe");
+    await press("Save Presenter Updates");
+
+    await waitFor(() =>
+      expect(apiMock.patchPresenterMeEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventId: "event-1",
+          body: {
+            programDisplayName: "Alex on Stage",
+            preferredPronouns: "she/they",
+            bio: "Existing presenter bio",
+            headshotUrl: "https://example.org/new-headshot.jpg",
+            socialLinks: { instagram: "alexpkn", bluesky: "", linkedin: "", website: "" },
+            presentationUploadUrl: "https://example.org/upload",
+            externalPresentationUrl: "https://example.org/deck.pdf",
+            dietaryRestrictions: "Vegetarian",
+            rsvpBySession: { "session-1": "maybe" },
+            mailingListPreferences: { general: true, presenterAlumni: false },
+            videoProofApproved: false
+          }
+        })
+      )
+    );
+  });
+
+  it("uploads a headshot into the form", async () => {
+    renderApp("/presentations");
+    const file = new File(["photo"], "me.jpg", { type: "image/jpeg" });
+    fireEvent.change(await screen.findByLabelText("Upload Headshot"), {
+      target: { files: [file] }
+    });
+
+    expect(await screen.findByText(/Headshot uploaded/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Headshot URL")).toHaveValue(
+      "https://uploads.example.org/headshot.jpg"
+    );
+  });
+
+  it("says so when there is nothing to present", async () => {
+    apiMock.listPresenterMeEvents.mockResolvedValue({ ok: true, events: [] });
+    renderApp("/presentations");
+
+    expect(await screen.findByText(/aren't presenting at any events/)).toBeInTheDocument();
+  });
+});

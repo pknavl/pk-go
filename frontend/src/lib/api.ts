@@ -441,6 +441,13 @@ export function listEvents(input: { baseUrl: string; token: string }) {
   return request<{ ok: true; events: EventRecord[] }>({ ...input, path: "/v1/events" });
 }
 
+export function getEvent(input: { baseUrl: string; token: string; eventId: string }) {
+  return request<{ ok: true; event: EventRecord }>({
+    ...input,
+    path: `/v1/events/${input.eventId}`
+  });
+}
+
 export function createEvent(input: {
   baseUrl: string;
   token: string;

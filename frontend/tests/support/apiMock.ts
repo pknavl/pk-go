@@ -1,0 +1,431 @@
+import { vi } from "vitest";
+
+// The stand-in for src/lib/api in component tests.
+const apiMock = {
+  getMe: vi.fn(async () => ({
+    ok: true,
+    user: {
+      userId: "user-1",
+      displayName: "Alex Organizer",
+      email: "organizer@example.org",
+      pronouns: "they/them",
+      status: "active",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: "system",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      slackUserId: "U123"
+    },
+    grants: [
+      {
+        grantId: "org:organizer",
+        userId: "user-1",
+        kind: "org",
+        role: "organizer",
+        grantedAt: "2026-01-01T00:00:00.000Z",
+        grantedBy: "system"
+      }
+    ]
+  })),
+  listEvents: vi.fn(async () => ({
+    ok: true,
+    events: [
+      {
+        eventId: "event-1",
+        slug: "v42",
+        name: "PechaKucha Night Vol. 42",
+        isVolume: true,
+        volumeNumber: 42,
+        date: "2026-09-01T00:00:00.000Z",
+        venueName: "The Grey Eagle",
+        status: "planned",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        createdBy: "user-1",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  })),
+  getEventDashboard: vi.fn(async () => ({
+    ok: true,
+    dashboard: {
+      event: {
+        eventId: "event-1",
+        slug: "v42",
+        name: "PechaKucha Night Vol. 42",
+        isVolume: true,
+        volumeNumber: 42,
+        date: "2026-09-01T00:00:00.000Z",
+        venueName: "The Grey Eagle",
+        status: "planned",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        createdBy: "user-1",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      },
+      sessions: [
+        {
+          sessionId: "session-1",
+          eventId: "event-1",
+          kind: "rehearsal_1",
+          date: "2026-08-20T18:00:00.000Z",
+          presenterRsvpDeadline: "2026-08-15T00:00:00.000Z",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          createdBy: "user-1",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      presenters: [
+        {
+          eventId: "event-1",
+          userId: "presenter-1",
+          pipelineStatus: "confirmed",
+          includeInProgram: true,
+          orderIndex: "001",
+          dietaryRestrictions: "Vegetarian",
+          rsvpBySession: { "session-1": "yes" },
+          bioSubmittedAt: "2026-08-01T00:00:00.000Z",
+          photoSubmittedAt: "2026-08-02T00:00:00.000Z",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          createdBy: "user-1",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        },
+        {
+          eventId: "event-1",
+          userId: "presenter-2",
+          pipelineStatus: "confirmed",
+          includeInProgram: true,
+          orderIndex: "002",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          createdBy: "user-1",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      tasks: [
+        {
+          taskId: "task-1",
+          eventId: "event-1",
+          title: "Set rehearsal dates",
+          assigneeIds: [],
+          eligibleRoles: ["organizer"],
+          assignmentMode: "assigned",
+          reminderPolicy: "default",
+          status: "open",
+          visibility: "eligible_and_organizers",
+          verificationKind: "self_attest",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          createdBy: "user-1",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      presenterCounts: { confirmed: 1 },
+      taskCounts: { open: 1 }
+    }
+  })),
+  listExpenses: vi.fn(async () => ({
+    ok: true,
+    expenses: [
+      {
+        expenseId: "expense-existing",
+        eventId: "event-1",
+        paidByUserId: "user-1",
+        merchant: "Print Shop",
+        amountCents: 12500,
+        currency: "USD",
+        status: "submitted",
+        receiptAssetUrl:
+          "s3-private://private/presenter-assets/event-1/user-1/receipt/123-receipt.pdf",
+        occurredAt: "2026-07-01T00:00:00.000Z",
+        transfers: [],
+        createdAt: "2026-07-01T00:00:00.000Z",
+        createdBy: "user-1",
+        updatedAt: "2026-07-01T00:00:00.000Z"
+      }
+    ]
+  })),
+  fetchExpenseExport: vi.fn(async () => ({
+    blob: new Blob(["expenseId"], { type: "text/csv" }),
+    fileName: "expenses-2026-07-11.csv"
+  })),
+  PRIVATE_ASSET_SCHEME: "s3-private://",
+  isPrivateAssetValue: (value: string | undefined) =>
+    typeof value === "string" && value.startsWith("s3-private://"),
+  resolveAsset: vi.fn(async () => ({
+    ok: true,
+    url: "https://signed.example.org/download",
+    expiresInSeconds: 900
+  })),
+  createExpense: vi.fn(async () => ({
+    ok: true,
+    expense: {
+      expenseId: "expense-1",
+      amountCents: 1250,
+      currency: "USD",
+      status: "submitted",
+      occurredAt: "2026-08-01T00:00:00.000Z",
+      transfers: [],
+      createdAt: "2026-08-01T00:00:00.000Z",
+      createdBy: "user-1",
+      updatedAt: "2026-08-01T00:00:00.000Z"
+    }
+  })),
+  patchExpense: vi.fn(async () => ({
+    ok: true,
+    expense: {
+      expenseId: "expense-1",
+      amountCents: 1250,
+      currency: "USD",
+      status: "paid",
+      occurredAt: "2026-08-01T00:00:00.000Z",
+      transfers: [],
+      createdAt: "2026-08-01T00:00:00.000Z",
+      createdBy: "user-1",
+      updatedAt: "2026-08-02T00:00:00.000Z"
+    }
+  })),
+  listPresenterMeEvents: vi.fn(async () => ({
+    ok: true,
+    events: [
+      {
+        event: {
+          eventId: "event-1",
+          slug: "v42",
+          name: "PechaKucha Night Vol. 42",
+          isVolume: true,
+          volumeNumber: 42,
+          date: "2026-09-01T00:00:00.000Z",
+          venueName: "The Grey Eagle",
+          doorsTime: "18:00",
+          eventStartTime: "19:30",
+          status: "planned",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          createdBy: "user-1",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+          sessions: [
+            {
+              sessionId: "session-1",
+              eventId: "event-1",
+              kind: "rehearsal_1",
+              date: "2026-08-20T18:00:00.000Z",
+              presenterRsvpDeadline: "2026-08-15T00:00:00.000Z",
+              createdAt: "2026-01-01T00:00:00.000Z",
+              createdBy: "user-1",
+              updatedAt: "2026-01-01T00:00:00.000Z"
+            }
+          ],
+          tasks: [
+            {
+              taskId: "task-presenter-1",
+              eventId: "event-1",
+              title: "RSVP to rehearsals",
+              description: "Update your rehearsal attendance status for this event.",
+              assigneeIds: ["user-1"],
+              eligibleRoles: ["presenter"],
+              assignmentMode: "assigned",
+              reminderPolicy: "default",
+              status: "open",
+              visibility: "subject_and_organizers",
+              verificationKind: "self_attest",
+              targetAnchor: "rsvp",
+              createdAt: "2026-01-01T00:00:00.000Z",
+              createdBy: "user-1",
+              updatedAt: "2026-01-01T00:00:00.000Z"
+            }
+          ]
+        },
+        presenter: {
+          eventId: "event-1",
+          userId: "user-1",
+          pipelineStatus: "confirmed",
+          includeInProgram: true,
+          programDisplayName: "Alex Organizer",
+          preferredPronouns: "they/them",
+          bio: "Existing presenter bio",
+          headshotUrl: "https://example.org/headshot.jpg",
+          socialLinks: { instagram: "alexpkn" },
+          oneDriveTemplateUrl: "https://example.org/template",
+          presentationUploadUrl: "https://example.org/upload",
+          dietaryRestrictions: "Vegetarian",
+          rsvpBySession: { "session-1": "yes" },
+          mailingListPreferences: {
+            general: false,
+            presenterAlumni: false
+          },
+          bioSubmittedAt: "2026-08-01T00:00:00.000Z",
+          photoSubmittedAt: "2026-08-02T00:00:00.000Z",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          createdBy: "user-1",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        }
+      }
+    ]
+  })),
+  createEvent: vi.fn(async () => ({ ok: true })),
+  createEventTask: vi.fn(async () => ({ ok: true })),
+  createPresenter: vi.fn(async () => ({ ok: true })),
+  patchPresenter: vi.fn(async () => ({ ok: true })),
+  patchMe: vi.fn(async () => ({ ok: true })),
+  invitePresenter: vi.fn(async () => ({ ok: true, invitationSent: true, groups: ["presenter"] })),
+  patchPresenterMeEvent: vi.fn(async () => ({ ok: true, user: {}, presenter: {} })),
+  createPresenterAssetUpload: vi.fn(async () => ({
+    assetKind: "headshot",
+    assetKey: "presenter-assets/event-1/user-1/headshot.jpg",
+    assetUrl: "https://uploads.example.org/headshot.jpg",
+    uploadUrl: "https://uploads.example.org/presigned",
+    headers: { "content-type": "image/jpeg" }
+  })),
+  patchTask: vi.fn(async () => ({ ok: true })),
+  listUsers: vi.fn(async () => ({
+    ok: true,
+    organizerIds: ["user-1"],
+    users: [
+      { userId: "user-1", displayName: "Alex Organizer", status: "active" },
+      { userId: "presenter-1", displayName: "Pat Presenter", status: "active" }
+    ]
+  })),
+  createUser: vi.fn(async () => ({ ok: true })),
+  getUser: vi.fn(async () => ({ ok: true, user: null, grants: [] })),
+  getUserAccount: vi.fn(async () => ({
+    ok: true,
+    user: null,
+    accountExists: false,
+    groups: []
+  })),
+  issueGrant: vi.fn(async () => ({ ok: true })),
+  revokeGrant: vi.fn(async () => ({ ok: true })),
+  inviteUser: vi.fn(async () => ({ ok: true, invitationSent: true, groups: [] })),
+  resetUserPassword: vi.fn(async () => ({
+    ok: true,
+    passwordResetSent: true,
+    accountExists: true,
+    groups: []
+  })),
+  disableUserAccount: vi.fn(async () => ({
+    ok: true,
+    accountUpdated: true,
+    accountExists: true,
+    enabled: false,
+    groups: []
+  })),
+  enableUserAccount: vi.fn(async () => ({
+    ok: true,
+    accountUpdated: true,
+    accountExists: true,
+    enabled: true,
+    groups: []
+  })),
+  listUserComments: vi.fn(async () => ({ ok: true, comments: [] })),
+  addUserComment: vi.fn(async () => ({ ok: true })),
+  listSessions: vi.fn(async () => ({ ok: true, sessions: [] })),
+  createSession: vi.fn(async () => ({ ok: true })),
+  patchSession: vi.fn(async () => ({ ok: true })),
+  listAudit: vi.fn(async () => ({ ok: true, entries: [] })),
+  claimTask: vi.fn(async () => ({ ok: true })),
+  completeTask: vi.fn(async () => ({ ok: true })),
+  dismissTask: vi.fn(async () => ({ ok: true })),
+  reorderPresenters: vi.fn(async () => ({ ok: true, presenters: [] })),
+  provisionPresenterTemplate: vi.fn(async () => ({
+    ok: true,
+    notificationQueued: true,
+    presenter: {
+      eventId: "event-1",
+      userId: "presenter-1",
+      pipelineStatus: "confirmed",
+      includeInProgram: true,
+      oneDriveTemplateUrl: "https://1drv.ms/share/abc",
+      oneDriveTemplateFileName: "PechaKucha-v42-Pat.pptx",
+      oneDriveTemplateProvisionedAt: "2026-07-11T00:00:00.000Z",
+      oneDriveTemplateNotifiedAt: "2026-07-11T00:00:00.000Z",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: "user-1",
+      updatedAt: "2026-07-11T00:00:00.000Z"
+    }
+  })),
+  patchEvent: vi.fn(async () => ({ ok: true, event: {} })),
+  listSponsors: vi.fn(async () => ({
+    ok: true,
+    sponsors: [
+      {
+        sponsorId: "sponsor-1",
+        name: "Grey Eagle",
+        tier: "venue",
+        active: true,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        createdBy: "user-1",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  })),
+  createSponsor: vi.fn(async () => ({ ok: true, sponsor: { sponsorId: "sponsor-2" } })),
+  patchSponsor: vi.fn(async () => ({ ok: true, sponsor: { sponsorId: "sponsor-1" } })),
+  deleteSponsor: vi.fn(async () => ({ ok: true })),
+  listSitePages: vi.fn(async () => ({
+    ok: true,
+    pages: [
+      {
+        pageId: "what-is-pechakucha",
+        title: "What is PechaKucha?",
+        bodyHtml: "<p>20x20</p>",
+        published: true,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        createdBy: "user-1",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  })),
+  putSitePage: vi.fn(async () => ({ ok: true, page: { pageId: "attend" } })),
+  syncPresenterMailchimp: vi.fn(async () => ({
+    ok: true,
+    configured: true,
+    presenter: {
+      eventId: "event-1",
+      userId: "presenter-1",
+      pipelineStatus: "confirmed",
+      includeInProgram: true,
+      mailingListPreferences: { general: true, syncedAt: "2026-07-11T00:00:00.000Z" },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: "system",
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    }
+  })),
+  getRehearsalSummaries: vi.fn(async () => ({
+    ok: true,
+    summaries: [
+      {
+        sessionId: "session-1",
+        eventId: "event-1",
+        kind: "rehearsal_1",
+        date: "2026-08-20T18:00:00.000Z",
+        counts: { yes: 1, maybe: 0, no: 0, pending: 2 },
+        dietary: ["Pat Presenter: Vegan"],
+        message:
+          "Rehearsal summary: Vol 42 / rehearsal_1\nWhen: 2026-08-20T18:00:00.000Z\nRSVP: yes 1, maybe 0, no 0, pending 2\nDietary: Pat Presenter: Vegan"
+      }
+    ]
+  })),
+  queueRehearsalSummaries: vi.fn(async () => ({
+    ok: true,
+    processedSessionCount: 1,
+    queuedNotificationCount: 2
+  })),
+  linkSlack: vi.fn(async () => ({ ok: true, verified: false, user: { slackUserId: "U123" } })),
+  linkSlackByEmail: vi.fn(async () => ({
+    ok: true,
+    verified: true,
+    user: { slackUserId: "UALICE1" },
+    slackProfile: { slackUserId: "UALICE1", displayName: "Alice" }
+  })),
+  unlinkSlack: vi.fn(async () => ({ ok: true })),
+  getEvent: vi.fn(async (input: { eventId: string }) => ({
+    ok: true,
+    event: {
+      eventId: input.eventId,
+      slug: "v50",
+      name: "Volunteer Night",
+      isVolume: false,
+      date: "2026-09-01T00:00:00.000Z",
+      venueName: "The Orange Peel",
+      status: "planned"
+    }
+  })),
+  listEventTasks: vi.fn(async () => ({ ok: true, tasks: [] as any[] }))
+};
+
+export default apiMock;

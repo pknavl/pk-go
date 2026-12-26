@@ -1,0 +1,277 @@
+import "./support/mocks";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import apiMock from "./support/apiMock";
+import { grant, heading, renderApp, resetMocks, signInAs } from "./support/render";
+
+const type = (scope: ReturnType<typeof within>, label: string | RegExp, value: string) =>
+  fireEvent.change(scope.getByLabelText(label), { target: { value } });
+
+const dialog = async (name: string | RegExp) => within(await screen.findByRole("dialog", { name }));
+
+const tabHeadings = {
+  "/presenters": "Presenter roster",
+  "/sessions": "Sessions",
+  "/program": "Public program"
+};
+
+async function openTab(tab: keyof typeof tabHeadings) {
+  renderApp(`/events/event-1${tab}`);
+  // Each tab is downloaded on first use, after the event itself has loaded.
+  await heading(tabHeadings[tab]);
+}
+
+async function rosterMenu(presenter: string, item: string | RegExp) {
+  const button = await screen.findByRole("button", { name: `Actions for ${presenter}` });
+  fireEvent.click(button);
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
+describe("event management", () => {
+  beforeEach(async () => {
+    resetMocks();
+    await signInAs([grant("organizer")]);
+  });
+
+  it("creates an event with a picked date", async () => {
+    renderApp("/events");
+    fireEvent.click(await screen.findByRole("button", { name: "New event" }));
+    const form = await dialog("New event");
+    type(form, "Slug", "v43");
+    type(form, "Date", "2026-10-01");
+    type(form, "Venue", "Eulogy");
+    fireEvent.click(form.getByRole("button", { name: "Create Event" }));
+
+    await waitFor(() =>
+      expect(apiMock.createEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            slug: "v43",
+            venueName: "Eulogy",
+            date: "2026-10-01T12:00:00.000Z"
+          })
+        })
+      )
+    );
+  });
+
+  it("opens an event from the list and switches sections", async () => {
+    renderApp("/events");
+    // Catalyst puts the row's link in every cell; only the first is in the tab order.
+    const links = await screen.findAllByRole("link", { name: "PechaKucha Night Vol. 42" });
+    fireEvent.click(links[0]!);
+    await heading("Next tasks");
+    expect(screen.getByText("Set rehearsal dates")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "Public program" }));
+    expect(await heading("Public program")).toBeInTheDocument();
+  });
+
+  it("shows each presenter's own tasks in their roster row", async () => {
+    const response = await apiMock.getEventDashboard();
+    const task = {
+      ...response.dashboard.tasks[0]!,
+      title: "Submit your bio",
+      subjectUserId: "presenter-1"
+    };
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: { ...response.dashboard, tasks: [task] }
+    });
+    await openTab("/presenters");
+    const row = (id: string) => within(screen.getByTestId(`roster-row-${id}`));
+
+    expect(row("presenter-1").getByText("Submit your bio")).toBeInTheDocument();
+    expect(row("presenter-2").queryByText("Submit your bio")).not.toBeInTheDocument();
+  });
+
+  it("attaches a presenter", async () => {
+    apiMock.createPresenter.mockResolvedValue({
+      ok: true,
+      presenter: { pipelineStatus: "prospective" },
+      user: { displayName: "New Person" }
+    } as any);
+    await openTab("/presenters");
+    fireEvent.click(screen.getByRole("button", { name: "Add presenter" }));
+    const form = await dialog("Add presenter");
+    type(form, "Email", "new@example.org");
+    fireEvent.click(form.getByRole("button", { name: "Attach Presenter" }));
+
+    expect(await screen.findByText("Presenter attached: New Person")).toBeInTheDocument();
+    expect(apiMock.createPresenter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: "event-1",
+        body: expect.objectContaining({ email: "new@example.org" })
+      })
+    );
+  });
+
+  it("advances a presenter's pipeline status", async () => {
+    await openTab("/presenters");
+    fireEvent.change(await screen.findByLabelText("Status of Pat Presenter"), {
+      target: { value: "withdrew" }
+    });
+
+    await waitFor(() =>
+      expect(apiMock.patchPresenter).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: "presenter-1", body: { pipelineStatus: "withdrew" } })
+      )
+    );
+  });
+
+  it("reorders presenters by drag and drop", async () => {
+    await openTab("/presenters");
+    const first = screen.getByTestId("roster-row-presenter-1");
+    fireEvent.dragStart(screen.getByTestId("roster-row-presenter-2"));
+    fireEvent.dragOver(first);
+    fireEvent.drop(first);
+
+    await waitFor(() =>
+      expect(apiMock.reorderPresenters).toHaveBeenCalledWith(
+        expect.objectContaining({ eventId: "event-1", userIds: ["presenter-2", "presenter-1"] })
+      )
+    );
+  });
+
+  it("reorders presenters without a mouse", async () => {
+    await openTab("/presenters");
+    fireEvent.click(screen.getByRole("button", { name: "Move Pat Presenter down" }));
+
+    await waitFor(() =>
+      expect(apiMock.reorderPresenters).toHaveBeenCalledWith(
+        expect.objectContaining({ userIds: ["presenter-2", "presenter-1"] })
+      )
+    );
+  });
+
+  it("edits presenter program details", async () => {
+    await openTab("/presenters");
+    await rosterMenu("Pat Presenter", "Details");
+    const form = await dialog(/Presenter details/);
+    type(form, "Program Display Name", "Pat P.");
+    type(form, "Emcee Notes", "Pronounces it PAY-cha");
+    fireEvent.click(form.getByRole("button", { name: "Save Details" }));
+
+    await waitFor(() =>
+      expect(apiMock.patchPresenter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: "presenter-1",
+          body: expect.objectContaining({
+            programDisplayName: "Pat P.",
+            emceeNotes: "Pronounces it PAY-cha",
+            includeInProgram: true
+          })
+        })
+      )
+    );
+  });
+
+  it("provisions a PowerPoint template", async () => {
+    await openTab("/presenters");
+    await rosterMenu("Pat Presenter", "Create PPT Template");
+
+    expect(await screen.findByText(/template created and presenter notified/i)).toBeInTheDocument();
+    expect(apiMock.provisionPresenterTemplate).toHaveBeenCalledWith(
+      expect.objectContaining({ eventId: "event-1", userId: "presenter-1" })
+    );
+  });
+
+  it("creates a session with an RSVP due date", async () => {
+    await openTab("/sessions");
+    fireEvent.click(screen.getByRole("button", { name: "Add session" }));
+    const form = await dialog("Add session");
+    type(form, "Date", "2026-08-20T18:00");
+    type(form, "Presenter RSVP task due date", "2026-08-15");
+    fireEvent.click(form.getByRole("button", { name: "Create Session" }));
+
+    await waitFor(() =>
+      expect(apiMock.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            date: new Date("2026-08-20T18:00").toISOString(),
+            presenterRsvpDeadline: "2026-08-15T12:00:00.000Z"
+          })
+        })
+      )
+    );
+  });
+
+  it("edits a session without moving its date", async () => {
+    await openTab("/sessions");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const form = await dialog("Edit session");
+    fireEvent.click(form.getByRole("button", { name: "Update Session" }));
+
+    await waitFor(() =>
+      expect(apiMock.patchSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: "session-1",
+          body: expect.objectContaining({
+            date: "2026-08-20T18:00:00.000Z",
+            presenterRsvpDeadline: "2026-08-15T12:00:00.000Z"
+          })
+        })
+      )
+    );
+  });
+
+  it("records a presenter's RSVP and queues rehearsal summaries", async () => {
+    await openTab("/sessions");
+    fireEvent.change(screen.getByLabelText("Rehearsal 1 RSVP for Pat Presenter"), {
+      target: { value: "no" }
+    });
+    await waitFor(() =>
+      expect(apiMock.patchPresenter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: "presenter-1",
+          body: { rsvpBySession: { "session-1": "no" } }
+        })
+      )
+    );
+
+    const preview = screen.getByRole("button", { name: "Preview Rehearsal Summaries" });
+    await waitFor(() => expect(preview).toBeEnabled());
+    fireEvent.click(preview);
+    expect(await screen.findByText(/Pat Presenter: Vegan/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Queue This Summary to Slack" }));
+
+    await waitFor(() =>
+      expect(apiMock.queueRehearsalSummaries).toHaveBeenCalledWith(
+        expect.objectContaining({ eventId: "event-1", sessionIds: ["session-1"] })
+      )
+    );
+  });
+
+  it("saves and publishes the public program", async () => {
+    await openTab("/program");
+    fireEvent.change(screen.getByLabelText("Public Description"), {
+      target: { value: "Nine speakers, one night" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save Program Details" }));
+    await waitFor(() =>
+      expect(apiMock.patchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ publicDescription: "Nine speakers, one night" })
+        })
+      )
+    );
+
+    const publish = screen.getByRole("button", { name: "Publish Program" });
+    await waitFor(() => expect(publish).toBeEnabled());
+    fireEvent.click(publish);
+    await waitFor(() =>
+      expect(apiMock.patchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { programPublished: true } })
+      )
+    );
+  });
+
+  it("shows a load failure with a way to retry", async () => {
+    apiMock.getEventDashboard.mockRejectedValueOnce(new Error("Dashboard unavailable"));
+    renderApp("/events/event-1");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Dashboard unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await heading("PechaKucha Night Vol. 42")).toBeInTheDocument();
+  });
+});
