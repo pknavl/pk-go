@@ -1,3 +1,4 @@
+import { Hub } from "aws-amplify/utils";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { configureAmplify } from "./lib/amplify";
 import { getConfig } from "./lib/config";
@@ -286,6 +287,7 @@ export function App() {
   const [session, setSession] = useState<UiSession | null>(null);
   const [me, setMe] = useState<CurrentMeResponse | null>(null);
   const [status, setStatus] = useState("Signed out");
+  const [restoringSession, setRestoringSession] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -365,6 +367,20 @@ export function App() {
 
   useEffect(() => {
     configureAmplify();
+
+    const stopListening = Hub.listen("auth", ({ payload }) => {
+      if (
+        payload.event === "tokenRefresh_failure" &&
+        payload.data?.error?.name === "NotAuthorizedException"
+      ) {
+        resetSignedInState();
+        setStatus("Your session expired; sign in again");
+      }
+    });
+
+    void restoreSession();
+
+    return stopListening;
   }, []);
 
   useEffect(() => {
@@ -570,11 +586,32 @@ export function App() {
   async function completeSessionSignIn() {
     const identity = await getSessionIdentity();
     setSession(identity);
-    await refreshAll(identity);
+    setUsername(identity.username);
     setAuthStep("sign_in");
     setNewPassword("");
     setEmailCode("");
     setStatus(`Signed in as ${identity.username}`);
+    await refreshAll(identity);
+  }
+
+  async function restoreSession() {
+    try {
+      let identity: UiSession;
+      try {
+        identity = await getSessionIdentity();
+      } catch {
+        return;
+      }
+
+      setSession(identity);
+      setUsername(identity.username);
+      setStatus(`Signed in as ${identity.username}`);
+      await refreshAll(identity);
+    } catch (value) {
+      setError(value instanceof Error ? value.message : String(value));
+    } finally {
+      setRestoringSession(false);
+    }
   }
 
   async function handleSignIn() {
@@ -737,6 +774,10 @@ export function App() {
 
   async function handleSignOut() {
     await logout();
+    resetSignedInState();
+  }
+
+  function resetSignedInState() {
     setSession(null);
     setMe(null);
     setOrganizerState({ events: [], users: [], selectedEventId: "", dashboard: null });
@@ -1953,6 +1994,7 @@ export function App() {
     );
   });
   const grantRoles = availableRoles(grantForm.kind);
+  const showSignInForm = !restoringSession && (!session || authStep !== "sign_in");
 
   return (
     <main className="page app-shell">
@@ -1964,138 +2006,159 @@ export function App() {
       <section className="card auth-card" id="sign-in">
         <div className="section-head">
           <div>
-            <h2>Sign In</h2>
+            <h2>{session ? "Account" : "Sign In"}</h2>
             <p className="meta">Use Cognito to access organizer and presenter workflows.</p>
           </div>
           <p className="meta">{status}</p>
         </div>
 
-        <div className="auth-grid">
-          <label>
-            Email
-            <input value={username} onChange={(event) => setUsername(event.target.value)} />
-          </label>
-          {authStep === "email_code_required" ? (
-            <label>
-              Email Code
-              <input value={emailCode} onChange={(event) => setEmailCode(event.target.value)} />
-            </label>
-          ) : authStep === "password_reset_required" ? (
-            <>
+        {showSignInForm ? (
+          <>
+            <div className="auth-grid">
               <label>
-                Email Code
-                <input
-                  value={passwordResetCode}
-                  onChange={(event) => setPasswordResetCode(event.target.value)}
-                />
+                Email
+                <input value={username} onChange={(event) => setUsername(event.target.value)} />
               </label>
-              <label>
-                New Password
-                <input
-                  type="password"
-                  value={passwordResetNewPassword}
-                  onChange={(event) => setPasswordResetNewPassword(event.target.value)}
-                />
-              </label>
-            </>
-          ) : (
-            <label>
-              {authStep === "new_password_required" ? "Temporary Password" : "Password"}
-              <input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </label>
-          )}
-        </div>
-
-        <div className="row">
-          {authStep === "email_code_required" ? (
-            <button onClick={handleConfirmEmailCode} disabled={busy || !emailCode.trim()}>
-              Confirm Code
-            </button>
-          ) : authStep === "password_reset_required" ? (
-            <button
-              onClick={handleConfirmPasswordReset}
-              disabled={busy || !passwordResetCode.trim() || !passwordResetNewPassword}
-            >
-              Save Password
-            </button>
-          ) : (
-            <>
-              <button onClick={handleSignIn} disabled={busy || !password}>
-                Sign In
-              </button>
-              <button className="secondary" onClick={handleEmailCodeSignIn} disabled={busy}>
-                Email Me a Code
-              </button>
-            </>
-          )}
-          <button className="secondary" onClick={handleSignOut} disabled={busy}>
-            Sign Out
-          </button>
-        </div>
-
-        {authStep === "new_password_required" ? (
-          <div className="stack meta-block">
-            <p className="meta">
-              This invited account needs a permanent password before continuing.
-            </p>
-            <label>
-              New Password
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-              />
-            </label>
-            <div className="row">
-              <button onClick={handleCompleteNewPassword} disabled={busy || !newPassword}>
-                Set New Password
-              </button>
+              {authStep === "email_code_required" ? (
+                <label>
+                  Email Code
+                  <input value={emailCode} onChange={(event) => setEmailCode(event.target.value)} />
+                </label>
+              ) : authStep === "password_reset_required" ? (
+                <>
+                  <label>
+                    Email Code
+                    <input
+                      value={passwordResetCode}
+                      onChange={(event) => setPasswordResetCode(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    New Password
+                    <input
+                      type="password"
+                      value={passwordResetNewPassword}
+                      onChange={(event) => setPasswordResetNewPassword(event.target.value)}
+                    />
+                  </label>
+                </>
+              ) : (
+                <label>
+                  {authStep === "new_password_required" ? "Temporary Password" : "Password"}
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </label>
+              )}
             </div>
-          </div>
+
+            <div className="row">
+              {authStep === "email_code_required" ? (
+                <button onClick={handleConfirmEmailCode} disabled={busy || !emailCode.trim()}>
+                  Confirm Code
+                </button>
+              ) : authStep === "password_reset_required" ? (
+                <button
+                  onClick={handleConfirmPasswordReset}
+                  disabled={busy || !passwordResetCode.trim() || !passwordResetNewPassword}
+                >
+                  Save Password
+                </button>
+              ) : (
+                <>
+                  <button onClick={handleSignIn} disabled={busy || !password}>
+                    Sign In
+                  </button>
+                  <button className="secondary" onClick={handleEmailCodeSignIn} disabled={busy}>
+                    Email Me a Code
+                  </button>
+                </>
+              )}
+            </div>
+
+            {authStep === "new_password_required" ? (
+              <div className="stack meta-block">
+                <p className="meta">
+                  This invited account needs a permanent password before continuing.
+                </p>
+                <label>
+                  New Password
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                  />
+                </label>
+                <div className="row">
+                  <button onClick={handleCompleteNewPassword} disabled={busy || !newPassword}>
+                    Set New Password
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {authStep === "email_code_required" ? (
+              <div className="stack meta-block">
+                <p className="meta">
+                  Enter the one-time code from your email. Organizers and admins can still use
+                  password sign-in.
+                </p>
+                <div className="row">
+                  <button className="secondary" onClick={handleEmailCodeSignIn} disabled={busy}>
+                    Resend Code
+                  </button>
+                  <button
+                    className="secondary"
+                    onClick={() => setAuthStep("sign_in")}
+                    disabled={busy}
+                  >
+                    Use Password Instead
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {authStep === "password_reset_required" ? (
+              <div className="stack meta-block">
+                <p className="meta">
+                  Use the email code to create or reset your password. Email-code sign-in remains
+                  available after this.
+                </p>
+                <div className="row">
+                  <button
+                    className="secondary"
+                    onClick={handleRequestPasswordReset}
+                    disabled={busy}
+                  >
+                    Resend Password Email
+                  </button>
+                  <button
+                    className="secondary"
+                    onClick={() => setAuthStep("sign_in")}
+                    disabled={busy}
+                  >
+                    Back to Sign In
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {authStep === "sign_in" ? (
+              <div className="row">
+                <button className="secondary" onClick={handleRequestPasswordReset} disabled={busy}>
+                  Create or Reset Password
+                </button>
+              </div>
+            ) : null}
+          </>
         ) : null}
 
-        {authStep === "email_code_required" ? (
-          <div className="stack meta-block">
-            <p className="meta">
-              Enter the one-time code from your email. Organizers and admins can still use password
-              sign-in.
-            </p>
-            <div className="row">
-              <button className="secondary" onClick={handleEmailCodeSignIn} disabled={busy}>
-                Resend Code
-              </button>
-              <button className="secondary" onClick={() => setAuthStep("sign_in")} disabled={busy}>
-                Use Password Instead
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {authStep === "password_reset_required" ? (
-          <div className="stack meta-block">
-            <p className="meta">
-              Use the email code to create or reset your password. Email-code sign-in remains
-              available after this.
-            </p>
-            <div className="row">
-              <button className="secondary" onClick={handleRequestPasswordReset} disabled={busy}>
-                Resend Password Email
-              </button>
-              <button className="secondary" onClick={() => setAuthStep("sign_in")} disabled={busy}>
-                Back to Sign In
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {authStep === "sign_in" ? (
+        {session ? (
           <div className="row">
-            <button className="secondary" onClick={handleRequestPasswordReset} disabled={busy}>
-              Create or Reset Password
+            <button className="secondary" onClick={handleSignOut} disabled={busy}>
+              Sign Out
             </button>
           </div>
         ) : null}
@@ -2782,7 +2845,8 @@ export function App() {
                                         </span>
                                       ) : presenter.mailingListPreferences.syncedAt ? (
                                         <span className="meta">
-                                          synced {prettyDate(presenter.mailingListPreferences.syncedAt)}
+                                          synced{" "}
+                                          {prettyDate(presenter.mailingListPreferences.syncedAt)}
                                         </span>
                                       ) : (
                                         <span className="meta">not synced</span>
@@ -3416,9 +3480,7 @@ export function App() {
                                 <div className="row">
                                   <button
                                     onClick={() => void confirmReimbursement(expense.expenseId)}
-                                    disabled={
-                                      busy || !reimburseDrafts[expense.expenseId]?.toUserId
-                                    }
+                                    disabled={busy || !reimburseDrafts[expense.expenseId]?.toUserId}
                                   >
                                     Confirm Reimbursement
                                   </button>

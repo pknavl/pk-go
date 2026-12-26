@@ -27,7 +27,9 @@ export interface LoginResult {
       };
 }
 
+// Amplify refuses to sign in over an existing session, so end it first.
 export async function loginWithPassword(input: { username: string; password: string }) {
+  await signOut();
   const result = await signIn({
     username: input.username,
     password: input.password,
@@ -53,6 +55,7 @@ export async function loginWithPassword(input: { username: string; password: str
 }
 
 export async function loginWithEmailOtp(input: { username: string }) {
+  await signOut();
   const result = await signIn({
     username: input.username,
     options: {

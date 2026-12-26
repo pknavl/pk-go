@@ -450,6 +450,7 @@ import { App } from "../src/App";
 describe("frontend app", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authMocks.getSessionIdentity.mockRejectedValueOnce(new Error("No active session"));
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({
@@ -459,6 +460,21 @@ describe("frontend app", () => {
         json: async () => ({})
       }))
     );
+  });
+
+  it("restores an existing session instead of showing the sign-in form", async () => {
+    authMocks.getSessionIdentity.mockReset();
+    authMocks.getSessionIdentity.mockResolvedValue({
+      username: "organizer@example.org",
+      roles: ["organizer"],
+      token: "token-123"
+    });
+
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "Sign Out" })).toBeInTheDocument();
+    await waitFor(() => expect(apiMocks.getMe).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Sign In" })).not.toBeInTheDocument();
   });
 
   it("renders the new product shell", () => {
@@ -472,7 +488,7 @@ describe("frontend app", () => {
   it("loads organizer dashboard after sign in", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const dashboardHeading = await screen.findByRole("heading", { name: /Organizer Dashboard/i });
     const dashboardSection = dashboardHeading.closest("section");
@@ -493,7 +509,7 @@ describe("frontend app", () => {
   it("submits a new event from the organizer form", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const eventsHeading = await screen.findByRole("heading", { name: /^Events$/i });
     const eventsSection = eventsHeading.closest("section");
@@ -521,7 +537,7 @@ describe("frontend app", () => {
   it("creates a source-aware organizer task", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     await screen.findByRole("heading", { name: /Organizer Dashboard/i });
 
@@ -558,7 +574,7 @@ describe("frontend app", () => {
   it("supports email-code sign in", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /email me a code/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /email me a code/i }));
 
     expect(await screen.findByLabelText(/email code/i)).toBeInTheDocument();
 
@@ -587,7 +603,7 @@ describe("frontend app", () => {
   it("saves notification preferences from my profile", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     await screen.findByRole("heading", { name: /My Profile/i });
 
@@ -634,7 +650,7 @@ describe("frontend app", () => {
 
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     await screen.findByRole("heading", { name: /My Profile/i });
 
@@ -661,7 +677,7 @@ describe("frontend app", () => {
   it("lets organizers link Slack using a mention", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const profileHeading = await screen.findByRole("heading", { name: /My Profile/i });
     const profileSection = profileHeading.closest("section");
@@ -683,7 +699,7 @@ describe("frontend app", () => {
   it("lets organizers link Slack via workspace email lookup", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const profileHeading = await screen.findByRole("heading", { name: /My Profile/i });
     const profileSection = profileHeading.closest("section");
@@ -701,7 +717,7 @@ describe("frontend app", () => {
   it("includes presenter RSVP due date in organizer session updates", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     await screen.findByRole("heading", { name: /Organizer Dashboard/i });
     const sessionFormHeading = screen.getByRole("heading", { name: /Add Session/i });
@@ -732,7 +748,7 @@ describe("frontend app", () => {
   it("lets organizers update presenter rehearsal RSVP in logistics view", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const logisticsHeading = await screen.findByRole("heading", { name: /Rehearsal Logistics/i });
     const logisticsSection = logisticsHeading.closest("section");
@@ -758,7 +774,7 @@ describe("frontend app", () => {
   it("previews and queues rehearsal Slack summaries from logistics view", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const logisticsHeading = await screen.findByRole("heading", { name: /Rehearsal Logistics/i });
     const logisticsSection = logisticsHeading.closest("section");
@@ -786,7 +802,7 @@ describe("frontend app", () => {
   it("reorders presenters via drag and drop", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const rowOne = await screen.findByTestId("roster-row-presenter-1");
     const rowTwo = await screen.findByTestId("roster-row-presenter-2");
@@ -808,7 +824,7 @@ describe("frontend app", () => {
   it("edits presenter program details inline from the roster", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const rosterHeading = await screen.findByRole("heading", { name: /Presenter Roster/i });
     const rosterSection = rosterHeading.closest("section");
@@ -843,7 +859,7 @@ describe("frontend app", () => {
   it("provisions a OneDrive PowerPoint template for a presenter", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const rosterHeading = await screen.findByRole("heading", { name: /Presenter Roster/i });
     const rosterSection = rosterHeading.closest("section");
@@ -857,15 +873,13 @@ describe("frontend app", () => {
         expect.objectContaining({ eventId: "event-1", userId: "presenter-1" })
       );
     });
-    expect(
-      await screen.findByText(/template created and presenter notified/i)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/template created and presenter notified/i)).toBeInTheDocument();
   });
 
   it("manages public site sponsors and pages", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const siteHeading = await screen.findByRole("heading", { name: /Public Site Content/i });
     const siteSection = siteHeading.closest("section");
@@ -908,7 +922,7 @@ describe("frontend app", () => {
   it("publishes the event program to the public site", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const programHeading = await screen.findByRole("heading", { name: /Public Program/i });
     const programSection = programHeading.closest("section");
@@ -944,7 +958,7 @@ describe("frontend app", () => {
   it("starts password setup/reset from the shared sign-in flow", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /create or reset password/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /create or reset password/i }));
 
     const savePasswordButton = await screen.findByRole("button", { name: /save password/i });
     expect(savePasswordButton).toBeInTheDocument();
@@ -1004,7 +1018,7 @@ describe("frontend app", () => {
 
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     await screen.findByRole("heading", { name: /Presenter Self-Service/i });
     const rsvpHeading = screen.getByRole("heading", { name: /Rehearsal RSVP/i });
@@ -1052,7 +1066,7 @@ describe("frontend app", () => {
   it("records organizer expenses and reimbursement details", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const expensesHeading = await screen.findByRole("heading", { name: /Expenses/i });
     const expensesSection = expensesHeading.closest("section");
@@ -1075,7 +1089,7 @@ describe("frontend app", () => {
   it("reimburses an expense with an inline per-expense form", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const expensesHeading = await screen.findByRole("heading", { name: /Expenses/i });
     const expensesSection = expensesHeading.closest("section");
@@ -1116,7 +1130,7 @@ describe("frontend app", () => {
     const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const expensesHeading = await screen.findByRole("heading", { name: /Expenses/i });
     const expensesSection = expensesHeading.closest("section");
@@ -1143,7 +1157,7 @@ describe("frontend app", () => {
   it("downloads expense exports", async () => {
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     const expensesHeading = await screen.findByRole("heading", { name: /Expenses/i });
     const expensesSection = expensesHeading.closest("section");
