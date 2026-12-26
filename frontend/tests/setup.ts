@@ -16,3 +16,11 @@ HTMLAnchorElement.prototype.click = vi.fn();
 afterEach(() => {
   cleanup();
 });
+
+// Headless UI measures elements when it opens menus and dialogs; jsdom cannot.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+window.scrollTo = vi.fn();

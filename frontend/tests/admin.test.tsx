@@ -1,0 +1,298 @@
+import "./support/mocks";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import apiMock from "./support/apiMock";
+import { grant, heading, renderApp, resetMocks, signInAs } from "./support/render";
+
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+const press = async (name: string | RegExp) => {
+  const button = await screen.findByRole("button", { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+};
+
+describe("organizer areas", () => {
+  beforeEach(async () => {
+    resetMocks();
+    await signInAs([grant("organizer")]);
+  });
+
+  describe("expenses", () => {
+    async function open() {
+      renderApp("/expenses");
+      await screen.findByText("Print Shop");
+    }
+
+    it("records an expense against the latest event", async () => {
+      await open();
+      type("Merchant", "Staples");
+      type("Amount", "42.00");
+      await press("Record Expense");
+
+      await waitFor(() =>
+        expect(apiMock.createExpense).toHaveBeenCalledWith(
+          expect.objectContaining({
+            body: expect.objectContaining({
+              merchant: "Staples",
+              amountCents: 4200,
+              eventId: "event-1"
+            })
+          })
+        )
+      );
+    });
+
+    it("records an expense with its uploaded receipt, then clears it", async () => {
+      await open();
+      const file = new File(["receipt"], "receipt.pdf", { type: "application/pdf" });
+      fireEvent.change(screen.getByLabelText("Upload Receipt"), { target: { files: [file] } });
+      await screen.findByText("Receipt attached");
+      type("Amount", "8.50");
+      await press("Record Expense");
+
+      await waitFor(() =>
+        expect(apiMock.createExpense).toHaveBeenCalledWith(
+          expect.objectContaining({
+            body: expect.objectContaining({
+              receiptAssetUrl: "https://uploads.example.org/headshot.jpg"
+            })
+          })
+        )
+      );
+      await waitFor(() => expect(screen.queryByText("Receipt attached")).not.toBeInTheDocument());
+    });
+
+    it("reimburses an expense", async () => {
+      await open();
+      await press("Reimburse…");
+      await screen.findByRole("dialog", { name: "Reimburse expense" });
+      type("Reimburse To", "presenter-1");
+      type("Transfer Amount", "120.00");
+      type("Transfer Note", "Paid back by check");
+      await press("Confirm Reimbursement");
+
+      await waitFor(() =>
+        expect(apiMock.patchExpense).toHaveBeenCalledWith(
+          expect.objectContaining({
+            expenseId: "expense-existing",
+            body: {
+              status: "reimbursed",
+              transfer: {
+                toUserId: "presenter-1",
+                amountCents: 12000,
+                note: "Paid back by check"
+              }
+            }
+          })
+        )
+      );
+    });
+
+    it("opens private receipts through the resolve endpoint", async () => {
+      const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+      await open();
+      await press("Open receipt");
+
+      await waitFor(() =>
+        expect(openSpy).toHaveBeenCalledWith(
+          "https://signed.example.org/download",
+          "_blank",
+          "noopener,noreferrer"
+        )
+      );
+      expect(apiMock.resolveAsset).toHaveBeenCalledWith(
+        expect.objectContaining({
+          value: "s3-private://private/presenter-assets/event-1/user-1/receipt/123-receipt.pdf"
+        })
+      );
+      openSpy.mockRestore();
+    });
+
+    it("downloads exports", async () => {
+      await open();
+      await press("Export CSV");
+
+      expect(await screen.findByText("Downloaded expenses-2026-07-11.csv")).toBeInTheDocument();
+      expect(apiMock.fetchExpenseExport).toHaveBeenCalledWith(
+        expect.objectContaining({ format: "csv" })
+      );
+    });
+  });
+
+  describe("public site", () => {
+    it("adds, deactivates and removes sponsors", async () => {
+      renderApp("/site");
+      await screen.findByRole("cell", { name: "Grey Eagle" });
+      type("Sponsor Name", "New Sponsor Co");
+      await press("Add Sponsor");
+      await screen.findByText("Sponsor added");
+      await press("Deactivate");
+      await screen.findByText("Sponsor deactivated: Grey Eagle");
+      await press("Remove");
+
+      await waitFor(() => expect(apiMock.deleteSponsor).toHaveBeenCalled());
+      expect(apiMock.createSponsor).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ name: "New Sponsor Co" }) })
+      );
+      expect(apiMock.patchSponsor).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { active: false } })
+      );
+    });
+
+    it("starts from the saved page and saves another", async () => {
+      renderApp("/site");
+      expect(await screen.findByLabelText("Body HTML")).toHaveValue("<p>20x20</p>");
+      type("Page", "attend");
+      expect(screen.getByLabelText("Body HTML")).toHaveValue("");
+      type("Page Title", "Attend PKN");
+      type("Body HTML", "<p>Get tickets early.</p>");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Published" }));
+      await press("Save Page");
+
+      await waitFor(() =>
+        expect(apiMock.putSitePage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            pageId: "attend",
+            body: expect.objectContaining({
+              title: "Attend PKN",
+              bodyHtml: "<p>Get tickets early.</p>",
+              published: true
+            })
+          })
+        )
+      );
+    });
+  });
+
+  describe("users and audit", () => {
+    const pat = {
+      userId: "presenter-1",
+      displayName: "Pat Presenter",
+      email: "pat@example.org",
+      status: "active"
+    };
+
+    beforeEach(() => {
+      apiMock.getUser.mockResolvedValue({
+        ok: true,
+        user: pat,
+        grants: [grant("presenter")]
+      } as any);
+    });
+
+    it("searches the directory and opens a user", async () => {
+      renderApp("/users");
+      await screen.findAllByRole("link", { name: "Alex Organizer" });
+      type("Search", "pat");
+      expect(screen.queryByRole("link", { name: "Alex Organizer" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole("link", { name: "Pat Presenter" })[0]!);
+
+      expect(await heading("Pat Presenter")).toBeInTheDocument();
+    });
+
+    it("creates a user", async () => {
+      renderApp("/users");
+      await press("New user");
+      const form = within(await screen.findByRole("dialog", { name: "New user" }));
+      fireEvent.change(form.getByLabelText("Display Name"), { target: { value: "Sam" } });
+      fireEvent.click(form.getByRole("button", { name: "Create User" }));
+
+      await waitFor(() =>
+        expect(apiMock.createUser).toHaveBeenCalledWith(
+          expect.objectContaining({ body: expect.objectContaining({ displayName: "Sam" }) })
+        )
+      );
+    });
+
+    it("manages the account", async () => {
+      apiMock.inviteUser.mockResolvedValue({ ok: true, user: pat, invitationSent: true } as any);
+      renderApp("/users/presenter-1");
+      await press("Create Account & Invite");
+      await screen.findByText("Invitation sent or resent to pat@example.org");
+      await press("Send Password Reset");
+      await press("Disable Sign-In");
+
+      await waitFor(() => expect(apiMock.disableUserAccount).toHaveBeenCalled());
+      expect(apiMock.inviteUser).toHaveBeenCalled();
+      expect(apiMock.resetUserPassword).toHaveBeenCalled();
+    });
+
+    it("issues a grant that lasts through its expiry date", async () => {
+      renderApp("/users/presenter-1");
+      await screen.findByLabelText("Kind");
+      type("Kind", "event");
+      type("Expires on", "2026-09-01");
+      await press("Issue Grant");
+
+      await waitFor(() =>
+        expect(apiMock.issueGrant).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userId: "presenter-1",
+            body: {
+              kind: "event",
+              role: "presenter",
+              eventId: "event-1",
+              expiresAt: "2026-09-01T23:59:59.999Z"
+            }
+          })
+        )
+      );
+    });
+
+    it("revokes a grant and adds a note", async () => {
+      renderApp("/users/presenter-1");
+      await press("Revoke presenter grant");
+      await screen.findByText("Grant revoked");
+      type("Note", "Great speaker");
+      await press("Add Comment");
+
+      await waitFor(() =>
+        expect(apiMock.addUserComment).toHaveBeenCalledWith(
+          expect.objectContaining({
+            body: { body: "Great speaker", visibility: "organizer_only" }
+          })
+        )
+      );
+      expect(apiMock.revokeGrant).toHaveBeenCalledWith(
+        expect.objectContaining({ grantId: "event:event-1:presenter" })
+      );
+    });
+
+    it("shows the history linked from a user", async () => {
+      apiMock.listAudit.mockResolvedValue({
+        ok: true,
+        entries: [
+          {
+            auditId: "a1",
+            actorUserId: "user-1",
+            action: "invite",
+            timestamp: "2026-01-01T12:00:00.000Z"
+          }
+        ]
+      } as any);
+      renderApp("/users/presenter-1");
+      fireEvent.click(await screen.findByRole("link", { name: "View audit log" }));
+
+      expect(await screen.findByRole("cell", { name: "invite" })).toBeInTheDocument();
+      expect(screen.getByRole("cell", { name: "Alex Organizer" })).toBeInTheDocument();
+      expect(apiMock.listAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ entityType: "User", entityId: "presenter-1" })
+      );
+    });
+
+    it("looks up a record by ID", async () => {
+      renderApp("/audit");
+      await heading("Audit Log");
+      type("Entity type", "Task");
+      type("Entity ID", "task-1");
+      await press("Load Audit");
+
+      expect(await screen.findByText("No history for this record.")).toBeInTheDocument();
+      expect(apiMock.listAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ entityType: "Task", entityId: "task-1" })
+      );
+    });
+  });
+});

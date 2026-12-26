@@ -1,0 +1,70 @@
+import { faChevronLeft } from "@fortawesome/free-solid-svg-icons";
+import { Suspense } from "react";
+import { Outlet, useLocation, useParams } from "react-router";
+import { useSignedIn } from "../../auth/AuthContext";
+import { Link } from "../../components/catalyst/link";
+import { Icon, Loaded, Loading, PageHeader, StatusBadge, Tabs } from "../../components/ui";
+import { useDirectory } from "../../hooks/useDirectory";
+import { useResource } from "../../hooks/useResource";
+import { getEventDashboard } from "../../lib/api";
+import { formatDate } from "../../lib/dates";
+import type { EventContext } from "./context";
+
+const tabs = [
+  { path: "", name: "Overview" },
+  { path: "/presenters", name: "Presenters" },
+  { path: "/sessions", name: "Sessions & rehearsals" },
+  { path: "/tasks", name: "Tasks" },
+  { path: "/program", name: "Public program" }
+];
+
+export default function EventLayout() {
+  const { eventId = "" } = useParams();
+  const { api } = useSignedIn();
+  const { pathname } = useLocation();
+  const directory = useDirectory();
+  const resource = useResource(() => getEventDashboard({ ...api, eventId }), eventId);
+  const base = `/events/${eventId}`;
+
+  return (
+    <>
+      <Link href="/events" className="mb-4 inline-flex items-center gap-2 text-sm text-zinc-500">
+        <Icon icon={faChevronLeft} />
+        All events
+      </Link>
+      <Loaded resource={resource}>
+        {({ dashboard }) => {
+          const context: EventContext = {
+            eventId,
+            dashboard,
+            reload: resource.reload,
+            users: directory.users,
+            organizerIds: directory.organizerIds,
+            nameFor: directory.nameFor
+          };
+          const { event } = dashboard;
+
+          return (
+            <>
+              <PageHeader
+                title={event.name}
+                description={`${formatDate(event.date)} · ${event.venueName}`}
+              >
+                <StatusBadge status={event.status} />
+              </PageHeader>
+              <Tabs
+                label="Event sections"
+                current={pathname.replace(/\/$/, "")}
+                tabs={tabs.map((tab) => ({ href: `${base}${tab.path}`, name: tab.name }))}
+              />
+              <Suspense fallback={<Loading what="Loading page" />}>
+                {/* Remount per event so that drafts never carry over between events. */}
+                <Outlet key={eventId} context={context} />
+              </Suspense>
+            </>
+          );
+        }}
+      </Loaded>
+    </>
+  );
+}
