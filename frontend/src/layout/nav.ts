@@ -1,0 +1,47 @@
+import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
+import {
+  faCalendarDays,
+  faClockRotateLeft,
+  faGlobe,
+  faHouse,
+  faListCheck,
+  faPersonChalkboard,
+  faReceipt,
+  faTicket,
+  faUsers
+} from "@fortawesome/free-solid-svg-icons";
+import type { Access } from "../lib/access";
+
+export interface NavItem {
+  name: string;
+  href: string;
+  icon: IconDefinition;
+  /** The second key of the "g then ..." shortcut. */
+  shortcut: string;
+  show: (access: Access) => boolean;
+}
+
+const everyone = () => true;
+const presenters = (access: Access) => access.isPresenter;
+const organizers = (access: Access) => access.isOrganizer;
+
+export const workspaceNav: NavItem[] = [
+  { name: "Home", href: "/", icon: faHouse, shortcut: "h", show: everyone },
+  { name: "Tasks", href: "/tasks", icon: faListCheck, shortcut: "t", show: everyone },
+  { name: "Calendar", href: "/calendar", icon: faCalendarDays, shortcut: "c", show: everyone },
+  {
+    name: "My Presentations",
+    href: "/presentations",
+    icon: faPersonChalkboard,
+    shortcut: "p",
+    show: presenters
+  }
+];
+
+export const organizerNav: NavItem[] = [
+  { name: "Events", href: "/events", icon: faTicket, shortcut: "e", show: organizers },
+  { name: "Expenses", href: "/expenses", icon: faReceipt, shortcut: "x", show: organizers },
+  { name: "Public Site", href: "/site", icon: faGlobe, shortcut: "s", show: organizers },
+  { name: "Users & Access", href: "/users", icon: faUsers, shortcut: "u", show: organizers },
+  { name: "Audit Log", href: "/audit", icon: faClockRotateLeft, shortcut: "a", show: organizers }
+];

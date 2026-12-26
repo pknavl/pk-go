@@ -1,0 +1,111 @@
+import { useState } from "react";
+import { useSignedIn } from "../auth/AuthContext";
+import type { Directory } from "../hooks/useDirectory";
+import { useAction } from "../hooks/useAction";
+import { createEventTask, EventRecord } from "../lib/api";
+import { fromDateInput } from "../lib/dates";
+import { Field, Label } from "./catalyst/fieldset";
+import { Input } from "./catalyst/input";
+import { Select } from "./catalyst/select";
+import { Textarea } from "./catalyst/textarea";
+import { FormDialog } from "./ui";
+
+const emptyTask = { eventId: "", title: "", description: "", dueDate: "", assigneeId: "" };
+
+export function NewTaskDialog({
+  open,
+  onClose,
+  events,
+  directory,
+  onCreated
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** With a single event there is nothing to pick. */
+  events: EventRecord[];
+  directory: Pick<Directory, "organizerIds" | "nameFor">;
+  onCreated: () => Promise<void>;
+}) {
+  const { api } = useSignedIn();
+  const { busy, run } = useAction();
+  const [form, setForm] = useState(emptyTask);
+  const set = (change: Partial<typeof emptyTask>) =>
+    setForm((current) => ({ ...current, ...change }));
+  const eventId = form.eventId || events[0]?.eventId || "";
+
+  async function submit() {
+    const created = await run(async () => {
+      await createEventTask({
+        ...api,
+        eventId,
+        body: {
+          title: form.title,
+          description: form.description || undefined,
+          dueDate: fromDateInput(form.dueDate) || undefined,
+          assigneeIds: form.assigneeId ? [form.assigneeId] : [],
+          // Unassigned tasks can be claimed by any organizer.
+          assignmentMode: form.assigneeId ? "assigned" : "claimable",
+          eligibleRoles: ["organizer"]
+        }
+      });
+      await onCreated();
+      return "Task created";
+    });
+
+    if (created) {
+      setForm(emptyTask);
+      onClose();
+    }
+  }
+
+  return (
+    <FormDialog
+      open={open}
+      onClose={onClose}
+      title="New task"
+      submitLabel="Create Task"
+      busy={busy || !eventId}
+      onSubmit={() => void submit()}
+    >
+      {events.length > 1 ? (
+        <Field>
+          <Label>Event</Label>
+          <Select value={eventId} onChange={(e) => set({ eventId: e.target.value })}>
+            {events.map((event) => (
+              <option key={event.eventId} value={event.eventId}>
+                {event.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      <Field>
+        <Label>Title</Label>
+        <Input required value={form.title} onChange={(e) => set({ title: e.target.value })} />
+      </Field>
+      <Field>
+        <Label>Description</Label>
+        <Textarea value={form.description} onChange={(e) => set({ description: e.target.value })} />
+      </Field>
+      <Field>
+        <Label>Due date</Label>
+        <Input
+          type="date"
+          value={form.dueDate}
+          onChange={(e) => set({ dueDate: e.target.value })}
+        />
+      </Field>
+      <Field>
+        <Label>Assignee</Label>
+        <Select value={form.assigneeId} onChange={(e) => set({ assigneeId: e.target.value })}>
+          <option value="">Unassigned</option>
+          {directory.organizerIds.map((userId) => (
+            <option key={userId} value={userId}>
+              {directory.nameFor(userId)}
+            </option>
+          ))}
+        </Select>
+      </Field>
+    </FormDialog>
+  );
+}
