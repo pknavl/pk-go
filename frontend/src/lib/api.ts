@@ -301,7 +301,7 @@ export function listUsers(input: {
     params.set("includeArchived", "true");
   }
   const query = params.size > 0 ? `?${params.toString()}` : "";
-  return request<{ ok: true; users: UserRecord[] }>({
+  return request<{ ok: true; users: UserRecord[]; organizerIds: string[] }>({
     baseUrl: input.baseUrl,
     token: input.token,
     path: `/v1/users${query}`

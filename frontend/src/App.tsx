@@ -94,6 +94,7 @@ interface UiSession {
 interface OrganizerState {
   events: EventRecord[];
   users: UserRecord[];
+  organizerIds: string[];
   selectedEventId: string;
   dashboard: EventDashboard | null;
 }
@@ -128,11 +129,9 @@ const initialEventForm = {
 
 const initialTaskForm = {
   title: "",
+  description: "",
   dueDate: "",
-  assignmentMode: "assigned",
-  sourceEntityType: "" as "" | "Session" | "PresenterOnEvent",
-  sourceEntityId: "",
-  targetAnchor: ""
+  assigneeId: ""
 };
 
 const initialPresenterForm = {
@@ -295,6 +294,7 @@ export function App() {
   const [organizerState, setOrganizerState] = useState<OrganizerState>({
     events: [],
     users: [],
+    organizerIds: [],
     selectedEventId: "",
     dashboard: null
   });
@@ -503,7 +503,13 @@ export function App() {
 
   async function refreshOrganizer(currentSession: UiSession, meResponse: CurrentMeResponse) {
     if (!isOrganizer(currentSession, meResponse)) {
-      setOrganizerState({ events: [], users: [], selectedEventId: "", dashboard: null });
+      setOrganizerState({
+        events: [],
+        users: [],
+        organizerIds: [],
+        selectedEventId: "",
+        dashboard: null
+      });
       setExpenses([]);
       setSponsors([]);
       setSitePages([]);
@@ -540,6 +546,7 @@ export function App() {
     setOrganizerState({
       events: eventsResponse.events,
       users: usersResponse.users,
+      organizerIds: usersResponse.organizerIds,
       selectedEventId,
       dashboard
     });
@@ -829,7 +836,13 @@ export function App() {
   function resetSignedInState() {
     setSession(null);
     setMe(null);
-    setOrganizerState({ events: [], users: [], selectedEventId: "", dashboard: null });
+    setOrganizerState({
+      events: [],
+      users: [],
+      organizerIds: [],
+      selectedEventId: "",
+      dashboard: null
+    });
     setPresenterState({ events: [] });
     setSelectedUserId("");
     setSelectedUserDetail(null);
@@ -952,13 +965,12 @@ export function App() {
         eventId: organizerState.selectedEventId,
         body: {
           title: taskForm.title,
+          description: taskForm.description || undefined,
           dueDate: taskForm.dueDate || undefined,
-          assignmentMode: taskForm.assignmentMode as "assigned" | "claimable",
-          sourceEntityType: taskForm.sourceEntityType || undefined,
-          sourceEntityId: taskForm.sourceEntityId || undefined,
-          targetAnchor: taskForm.targetAnchor || undefined,
-          eligibleRoles:
-            taskForm.assignmentMode === "claimable" ? ["volunteer", "organizer"] : ["organizer"]
+          assigneeIds: taskForm.assigneeId ? [taskForm.assigneeId] : [],
+          // Unassigned tasks can be claimed by any organizer.
+          assignmentMode: taskForm.assigneeId ? "assigned" : "claimable",
+          eligibleRoles: ["organizer"]
         }
       });
 
@@ -1719,7 +1731,6 @@ export function App() {
         dashboard: dashboardResponse.dashboard
       }));
       setGrantForm((current) => ({ ...current, eventId }));
-      setTaskForm((current) => ({ ...current, sourceEntityId: "" }));
       setPresenterUpdate((current) => ({ ...current, userId: "" }));
       setAuditQuery((current) =>
         current.entityType === "Event" ? { entityType: "Event", entityId: eventId } : current
@@ -2559,6 +2570,18 @@ export function App() {
                         />
                       </label>
                       <label>
+                        Description
+                        <textarea
+                          value={taskForm.description}
+                          onChange={(event) =>
+                            setTaskForm((current) => ({
+                              ...current,
+                              description: event.target.value
+                            }))
+                          }
+                        />
+                      </label>
+                      <label>
                         Due Date
                         <input
                           value={taskForm.dueDate}
@@ -2569,85 +2592,22 @@ export function App() {
                         />
                       </label>
                       <label>
-                        Assignment Mode
+                        Assignee
                         <select
-                          value={taskForm.assignmentMode}
+                          value={taskForm.assigneeId}
                           onChange={(event) =>
                             setTaskForm((current) => ({
                               ...current,
-                              assignmentMode: event.target.value
+                              assigneeId: event.target.value
                             }))
                           }
                         >
-                          <option value="assigned">assigned</option>
-                          <option value="claimable">claimable</option>
-                        </select>
-                      </label>
-                      <label>
-                        Source Entity Type
-                        <select
-                          value={taskForm.sourceEntityType}
-                          onChange={(event) =>
-                            setTaskForm((current) => ({
-                              ...current,
-                              sourceEntityType: event.target
-                                .value as typeof current.sourceEntityType,
-                              sourceEntityId: ""
-                            }))
-                          }
-                        >
-                          <option value="">none</option>
-                          <option value="Session">session</option>
-                          <option value="PresenterOnEvent">presenter on event</option>
-                        </select>
-                      </label>
-                      {taskForm.sourceEntityType ? (
-                        <label>
-                          {taskForm.sourceEntityType === "Session"
-                            ? "Source Session"
-                            : "Source Presenter"}
-                          <select
-                            value={taskForm.sourceEntityId}
-                            onChange={(event) =>
-                              setTaskForm((current) => ({
-                                ...current,
-                                sourceEntityId: event.target.value
-                              }))
-                            }
-                          >
-                            <option value="">Select...</option>
-                            {taskForm.sourceEntityType === "Session"
-                              ? organizerState.dashboard.sessions.map((sessionRecord) => (
-                                  <option
-                                    key={sessionRecord.sessionId}
-                                    value={sessionRecord.sessionId}
-                                  >
-                                    {prettySessionLabel(sessionRecord)}
-                                  </option>
-                                ))
-                              : organizerState.dashboard.presenters.map(({ eventId, userId }) => (
-                                  <option key={userId} value={`${eventId}:${userId}`}>
-                                    {nameFor(userId)}
-                                  </option>
-                                ))}
-                          </select>
-                        </label>
-                      ) : null}
-                      <label>
-                        Target Section Anchor
-                        <select
-                          value={taskForm.targetAnchor}
-                          onChange={(event) =>
-                            setTaskForm((current) => ({
-                              ...current,
-                              targetAnchor: event.target.value
-                            }))
-                          }
-                        >
-                          <option value="">none</option>
-                          <option value="profile">profile</option>
-                          <option value="rsvp">rsvp</option>
-                          <option value="presentation-tips">presentation-tips</option>
+                          <option value="">Unassigned</option>
+                          {organizerState.organizerIds.map((userId) => (
+                            <option key={userId} value={userId}>
+                              {nameFor(userId)}
+                            </option>
+                          ))}
                         </select>
                       </label>
                       <button type="submit" disabled={busy}>
@@ -3311,9 +3271,12 @@ export function App() {
                                   : ` · Session ${sessionLabelFor(task.sourceEntityId)}`
                                 : ""}
                             </p>
-                            {task.targetAnchor ? (
-                              <p className="meta">Inline target: #{task.targetAnchor}</p>
-                            ) : null}
+                            {task.description ? <p className="meta">{task.description}</p> : null}
+                            <p className="meta">
+                              {task.assigneeIds.length > 0
+                                ? `Assigned to ${task.assigneeIds.map(nameFor).join(", ")}`
+                                : "Unassigned"}
+                            </p>
                             <div className="row">
                               {task.assignmentMode === "claimable" ? (
                                 <button
