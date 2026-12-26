@@ -14,6 +14,7 @@ export interface UserRecord {
   displayName: string;
   email?: string;
   phone?: string;
+  phoneConfirmedAt?: string;
   bio?: string;
   photoUrl?: string;
   pronouns?: string;
@@ -258,6 +259,9 @@ async function request<T>(input: {
 
   if (!response.ok) {
     const text = await response.text();
+    if (text.includes('"DISPLAY_NAME_TAKEN"')) {
+      throw new Error((JSON.parse(text) as { error: { message: string } }).error.message);
+    }
     throw new Error(
       `${input.method ?? "GET"} ${input.path} failed (${response.status})${text ? `: ${text}` : ""}`
     );
@@ -283,8 +287,20 @@ export function patchMe(input: { baseUrl: string; token: string; body: Partial<U
   });
 }
 
-export function listUsers(input: { baseUrl: string; token: string; search?: string }) {
-  const query = input.search ? `?search=${encodeURIComponent(input.search)}` : "";
+export function listUsers(input: {
+  baseUrl: string;
+  token: string;
+  search?: string;
+  includeArchived?: boolean;
+}) {
+  const params = new URLSearchParams();
+  if (input.search) {
+    params.set("search", input.search);
+  }
+  if (input.includeArchived) {
+    params.set("includeArchived", "true");
+  }
+  const query = params.size > 0 ? `?${params.toString()}` : "";
   return request<{ ok: true; users: UserRecord[] }>({
     baseUrl: input.baseUrl,
     token: input.token,
@@ -914,11 +930,7 @@ export interface RehearsalSummaryRecord {
   message: string;
 }
 
-export function getRehearsalSummaries(input: {
-  baseUrl: string;
-  token: string;
-  eventId: string;
-}) {
+export function getRehearsalSummaries(input: { baseUrl: string; token: string; eventId: string }) {
   return request<{ ok: true; summaries: RehearsalSummaryRecord[] }>({
     ...input,
     path: `/v1/events/${input.eventId}/rehearsal-summaries`,

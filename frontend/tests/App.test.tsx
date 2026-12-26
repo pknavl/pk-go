@@ -292,7 +292,13 @@ const apiMocks = vi.hoisted(() => ({
     headers: { "content-type": "image/jpeg" }
   })),
   patchTask: vi.fn(async () => ({ ok: true })),
-  listUsers: vi.fn(async () => ({ ok: true, users: [] })),
+  listUsers: vi.fn(async () => ({
+    ok: true,
+    users: [
+      { userId: "user-1", displayName: "Alex Organizer", status: "active" },
+      { userId: "presenter-1", displayName: "Pat Presenter", status: "active" }
+    ]
+  })),
   createUser: vi.fn(async () => ({ ok: true })),
   getUser: vi.fn(async () => ({ ok: true, user: null, grants: [] })),
   getUserAccount: vi.fn(async () => ({
@@ -581,6 +587,26 @@ describe("frontend app", () => {
     expect(authMocks.loginWithEmailOtp).not.toHaveBeenCalled();
   });
 
+  it("saves the display name and phone from my profile", async () => {
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
+    const save = await screen.findByRole("button", { name: "Save Profile" });
+    const profile = within(save.closest("section")!);
+    fireEvent.change(profile.getByLabelText("Display Name"), { target: { value: "Alex O" } });
+    fireEvent.change(profile.getByLabelText("Phone"), { target: { value: "+18285550123" } });
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(apiMocks.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: { displayName: "Alex O", phone: "+18285550123" }
+        })
+      )
+    );
+    expect(screen.getByLabelText(/SMS reminders/)).toBeDisabled();
+  });
+
   it("supports email-code sign in", async () => {
     render(<App />);
 
@@ -611,6 +637,11 @@ describe("frontend app", () => {
   });
 
   it("saves notification preferences from my profile", async () => {
+    const me = await apiMocks.getMe();
+    apiMocks.getMe.mockResolvedValueOnce({
+      ...me,
+      user: { ...me.user, phoneConfirmedAt: "2026-01-01T00:00:00.000Z" }
+    } as typeof me);
     render(<App />);
 
     fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
@@ -1108,8 +1139,8 @@ describe("frontend app", () => {
 
     fireEvent.click(await scoped.findByRole("button", { name: /^Reimburse\.\.\.$/i }));
 
-    fireEvent.change(scoped.getByLabelText(/Reimburse To User ID/i), {
-      target: { value: "user-2" }
+    fireEvent.change(scoped.getByLabelText(/Reimburse To/i), {
+      target: { value: "presenter-1" }
     });
     fireEvent.change(scoped.getByLabelText(/Transfer Amount \(cents\)/i), {
       target: { value: "12000" }
@@ -1126,7 +1157,7 @@ describe("frontend app", () => {
           body: expect.objectContaining({
             status: "reimbursed",
             transfer: expect.objectContaining({
-              toUserId: "user-2",
+              toUserId: "presenter-1",
               amountCents: 12000,
               note: "Paid back by check"
             })

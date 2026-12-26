@@ -351,6 +351,8 @@ export function App() {
   const [userSearch, setUserSearch] = useState("");
   const [commentBody, setCommentBody] = useState("");
   const [slackUserId, setSlackUserId] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [profilePhone, setProfilePhone] = useState("");
   const [presenterProfileForm, setPresenterProfileForm] = useState(initialPresenterProfileForm);
   const [selectedUserId, setSelectedUserId] = useState("");
   const [selectedUserDetail, setSelectedUserDetail] = useState<UserDetailState | null>(null);
@@ -458,10 +460,31 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  function nameFor(userId: string): string {
+    return organizerState.users.find((user) => user.userId === userId)?.displayName ?? userId;
+  }
+
+  async function saveProfile() {
+    if (!session) {
+      return;
+    }
+
+    await withRefresh(async () => {
+      await patchMe({
+        baseUrl: config.appApiUrl,
+        token: session.token,
+        body: { displayName: profileName, phone: profilePhone }
+      });
+      setNotice("Profile saved");
+    });
+  }
+
   async function refreshMe(currentSession: UiSession) {
     const meResponse = await getMe({ baseUrl: config.appApiUrl, token: currentSession.token });
     const canManageSlackReminders = isOrganizer(currentSession, meResponse);
     setMe(meResponse);
+    setProfileName(meResponse.user.displayName);
+    setProfilePhone(meResponse.user.phone ?? "");
     setSlackUserId(meResponse.user.slackUserId ?? "");
     setNotificationPrefs({
       email: meResponse.user.notificationPreferences?.channels?.email !== false,
@@ -485,7 +508,12 @@ export function App() {
     const [eventsResponse, usersResponse, expensesResponse, sponsorsResponse, pagesResponse] =
       await Promise.all([
         listEvents({ baseUrl: config.appApiUrl, token: currentSession.token }),
-        listUsers({ baseUrl: config.appApiUrl, token: currentSession.token }),
+        // Archived users are still needed to name them on past records.
+        listUsers({
+          baseUrl: config.appApiUrl,
+          token: currentSession.token,
+          includeArchived: true
+        }),
         listExpenses({ baseUrl: config.appApiUrl, token: currentSession.token }),
         listSponsors({ baseUrl: config.appApiUrl, token: currentSession.token }),
         listSitePages({ baseUrl: config.appApiUrl, token: currentSession.token })
@@ -531,8 +559,7 @@ export function App() {
       setPresenterProfileForm((current) => ({
         ...current,
         eventId: selectedEvent?.event.eventId ?? "",
-        programDisplayName:
-          selectedEvent?.presenter.programDisplayName ?? me?.user.displayName ?? "",
+        programDisplayName: selectedEvent?.presenter.programDisplayName ?? "",
         preferredPronouns: selectedEvent?.presenter.preferredPronouns ?? me?.user.pronouns ?? "",
         bio: selectedEvent?.presenter.bio ?? "",
         headshotUrl: selectedEvent?.presenter.headshotUrl ?? "",
@@ -979,7 +1006,7 @@ export function App() {
         }
       });
 
-      setNotice(`Presenter updated: ${presenterUpdate.userId}`);
+      setNotice(`Presenter updated: ${nameFor(presenterUpdate.userId)}`);
     });
   }
 
@@ -1626,13 +1653,13 @@ export function App() {
         eventId: organizerState.selectedEventId,
         userId,
         body: {
-          programDisplayName: draft.programDisplayName || undefined,
+          programDisplayName: draft.programDisplayName,
           emceeNotes: draft.emceeNotes || undefined,
           internalNotes: draft.internalNotes || undefined,
           includeInProgram: draft.includeInProgram
         }
       });
-      setNotice(`Presenter details saved for ${userId}`);
+      setNotice(`Presenter details saved for ${nameFor(userId)}`);
     });
     closePresenterDetail(userId);
   }
@@ -1711,8 +1738,8 @@ export function App() {
       });
       setNotice(
         result.invitationSent
-          ? `Presenter invited: ${userId}`
-          : `Presenter invitation recorded: ${userId}`
+          ? `Presenter invited: ${nameFor(userId)}`
+          : `Presenter invitation recorded: ${nameFor(userId)}`
       );
     });
   }
@@ -1740,7 +1767,7 @@ export function App() {
           }
         }
       });
-      setNotice(`Updated RSVP for ${userId}`);
+      setNotice(`Updated RSVP for ${nameFor(userId)}`);
     });
   }
 
@@ -1924,10 +1951,10 @@ export function App() {
       setNotice(
         result.notificationQueued
           ? `PowerPoint template created and presenter notified: ${
-              result.presenter.oneDriveTemplateFileName ?? userId
+              result.presenter.oneDriveTemplateFileName ?? nameFor(userId)
             }`
           : `PowerPoint template created (notification will follow once the presenter is onboarded): ${
-              result.presenter.oneDriveTemplateFileName ?? userId
+              result.presenter.oneDriveTemplateFileName ?? nameFor(userId)
             }`
       );
     });
@@ -1950,7 +1977,7 @@ export function App() {
       } else if (result.presenter.mailingListPreferences?.lastError) {
         setNotice(`Mailchimp sync failed: ${result.presenter.mailingListPreferences.lastError}`);
       } else {
-        setNotice(`Mailchimp sync completed for ${userId}`);
+        setNotice(`Mailchimp sync completed for ${nameFor(userId)}`);
       }
     });
   }
@@ -1998,7 +2025,8 @@ export function App() {
   const selectedPresenterEvent = presenterState.events.find(
     ({ event }) => event.eventId === presenterProfileForm.eventId
   );
-  const filteredUsers = organizerState.users.filter((user) => {
+  const directoryUsers = organizerState.users.filter((user) => user.status !== "archived");
+  const filteredUsers = directoryUsers.filter((user) => {
     if (!userSearch.trim()) {
       return true;
     }
@@ -2231,7 +2259,15 @@ export function App() {
           <div className="auth-grid">
             <label>
               Display Name
-              <input value={me.user.displayName} readOnly />
+              <input value={profileName} onChange={(event) => setProfileName(event.target.value)} />
+            </label>
+            <label>
+              Phone
+              <input
+                type="tel"
+                value={profilePhone}
+                onChange={(event) => setProfilePhone(event.target.value)}
+              />
             </label>
             <label>
               Slack Member ID or Mention
@@ -2254,6 +2290,9 @@ export function App() {
           )}
 
           <div className="row">
+            <button onClick={saveProfile} disabled={busy || !profileName.trim()}>
+              Save Profile
+            </button>
             <button
               onClick={() => updateSlackLink(true)}
               disabled={!session || busy || !slackUserId || !organizerView}
@@ -2302,12 +2341,13 @@ export function App() {
               <label className="checkbox-row">
                 <input
                   type="checkbox"
-                  checked={notificationPrefs.sms}
+                  checked={Boolean(me.user.phoneConfirmedAt) && notificationPrefs.sms}
+                  disabled={!me.user.phoneConfirmedAt}
                   onChange={(event) =>
                     setNotificationPrefs((current) => ({ ...current, sms: event.target.checked }))
                   }
                 />
-                SMS reminders
+                SMS reminders{me.user.phoneConfirmedAt ? "" : " (needs a confirmed phone number)"}
               </label>
               {organizerView ? (
                 <label className="checkbox-row">
@@ -2645,8 +2685,8 @@ export function App() {
                     <form className="card inset-card stack" onSubmit={submitPresenterUpdate}>
                       <h3>Advance Presenter</h3>
                       <label>
-                        Presenter User ID
-                        <input
+                        Presenter
+                        <select
                           value={presenterUpdate.userId}
                           onChange={(event) =>
                             setPresenterUpdate((current) => ({
@@ -2654,7 +2694,14 @@ export function App() {
                               userId: event.target.value
                             }))
                           }
-                        />
+                        >
+                          <option value="">Select...</option>
+                          {organizerState.dashboard.presenters.map(({ userId }) => (
+                            <option key={userId} value={userId}>
+                              {nameFor(userId)}
+                            </option>
+                          ))}
+                        </select>
                       </label>
                       <label>
                         New Pipeline Status
@@ -2846,7 +2893,7 @@ export function App() {
                                   </span>{" "}
                                   {presenter.orderIndex ?? "-"}
                                 </td>
-                                <td>{presenter.userId}</td>
+                                <td>{nameFor(presenter.userId)}</td>
                                 <td>{presenter.pipelineStatus}</td>
                                 <td>
                                   {presenter.bio ? (
@@ -2959,11 +3006,12 @@ export function App() {
 
                         return (
                           <div key={`detail:${userId}`} className="card inset-card stack">
-                            <h4>Presenter Details: {userId}</h4>
+                            <h4>Presenter Details: {nameFor(userId)}</h4>
                             <div className="auth-grid">
                               <label>
                                 Program Display Name
                                 <input
+                                  placeholder={nameFor(userId)}
                                   value={draft.programDisplayName}
                                   onChange={(event) =>
                                     setPresenterDetailDrafts((current) => ({
@@ -3093,7 +3141,7 @@ export function App() {
                                 <tbody>
                                   {organizerState.dashboard.presenters.map((presenter) => (
                                     <tr key={`logistics:${presenter.userId}`}>
-                                      <td>{presenter.userId}</td>
+                                      <td>{nameFor(presenter.userId)}</td>
                                       {rehearsalSessions.map((session) => (
                                         <td key={`${presenter.userId}:${session.sessionId}`}>
                                           <select
@@ -3238,7 +3286,9 @@ export function App() {
                             <p className="meta">
                               Due {prettyDate(task.dueDate)} · Roles {task.eligibleRoles.join(", ")}
                               {task.sourceEntityType && task.sourceEntityId
-                                ? ` · Source ${task.sourceEntityType}:${task.sourceEntityId}`
+                                ? task.sourceEntityType === "PresenterOnEvent"
+                                  ? ` · Presenter ${nameFor(task.sourceEntityId.split(":")[1] ?? "")}`
+                                  : ` · Source ${task.sourceEntityType}:${task.sourceEntityId}`
                                 : ""}
                             </p>
                             {task.targetAnchor ? (
@@ -3292,8 +3342,8 @@ export function App() {
                             />
                           </label>
                           <label>
-                            Paid By User ID
-                            <input
+                            Paid By
+                            <select
                               value={expenseForm.paidByUserId}
                               onChange={(event) =>
                                 setExpenseForm((current) => ({
@@ -3301,7 +3351,14 @@ export function App() {
                                   paidByUserId: event.target.value
                                 }))
                               }
-                            />
+                            >
+                              <option value="">Select...</option>
+                              {directoryUsers.map((user) => (
+                                <option key={user.userId} value={user.userId}>
+                                  {user.displayName}
+                                </option>
+                              ))}
+                            </select>
                           </label>
                         </div>
                         <div className="auth-grid">
@@ -3432,8 +3489,9 @@ export function App() {
                               </span>
                             </div>
                             <p className="meta">
-                              Event {expense.eventId ?? "-"} · Paid by {expense.paidByUserId ?? "-"}{" "}
-                              · {prettyDate(expense.occurredAt)}
+                              Event {expense.eventId ?? "-"} · Paid by{" "}
+                              {expense.paidByUserId ? nameFor(expense.paidByUserId) : "-"} ·{" "}
+                              {prettyDate(expense.occurredAt)}
                             </p>
                             <p className="meta">{expense.comment ?? "No comment"}</p>
                             {expense.receiptAssetUrl ? (
@@ -3471,8 +3529,8 @@ export function App() {
                               <div className="stack meta-block">
                                 <div className="auth-grid">
                                   <label>
-                                    Reimburse To User ID
-                                    <input
+                                    Reimburse To
+                                    <select
                                       value={reimburseDrafts[expense.expenseId]?.toUserId ?? ""}
                                       onChange={(event) =>
                                         setReimburseDrafts((current) => ({
@@ -3483,7 +3541,14 @@ export function App() {
                                           }
                                         }))
                                       }
-                                    />
+                                    >
+                                      <option value="">Select...</option>
+                                      {directoryUsers.map((user) => (
+                                        <option key={user.userId} value={user.userId}>
+                                          {user.displayName}
+                                        </option>
+                                      ))}
+                                    </select>
                                   </label>
                                   <label>
                                     Transfer Amount (cents)
@@ -3538,7 +3603,7 @@ export function App() {
                                 {expense.transfers.map((transfer) => (
                                   <p className="meta" key={transfer.transferId}>
                                     {prettyDate(transfer.occurredAt)}: {transfer.amountCents} to{" "}
-                                    {transfer.toUserId ?? "-"}
+                                    {transfer.toUserId ? nameFor(transfer.toUserId) : "-"}
                                     {transfer.note ? ` · ${transfer.note}` : ""}
                                   </p>
                                 ))}
@@ -4113,7 +4178,7 @@ export function App() {
                             {selectedUserDetail.comments.map((comment) => (
                               <tr key={comment.commentId}>
                                 <td>{prettyDate(comment.createdAt)}</td>
-                                <td>{comment.authorUserId}</td>
+                                <td>{nameFor(comment.authorUserId)}</td>
                                 <td>{comment.body}</td>
                               </tr>
                             ))}
@@ -4205,7 +4270,7 @@ export function App() {
                       <tr key={entry.auditId}>
                         <td>{prettyDate(entry.timestamp)}</td>
                         <td>{entry.action}</td>
-                        <td>{entry.actorUserId}</td>
+                        <td>{nameFor(entry.actorUserId)}</td>
                         <td>{compactJson(entry.after)}</td>
                       </tr>
                     ))}
@@ -4279,8 +4344,7 @@ export function App() {
                   setPresenterProfileForm((current) => ({
                     ...current,
                     eventId: event.target.value,
-                    programDisplayName:
-                      selected?.presenter.programDisplayName ?? me?.user.displayName ?? "",
+                    programDisplayName: selected?.presenter.programDisplayName ?? "",
                     preferredPronouns:
                       selected?.presenter.preferredPronouns ?? me?.user.pronouns ?? "",
                     bio: selected?.presenter.bio ?? "",
@@ -4384,6 +4448,7 @@ export function App() {
                 <label>
                   Display Name for Event Materials
                   <input
+                    placeholder={me?.user.displayName}
                     value={presenterProfileForm.programDisplayName}
                     onChange={(event) =>
                       setPresenterProfileForm((current) => ({
