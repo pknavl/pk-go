@@ -153,7 +153,12 @@ export function createUploadService(): UploadService {
     throw new Error("PRESENTER_UPLOADS_BUCKET_NAME is required");
   }
 
-  const client = new S3Client({ region: AWS_REGION });
+  // By default the SDK signs a checksum into presigned PUT URLs, computed before
+  // the browser has supplied the file, so S3 would reject the upload.
+  const client = new S3Client({
+    region: AWS_REGION,
+    requestChecksumCalculation: "WHEN_REQUIRED"
+  });
 
   return {
     async createPresenterAssetUpload(input) {
