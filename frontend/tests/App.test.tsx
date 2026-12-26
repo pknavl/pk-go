@@ -294,6 +294,7 @@ const apiMocks = vi.hoisted(() => ({
   patchTask: vi.fn(async () => ({ ok: true })),
   listUsers: vi.fn(async () => ({
     ok: true,
+    organizerIds: ["user-1"],
     users: [
       { userId: "user-1", displayName: "Alex Organizer", status: "active" },
       { userId: "presenter-1", displayName: "Pat Presenter", status: "active" }
@@ -540,37 +541,24 @@ describe("frontend app", () => {
     });
   });
 
-  it("creates a source-aware organizer task", async () => {
+  it("creates an organizer task with an assignee", async () => {
     render(<App />);
 
     fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
 
     await screen.findByRole("heading", { name: /Organizer Dashboard/i });
 
-    fireEvent.change(screen.getByLabelText(/^Title$/i), { target: { value: "Confirm bio copy" } });
-    fireEvent.change(screen.getByLabelText(/^Due Date$/i), {
-      target: { value: "2026-08-10T00:00:00.000Z" }
-    });
-    fireEvent.change(screen.getByLabelText(/Source Entity Type/i), {
-      target: { value: "PresenterOnEvent" }
-    });
-    fireEvent.change(screen.getByLabelText(/Source Presenter/i), {
-      target: { value: "event-1:presenter-1" }
-    });
-    fireEvent.change(screen.getByLabelText(/Target Section Anchor/i), {
-      target: { value: "profile" }
-    });
+    fireEvent.change(screen.getByLabelText(/^Title$/i), { target: { value: "Book food truck" } });
+    fireEvent.change(screen.getByLabelText(/^Assignee$/i), { target: { value: "user-1" } });
     fireEvent.click(screen.getByRole("button", { name: /create task/i }));
 
     await waitFor(() => {
       expect(apiMocks.createEventTask).toHaveBeenCalledWith(
         expect.objectContaining({
           body: expect.objectContaining({
-            title: "Confirm bio copy",
-            dueDate: "2026-08-10T00:00:00.000Z",
-            sourceEntityType: "PresenterOnEvent",
-            sourceEntityId: "event-1:presenter-1",
-            targetAnchor: "profile"
+            title: "Book food truck",
+            assigneeIds: ["user-1"],
+            assignmentMode: "assigned"
           })
         })
       );

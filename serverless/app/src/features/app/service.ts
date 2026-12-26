@@ -73,7 +73,7 @@ export interface AppService {
   listUsers(
     context: AppRequestContext,
     query: Record<string, string | undefined>
-  ): Promise<{ ok: true; users: User[] }>;
+  ): Promise<{ ok: true; users: User[]; organizerIds: string[] }>;
   createUser(context: AppRequestContext, body: unknown): Promise<{ ok: true; user: User }>;
   inviteUser(
     context: AppRequestContext,
@@ -953,7 +953,25 @@ export function createAppService(
         });
       }
 
-      return { ok: true, users };
+      const now = nowIso();
+      const organizerIds = new Set(
+        (await repository.listAllGrants())
+          .filter(
+            (grant) =>
+              grant.kind === "org" &&
+              (grant.role === "organizer" || grant.role === "admin") &&
+              (!grant.expiresAt || grant.expiresAt >= now)
+          )
+          .map((grant) => grant.userId)
+      );
+
+      return {
+        ok: true,
+        users,
+        organizerIds: users
+          .filter((user) => user.status === "active" && organizerIds.has(user.userId))
+          .map((user) => user.userId)
+      };
     },
 
     async createUser(context, body) {

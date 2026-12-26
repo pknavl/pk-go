@@ -384,6 +384,28 @@ describe("app service MVP flows", () => {
     vi.useRealTimers();
   });
 
+  it("lists only active users with a current organizer or admin grant as organizers", async () => {
+    const users = ["user-1", "user-admin", "user-gone", "user-expired", "user-none"].map((userId) =>
+      makeUser({ userId, status: userId === "user-gone" ? "deactivated" : "active" })
+    );
+    const repository = createMemoryRepository({
+      users: new Map(users.map((user) => [user.userId, user])),
+      grants: new Map([
+        ["user-1", [makeGrant()]],
+        ["user-admin", [makeGrant({ userId: "user-admin", role: "admin" })]],
+        ["user-gone", [makeGrant({ userId: "user-gone" })]],
+        [
+          "user-expired",
+          [makeGrant({ userId: "user-expired", expiresAt: "2020-01-01T00:00:00.000Z" })]
+        ]
+      ])
+    });
+
+    const result = await createAppService(repository).listUsers(makeContext(), {});
+
+    expect(result.organizerIds).toEqual(["user-1", "user-admin"]);
+  });
+
   it("creates an event and seeds default event tasks", async () => {
     const repository = createMemoryRepository({
       users: new Map([["user-1", makeUser()]])
