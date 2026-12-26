@@ -1447,8 +1447,9 @@ export function App() {
     }
   }
 
-  async function submitExpense(event: FormEvent) {
+  async function submitExpense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const fileInput = event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
     if (!session) {
       return;
     }
@@ -1471,6 +1472,10 @@ export function App() {
         }
       });
       setExpenseForm(initialExpenseForm);
+      // The file input is uncontrolled, so it would otherwise keep showing the last receipt.
+      if (fileInput) {
+        fileInput.value = "";
+      }
       setNotice("Expense recorded");
     });
   }
@@ -3389,18 +3394,6 @@ export function App() {
                           />
                         </label>
                         <label>
-                          Receipt URL
-                          <input
-                            value={expenseForm.receiptAssetUrl}
-                            onChange={(event) =>
-                              setExpenseForm((current) => ({
-                                ...current,
-                                receiptAssetUrl: event.target.value
-                              }))
-                            }
-                          />
-                        </label>
-                        <label>
                           Upload Receipt
                           <input
                             type="file"
@@ -3413,6 +3406,9 @@ export function App() {
                             }}
                           />
                         </label>
+                        {expenseForm.receiptAssetUrl ? (
+                          <p className="meta">Receipt attached</p>
+                        ) : null}
                         <button type="submit" disabled={busy}>
                           Record Expense
                         </button>
