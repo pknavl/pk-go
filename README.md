@@ -286,6 +286,8 @@ Run the operations portal:
 npm run dev --workspace @pkgo/frontend
 ```
 
+Serverless Framework v4 requires a key. GitHub Actions reads it from a secret named `SERVERLESS_ACCESS_KEY`. On a workstation, set the environment variable of the same name or run `npx serverless login`.
+
 To deploy from a workstation, first complete the one-time Terraform setup and authenticate to the target AWS account with a temporary profile. Set the values used by Serverless configuration, then deploy the dev Compose project:
 
 ```bash
