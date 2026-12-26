@@ -83,6 +83,7 @@ import {
   requestPasswordReset,
   logout
 } from "./lib/auth";
+import { AMOUNT_PATTERN, formatAmount, parseAmount } from "./lib/money";
 import { uploadPresenterAsset } from "./lib/uploads";
 
 interface UiSession {
@@ -195,7 +196,7 @@ const initialExpenseForm = {
   paidByUserId: "",
   merchant: "",
   category: "",
-  amountCents: "",
+  amount: "",
   currency: "USD",
   status: "submitted",
   comment: "",
@@ -313,7 +314,7 @@ export function App() {
     null
   );
   const [reimburseDrafts, setReimburseDrafts] = useState<
-    Record<string, { toUserId: string; amountCents: string; note: string }>
+    Record<string, { toUserId: string; amount: string; note: string }>
   >({});
   const [dragPresenterId, setDragPresenterId] = useState<string | null>(null);
   const [sponsors, setSponsors] = useState<SponsorRecord[]>([]);
@@ -1450,7 +1451,8 @@ export function App() {
   async function submitExpense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fileInput = event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!session) {
+    const amountCents = parseAmount(expenseForm.amount);
+    if (!session || amountCents === undefined) {
       return;
     }
 
@@ -1463,7 +1465,7 @@ export function App() {
           paidByUserId: expenseForm.paidByUserId || undefined,
           merchant: expenseForm.merchant || undefined,
           category: expenseForm.category || undefined,
-          amountCents: Number(expenseForm.amountCents || 0),
+          amountCents,
           currency: expenseForm.currency,
           status: expenseForm.status,
           comment: expenseForm.comment || undefined,
@@ -1515,7 +1517,7 @@ export function App() {
       ...current,
       [expense.expenseId]: {
         toUserId: expense.paidByUserId ?? "",
-        amountCents: String(expense.amountCents),
+        amount: formatAmount(expense.amountCents),
         note: ""
       }
     }));
@@ -1531,13 +1533,14 @@ export function App() {
 
   async function confirmReimbursement(expenseId: string) {
     const draft = reimburseDrafts[expenseId];
-    if (!draft) {
+    const amountCents = parseAmount(draft?.amount ?? "");
+    if (!draft || amountCents === undefined) {
       return;
     }
 
     await updateExpenseStatus(expenseId, "reimbursed", {
       toUserId: draft.toUserId,
-      amountCents: Number(draft.amountCents || 0),
+      amountCents,
       note: draft.note || undefined
     });
     closeReimburseDraft(expenseId);
@@ -3353,13 +3356,18 @@ export function App() {
                         </div>
                         <div className="auth-grid">
                           <label>
-                            Amount (cents)
+                            Amount
                             <input
-                              value={expenseForm.amountCents}
+                              inputMode="decimal"
+                              placeholder="0.00"
+                              pattern={AMOUNT_PATTERN}
+                              title="An amount such as 42.50"
+                              required
+                              value={expenseForm.amount}
                               onChange={(event) =>
                                 setExpenseForm((current) => ({
                                   ...current,
-                                  amountCents: event.target.value
+                                  amount: event.target.value
                                 }))
                               }
                             />
@@ -3436,8 +3444,8 @@ export function App() {
                           <article key={expense.expenseId} className="task-card">
                             <div className="task-head">
                               <strong>
-                                {expense.merchant ?? "Expense"} · {expense.amountCents}{" "}
-                                {expense.currency}
+                                {expense.merchant ?? "Expense"} ·{" "}
+                                {formatAmount(expense.amountCents)} {expense.currency}
                               </strong>
                               <span className={`pill status-${expense.status}`}>
                                 {expense.status}
@@ -3506,15 +3514,17 @@ export function App() {
                                     </select>
                                   </label>
                                   <label>
-                                    Transfer Amount (cents)
+                                    Transfer Amount
                                     <input
-                                      value={reimburseDrafts[expense.expenseId]?.amountCents ?? ""}
+                                      inputMode="decimal"
+                                      placeholder="0.00"
+                                      value={reimburseDrafts[expense.expenseId]?.amount ?? ""}
                                       onChange={(event) =>
                                         setReimburseDrafts((current) => ({
                                           ...current,
                                           [expense.expenseId]: {
                                             ...current[expense.expenseId]!,
-                                            amountCents: event.target.value
+                                            amount: event.target.value
                                           }
                                         }))
                                       }
@@ -3539,7 +3549,13 @@ export function App() {
                                 <div className="row">
                                   <button
                                     onClick={() => void confirmReimbursement(expense.expenseId)}
-                                    disabled={busy || !reimburseDrafts[expense.expenseId]?.toUserId}
+                                    disabled={
+                                      busy ||
+                                      !reimburseDrafts[expense.expenseId]?.toUserId ||
+                                      parseAmount(
+                                        reimburseDrafts[expense.expenseId]?.amount ?? ""
+                                      ) === undefined
+                                    }
                                   >
                                     Confirm Reimbursement
                                   </button>
@@ -3557,7 +3573,8 @@ export function App() {
                                 <strong>Transfer History</strong>
                                 {expense.transfers.map((transfer) => (
                                   <p className="meta" key={transfer.transferId}>
-                                    {prettyDate(transfer.occurredAt)}: {transfer.amountCents} to{" "}
+                                    {prettyDate(transfer.occurredAt)}:{" "}
+                                    {formatAmount(transfer.amountCents)} to{" "}
                                     {transfer.toUserId ? nameFor(transfer.toUserId) : "-"}
                                     {transfer.note ? ` · ${transfer.note}` : ""}
                                   </p>
