@@ -241,8 +241,6 @@ const apiMocks = vi.hoisted(() => ({
               status: "open",
               visibility: "subject_and_organizers",
               verificationKind: "self_attest",
-              sourceEntityType: "Session",
-              sourceEntityId: "session-1",
               targetAnchor: "rsvp",
               createdAt: "2026-01-01T00:00:00.000Z",
               createdBy: "user-1",
@@ -511,6 +509,28 @@ describe("frontend app", () => {
     expect(
       within(dashboardSection as HTMLElement).getByText(/Set rehearsal dates/i)
     ).toBeInTheDocument();
+  });
+
+  it("shows each presenter's own tasks in their roster row", async () => {
+    const response = await apiMocks.getEventDashboard();
+    const task = {
+      ...response.dashboard.tasks[0]!,
+      title: "Submit your bio",
+      subjectUserId: "presenter-1"
+    };
+    apiMocks.getEventDashboard.mockResolvedValueOnce({
+      ...response,
+      dashboard: { ...response.dashboard, tasks: [task] }
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
+    await screen.findByRole("heading", { name: /Organizer Dashboard/i });
+    const rowsFor = (name: string) =>
+      screen.getAllByRole("cell", { name }).map((cell) => cell.closest("tr")!);
+    const hasTask = (row: HTMLElement) => within(row).queryByText("Submit your bio") !== null;
+
+    expect(rowsFor("Pat Presenter").some(hasTask)).toBe(true);
+    expect(rowsFor("presenter-2").some(hasTask)).toBe(false);
   });
 
   it("submits a new event from the organizer form", async () => {

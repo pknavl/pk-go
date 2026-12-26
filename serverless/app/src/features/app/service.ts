@@ -496,11 +496,6 @@ async function syncPresenterRsvpTask(
     hasRsvpDates &&
     rsvpSessions.every((session) => Boolean(presenter.rsvpBySession?.[session.sessionId]));
   const dueDate = rsvpSessions.map((session) => session.presenterRsvpDeadline).sort()[0];
-  const sourceSession = rsvpSessions
-    .slice()
-    .sort((left, right) =>
-      String(left.presenterRsvpDeadline).localeCompare(String(right.presenterRsvpDeadline))
-    )[0];
 
   const tasks = await repository.listTasksForEvent(event.eventId);
   const rsvpTask = tasks.find(
@@ -523,8 +518,6 @@ async function syncPresenterRsvpTask(
       status: desiredStatus,
       targetAnchor: "rsvp",
       dueDate,
-      sourceEntityType: sourceSession ? "Session" : rsvpTask.sourceEntityType,
-      sourceEntityId: sourceSession?.sessionId ?? rsvpTask.sourceEntityId,
       completedAt: desiredStatus === "completed" ? (rsvpTask.completedAt ?? nowIso()) : undefined,
       completedBy:
         desiredStatus === "completed" ? (rsvpTask.completedBy ?? presenter.userId) : undefined,
@@ -554,8 +547,6 @@ async function syncPresenterRsvpTask(
     description: "Update your rehearsal attendance status for this event.",
     templateId: "presenter-rsvp-rehearsals",
     generatorId: "generator:presenter-rsvp-rehearsals",
-    sourceEntityType: sourceSession ? "Session" : undefined,
-    sourceEntityId: sourceSession?.sessionId,
     assigneeIds: [presenter.userId],
     eligibleRoles: ["presenter"],
     assignmentMode: "assigned",
@@ -852,8 +843,6 @@ async function ensurePresenterTasks(
       description: template.description,
       templateId: template.templateId,
       generatorId: `generator:${template.templateId}`,
-      sourceEntityType: "PresenterOnEvent",
-      sourceEntityId: `${event.eventId}:${presenter.userId}`,
       assigneeIds: [presenter.userId],
       eligibleRoles: template.eligibleRoles,
       assignmentMode: template.assignmentMode,
@@ -2250,10 +2239,6 @@ export function createAppService(
         description: optionalString(payload.description, "description"),
         templateId: optionalString(payload.templateId, "templateId"),
         generatorId: optionalString(payload.generatorId, "generatorId"),
-        sourceEntityType: optionalString(payload.sourceEntityType, "sourceEntityType") as
-          | TaskRecord["sourceEntityType"]
-          | undefined,
-        sourceEntityId: optionalString(payload.sourceEntityId, "sourceEntityId"),
         assigneeIds: dedupeStrings(optionalArrayOfStrings(payload.assigneeIds, "assigneeIds")),
         eligibleRoles: dedupeRoles(
           optionalArrayOfStrings(payload.eligibleRoles, "eligibleRoles") ?? ["organizer"]
