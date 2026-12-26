@@ -17,5 +17,12 @@ module.exports = {
   ],
   rules: {
     "@typescript-eslint/no-explicit-any": "off"
-  }
+  },
+  overrides: [
+    {
+      // Vendored from the Tailwind Plus Catalyst kit; kept as shipped.
+      files: ["frontend/src/components/catalyst/**"],
+      rules: { "prefer-const": "off" }
+    }
+  ]
 };
