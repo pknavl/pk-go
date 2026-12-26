@@ -110,6 +110,23 @@ async function getUserByEmail(ddb, tableName, email) {
   return users[0];
 }
 
+const foldName = (name) => name.trim().replace(/\s+/g, " ").toLowerCase();
+
+// Mirrors the app rule in src/features/domain/user-names.ts.
+async function getTakenDisplayNames(ddb, tableName) {
+  const indexItems = [];
+  for (const status of ["active", "deactivated", "archived"]) {
+    indexItems.push(...await queryAll(ddb, {
+      TableName: tableName,
+      IndexName: "GSI3",
+      KeyConditionExpression: "GSI3PK = :userPk",
+      ExpressionAttributeValues: { ":userPk": `COLLECTION#USER#${status}` }
+    }));
+  }
+  const records = await batchGetAll(ddb, tableName, indexItems.map(({ PK, SK }) => ({ PK, SK })));
+  return new Set(records.map((item) => foldName(item.data.displayName)));
+}
+
 async function getOrganizationAdminGrants(ddb, tableName) {
   const indexItems = await queryAll(ddb, {
     TableName: tableName,
@@ -243,7 +260,17 @@ async function main() {
   }
 
   const now = new Date().toISOString();
-  const displayName = values["display-name"]?.trim() || email.split("@")[0];
+  const requestedName = values["display-name"]?.trim().replace(/\s+/g, " ");
+  let displayName = requestedName || email.split("@")[0];
+  if (!existingUser) {
+    const takenNames = await getTakenDisplayNames(ddb, tableName);
+    if (requestedName && takenNames.has(foldName(requestedName))) {
+      fail(`Display name "${requestedName}" is already taken; choose another.`);
+    }
+    for (let suffix = 2; takenNames.has(foldName(displayName)); suffix += 1) {
+      displayName = `${requestedName || email.split("@")[0]} ${suffix}`;
+    }
+  }
   const user = existingUser ?? {
     userId,
     displayName,

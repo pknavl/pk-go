@@ -5,6 +5,7 @@ import { makeId } from "../../shared/ids";
 import { nowIso } from "../../shared/time";
 import type { AppRepository } from "../data/repository";
 import type { AppRequestContext, User } from "../domain/types";
+import { availableDisplayName } from "../domain/user-names";
 
 const COGNITO_USER_POOL_ID = process.env.COGNITO_USER_POOL_ID;
 const COGNITO_APP_CLIENT_ID = process.env.COGNITO_APP_CLIENT_ID;
@@ -84,7 +85,10 @@ export async function ensureUser(input: {
   if (!existingUser) {
     const user: User = {
       userId: makeId("user"),
-      displayName: input.name?.trim() || normalizedEmail || input.sub,
+      displayName: await availableDisplayName(
+        input.repository,
+        input.name?.trim() || normalizedEmail?.split("@")[0] || input.sub
+      ),
       email: normalizedEmail,
       status: "active",
       createdAt: now,
@@ -126,7 +130,7 @@ export async function ensureUser(input: {
     claimedAt: existingUser.claimedAt ?? now,
     displayName:
       input.name && existingUser.displayName === existingUser.email
-        ? input.name
+        ? await availableDisplayName(input.repository, input.name, existingUser.userId)
         : existingUser.displayName,
     updatedAt: now
   };
