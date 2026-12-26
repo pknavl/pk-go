@@ -70,7 +70,7 @@ import {
   type UserRecord
 } from "./lib/api";
 import { BioEditor, sanitizeBioHtml } from "./components/BioEditor";
-import { InlineTaskList, relatedTasks, tasksForAnchor } from "./components/InlineTaskList";
+import { InlineTaskList, tasksForAnchor } from "./components/InlineTaskList";
 import { ShortcutHelp } from "./components/ShortcutHelp";
 import {
   changePassword,
@@ -459,11 +459,6 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-
-  function sessionLabelFor(sessionId: string): string {
-    const match = organizerState.dashboard?.sessions.find((item) => item.sessionId === sessionId);
-    return match ? prettySessionLabel(match) : sessionId;
-  }
 
   function nameFor(userId: string): string {
     return organizerState.users.find((user) => user.userId === userId)?.displayName ?? userId;
@@ -2887,11 +2882,11 @@ export function App() {
                                     <span className="meta">missing</span>
                                   )}
                                   <InlineTaskList
-                                    tasks={relatedTasks(
-                                      organizerState.dashboard?.tasks,
-                                      "PresenterOnEvent",
-                                      `${presenter.eventId}:${presenter.userId}`
-                                    )}
+                                    tasks={
+                                      organizerState.dashboard?.tasks.filter(
+                                        (task) => task.subjectUserId === presenter.userId
+                                      ) ?? []
+                                    }
                                     empty=""
                                     prettyDate={prettyDate}
                                   />
@@ -3210,18 +3205,11 @@ export function App() {
                               <th>Kind</th>
                               <th>Date</th>
                               <th>Venue</th>
-                              <th>Presenter Task</th>
                               <th>Actions</th>
                             </tr>
                           </thead>
                           <tbody>
                             {organizerState.dashboard.sessions.map((sessionRecord) => {
-                              const sessionTasks = relatedTasks(
-                                organizerState.dashboard?.tasks,
-                                "Session",
-                                sessionRecord.sessionId
-                              );
-
                               return (
                                 <tr key={sessionRecord.sessionId}>
                                   <td>{sessionRecord.kind}</td>
@@ -3230,13 +3218,6 @@ export function App() {
                                     {sessionRecord.venueOverride ??
                                       organizerState.dashboard?.event.venueName ??
                                       "-"}
-                                  </td>
-                                  <td>
-                                    <InlineTaskList
-                                      tasks={sessionTasks}
-                                      empty="-"
-                                      prettyDate={prettyDate}
-                                    />
                                   </td>
                                   <td>
                                     <button
@@ -3265,11 +3246,6 @@ export function App() {
                             </div>
                             <p className="meta">
                               Due {prettyDate(task.dueDate)} · Roles {task.eligibleRoles.join(", ")}
-                              {task.sourceEntityType && task.sourceEntityId
-                                ? task.sourceEntityType === "PresenterOnEvent"
-                                  ? ` · Presenter ${nameFor(task.sourceEntityId.split(":")[1] ?? "")}`
-                                  : ` · Session ${sessionLabelFor(task.sourceEntityId)}`
-                                : ""}
                             </p>
                             {task.description ? <p className="meta">{task.description}</p> : null}
                             <p className="meta">

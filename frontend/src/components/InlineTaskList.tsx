@@ -1,15 +1,5 @@
 import type { TaskRecord } from "../lib/api";
 
-export function relatedTasks(
-  tasks: TaskRecord[] | undefined,
-  sourceEntityType: TaskRecord["sourceEntityType"],
-  sourceEntityId: string
-): TaskRecord[] {
-  return (tasks ?? []).filter(
-    (task) => task.sourceEntityType === sourceEntityType && task.sourceEntityId === sourceEntityId
-  );
-}
-
 export function tasksForAnchor(
   tasks: TaskRecord[] | undefined,
   targetAnchor: string
