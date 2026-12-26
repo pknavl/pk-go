@@ -189,6 +189,19 @@ data "aws_iam_policy_document" "github_deploy" {
     ]
   }
 
+  # Serverless Framework v4 Compose records its state bucket here, always in us-east-1.
+  statement {
+    sid    = "ServerlessComposeState"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:PutParameter"
+    ]
+    resources = [
+      "arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter/serverless-framework/state/s3-bucket"
+    ]
+  }
+
   statement {
     sid    = "SsmDescribe"
     effect = "Allow"
