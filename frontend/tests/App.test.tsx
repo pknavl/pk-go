@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { Hub } from "aws-amplify/utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const authMocks = vi.hoisted(() => ({
@@ -480,6 +481,26 @@ describe("frontend app", () => {
     expect(await screen.findByRole("button", { name: "Sign Out" })).toBeInTheDocument();
     await waitFor(() => expect(apiMocks.getMe).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Sign In" })).not.toBeInTheDocument();
+  });
+
+  it("signs out when the session can no longer be refreshed", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /sign in/i }));
+    await screen.findByRole("button", { name: "Sign Out" });
+    const failRefresh = (name: string) =>
+      act(() => {
+        Hub.dispatch("auth", {
+          event: "tokenRefresh_failure",
+          data: { error: Object.assign(new Error(name), { name }) }
+        });
+      });
+
+    failRefresh("NetworkError");
+    expect(screen.getByRole("button", { name: "Sign Out" })).toBeInTheDocument();
+
+    failRefresh("NotAuthorizedException");
+    expect(await screen.findByRole("button", { name: "Sign In" })).toBeInTheDocument();
+    expect(screen.getByText("Your session expired; sign in again")).toBeInTheDocument();
   });
 
   it("renders the new product shell", () => {
