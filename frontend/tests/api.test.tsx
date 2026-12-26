@@ -21,4 +21,18 @@ describe("api authorization", () => {
     );
     vi.unstubAllGlobals();
   });
+
+  it("shows only the server's message when a display name is taken", async () => {
+    getIdToken.mockResolvedValue("token");
+    const error = { code: "DISPLAY_NAME_TAKEN", message: "That display name is taken" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ ok: false, error }), { status: 409 }))
+    );
+
+    await expect(getMe({ baseUrl: "https://api.example.org", token: "token" })).rejects.toThrow(
+      /^That display name is taken$/
+    );
+    vi.unstubAllGlobals();
+  });
 });
