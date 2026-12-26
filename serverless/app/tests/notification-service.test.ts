@@ -33,6 +33,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     updatedAt: overrides.updatedAt ?? "2026-01-01T00:00:00.000Z",
     slackUserId: overrides.slackUserId,
     phone: overrides.phone,
+    phoneConfirmedAt: overrides.phone ? "2026-01-01T00:00:00.000Z" : undefined,
     ...overrides
   };
 }

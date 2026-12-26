@@ -28,6 +28,7 @@ import {
   eventTaskTemplates,
   presenterTaskTemplates
 } from "../domain/task-templates";
+import { availableDisplayName, claimDisplayName } from "../domain/user-names";
 import type {
   AppRequestContext,
   AuditEntry,
@@ -629,6 +630,37 @@ async function syncPresenterRsvpTasksForEvent(
   }
 }
 
+async function displayNameForNewUser(
+  repository: AppRepository,
+  requested: string | undefined,
+  fallback: string
+): Promise<string> {
+  return requested
+    ? claimDisplayName(repository, requested)
+    : availableDisplayName(repository, fallback);
+}
+
+// Names are only checked when they change, so other edits never fail on them.
+async function changedDisplayName(
+  repository: AppRepository,
+  current: User,
+  value: unknown
+): Promise<string> {
+  const requested = optionalString(value, "displayName");
+  return requested && requested !== current.displayName
+    ? claimDisplayName(repository, requested, current.userId)
+    : current.displayName;
+}
+
+// A new or removed number has to be confirmed again.
+function phoneUpdate(current: User, value: unknown): Pick<User, "phone" | "phoneConfirmedAt"> {
+  const phone = value === undefined ? current.phone : optionalString(value, "phone");
+  return {
+    phone,
+    phoneConfirmedAt: phone === current.phone ? current.phoneConfirmedAt : undefined
+  };
+}
+
 function toDisplayNameFromEmail(email: string): string {
   const [local] = email.split("@");
   return local || email;
@@ -877,11 +909,11 @@ export function createAppService(
       const payload = optionalRecord(body, "body") ?? {};
       const updated: User = {
         ...current,
-        displayName: optionalString(payload.displayName, "displayName") ?? current.displayName,
+        displayName: await changedDisplayName(repository, current, payload.displayName),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
         photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
         email: optionalString(payload.email, "email") ?? current.email,
-        phone: optionalString(payload.phone, "phone") ?? current.phone,
+        ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
         notificationPreferences:
           (optionalRecord(
@@ -938,9 +970,11 @@ export function createAppService(
       const now = nowIso();
       const user: User = {
         userId: makeId("user"),
-        displayName:
-          optionalString(payload.displayName, "displayName") ??
-          (email ? toDisplayNameFromEmail(email) : "Unnamed User"),
+        displayName: await displayNameForNewUser(
+          repository,
+          optionalString(payload.displayName, "displayName"),
+          email ? toDisplayNameFromEmail(email) : "Unnamed User"
+        ),
         pronouns: optionalString(payload.pronouns, "pronouns"),
         photoUrl: optionalString(payload.photoUrl, "photoUrl"),
         email,
@@ -1130,11 +1164,11 @@ export function createAppService(
 
       const updated: User = {
         ...current,
-        displayName: optionalString(payload.displayName, "displayName") ?? current.displayName,
+        displayName: await changedDisplayName(repository, current, payload.displayName),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
         photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
         email: optionalString(payload.email, "email") ?? current.email,
-        phone: optionalString(payload.phone, "phone") ?? current.phone,
+        ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
         notificationPreferences:
           (optionalRecord(
@@ -1650,9 +1684,11 @@ export function createAppService(
         const now = nowIso();
         user = {
           userId: makeId("user"),
-          displayName:
-            optionalString(payload.displayName, "displayName") ??
-            toDisplayNameFromEmail(email ?? "presenter"),
+          displayName: await displayNameForNewUser(
+            repository,
+            optionalString(payload.displayName, "displayName"),
+            toDisplayNameFromEmail(email ?? "presenter")
+          ),
           email,
           phone: optionalString(payload.phone, "phone"),
           status: "active",
@@ -1686,7 +1722,6 @@ export function createAppService(
         pipelineStatus,
         invitedAt: pipelineStatus === "invited" ? now : undefined,
         confirmedAt: pipelineStatus === "confirmed" ? now : undefined,
-        programDisplayName: user.displayName,
         preferredPronouns: user.pronouns,
         bio: user.bio,
         headshotUrl: user.photoUrl,
@@ -1777,8 +1812,9 @@ export function createAppService(
         invitedAt: invitedTransition ? now : current.invitedAt,
         confirmedAt: confirmedTransition ? now : current.confirmedAt,
         programDisplayName:
-          optionalString(payload.programDisplayName, "programDisplayName") ??
-          current.programDisplayName,
+          payload.programDisplayName === undefined
+            ? current.programDisplayName
+            : optionalString(payload.programDisplayName, "programDisplayName"),
         preferredPronouns:
           optionalString(payload.preferredPronouns, "preferredPronouns") ??
           current.preferredPronouns,
@@ -2605,8 +2641,9 @@ export function createAppService(
       const updatedPresenter: PresenterOnEvent = {
         ...presenter,
         programDisplayName:
-          optionalString(payload.programDisplayName, "programDisplayName") ??
-          presenter.programDisplayName,
+          payload.programDisplayName === undefined
+            ? presenter.programDisplayName
+            : optionalString(payload.programDisplayName, "programDisplayName"),
         preferredPronouns:
           optionalString(payload.preferredPronouns, "preferredPronouns") ??
           presenter.preferredPronouns,
@@ -2807,8 +2844,7 @@ export function createAppService(
         pageId: validPageId,
         title: optionalString(payload.title, "title") ?? current?.title ?? validPageId,
         bodyHtml,
-        heroImageUrl:
-          optionalString(payload.heroImageUrl, "heroImageUrl") ?? current?.heroImageUrl,
+        heroImageUrl: optionalString(payload.heroImageUrl, "heroImageUrl") ?? current?.heroImageUrl,
         published: optionalBoolean(payload.published, "published") ?? current?.published ?? false,
         createdAt: current?.createdAt ?? now,
         createdBy: current?.createdBy ?? context.actor.userId,

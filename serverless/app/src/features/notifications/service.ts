@@ -49,6 +49,7 @@ async function channelsForUser(
   if (
     (!allowedChannels || allowedChannels.includes("sms")) &&
     user.phone &&
+    user.phoneConfirmedAt &&
     isChannelEnabled(user, "sms")
   ) {
     channels.push("sms");
@@ -289,9 +290,7 @@ async function queueRehearsalSummary(input: {
   );
 
   const allUsers = await input.repository.listUsers();
-  const displayNames = Object.fromEntries(
-    allUsers.map((user) => [user.userId, user.displayName])
-  );
+  const displayNames = Object.fromEntries(allUsers.map((user) => [user.userId, user.displayName]));
 
   await queueNotifications({
     repository: input.repository,
@@ -491,9 +490,7 @@ export function createNotificationService(repository: AppRepository): Notificati
 
       const presenters = await repository.listPresentersForEvent(eventId);
       const users = await repository.listUsers();
-      const displayNames = Object.fromEntries(
-        users.map((user) => [user.userId, user.displayName])
-      );
+      const displayNames = Object.fromEntries(users.map((user) => [user.userId, user.displayName]));
 
       return sessions
         .map((session) => summarizeRehearsalSession({ event, session, presenters, displayNames }))

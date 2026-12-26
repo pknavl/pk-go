@@ -70,6 +70,7 @@ export interface User {
   photoUrl?: string;
   email?: string;
   phone?: string;
+  phoneConfirmedAt?: string;
   bio?: string;
   socialLinks?: SocialLinks;
   notificationPreferences?: NotificationPreferences;
