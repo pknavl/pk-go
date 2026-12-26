@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { assertPrivateAssetAccess } from "../src/features/uploads/access";
 import {
   PRIVATE_ASSET_SCHEME,
@@ -104,5 +104,27 @@ describe("upload asset visibility", () => {
     expect(() =>
       assertPrivateAssetAccess(makeContext({ userId: "user-admin", organizer: true }), parts)
     ).not.toThrow();
+  });
+});
+
+describe("presigned uploads", () => {
+  it("does not sign a checksum the browser cannot satisfy", async () => {
+    vi.stubEnv("PRESENTER_UPLOADS_BUCKET_NAME", "test-bucket");
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "test");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "test");
+    vi.resetModules();
+    const { createUploadService } = await import("../src/features/uploads/service");
+
+    const upload = await createUploadService().createPresenterAssetUpload({
+      eventId: "event-1",
+      userId: "user-1",
+      assetKind: "headshot",
+      fileName: "me.png",
+      contentType: "image/png"
+    });
+
+    expect(upload.uploadUrl).toContain("X-Amz-Signature");
+    expect(upload.uploadUrl).not.toContain("checksum");
+    vi.unstubAllEnvs();
   });
 });
