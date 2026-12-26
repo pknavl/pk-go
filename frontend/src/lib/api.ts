@@ -1,3 +1,5 @@
+import { getIdToken } from "./auth";
+
 export type AppRole = "admin" | "organizer" | "presenter" | "emcee" | "volunteer";
 
 export interface SocialLinksRecord {
@@ -233,6 +235,11 @@ export interface ExpenseRecord {
   updatedAt: string;
 }
 
+// Callers hold the token from sign-in, which expires; prefer the current one.
+async function authorizationHeader(signInToken: string): Promise<string> {
+  return `Bearer ${(await getIdToken()) ?? signInToken}`;
+}
+
 async function request<T>(input: {
   baseUrl: string;
   token: string;
@@ -243,7 +250,7 @@ async function request<T>(input: {
   const response = await fetch(`${input.baseUrl}${input.path}`, {
     method: input.method ?? "GET",
     headers: {
-      authorization: `Bearer ${input.token}`,
+      authorization: await authorizationHeader(input.token),
       ...(input.body ? { "content-type": "application/json" } : {})
     },
     body: input.body ? JSON.stringify(input.body) : undefined
@@ -709,7 +716,7 @@ export async function fetchExpenseExport(input: {
 
   const response = await fetch(`${input.baseUrl}/v1/expenses/export?${params.toString()}`, {
     headers: {
-      authorization: `Bearer ${input.token}`
+      authorization: await authorizationHeader(input.token)
     }
   });
 
