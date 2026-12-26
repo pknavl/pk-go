@@ -7,7 +7,7 @@ provider:
   deploymentMethod: changesets
   # Keep the deployment bucket in this stack. Version 4 would otherwise use a shared one.
   enableLegacyDeploymentBucket: true
-  runtime: nodejs20.x
+  runtime: nodejs26.x
   region: ${env:AWS_REGION, 'us-east-2'}
   stage: ${opt:stage, 'dev'}
   environment:
