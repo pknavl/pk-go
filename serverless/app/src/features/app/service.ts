@@ -32,6 +32,7 @@ import {
 import { normalizePhone, requireEmail, requirePhone } from "../domain/contact";
 import type { EmailSender } from "../notifications/senders";
 import type { CloseUserConnections } from "../realtime/connections";
+import type { ProfilePhotoStore } from "../uploads/profile-photos";
 import { availableDisplayName, claimDisplayName } from "../domain/user-names";
 import type {
   AppRequestContext,
@@ -706,6 +707,36 @@ async function assertEmailUnlocked(
   }
 }
 
+// Deletes a photo nobody's profile uses any more. Event headshots copied from it keep
+// their own file. The profile is already saved, so a failure is only logged.
+async function discardPhoto(
+  repository: AppRepository,
+  photos: ProfilePhotoStore,
+  userId: string,
+  url: string
+): Promise<void> {
+  const key = photos.keyFor(url, userId);
+  if (!key) {
+    return;
+  }
+
+  try {
+    for (const presenter of await repository.listPresentationsForUser(userId)) {
+      if (presenter.headshotUrl !== url) {
+        continue;
+      }
+
+      const event = await repository.findEventById(presenter.eventId);
+      const headshotUrl = await photos.copyToHeadshot(key, userId, presenter.eventId);
+      await repository.savePresenterOnEvent({ ...presenter, headshotUrl }, event?.date);
+    }
+
+    await photos.erase(key);
+  } catch (error) {
+    console.error("Could not delete an old profile photo", error);
+  }
+}
+
 function toDisplayNameFromEmail(email: string): string {
   const [local] = email.split("@");
   return local || email;
@@ -938,7 +969,8 @@ export function createAppService(
   mailchimp?: MailchimpService,
   onedrive?: OneDriveService,
   emailSender?: EmailSender,
-  closeConnections?: CloseUserConnections
+  closeConnections?: CloseUserConnections,
+  photos?: ProfilePhotoStore
 ): AppService {
   return {
     async getMe(context) {
@@ -958,13 +990,17 @@ export function createAppService(
         throw badRequest("VALIDATION_FAILED", "Email changes must be verified");
       }
 
+      // An empty string removes the photo; leaving it out keeps it.
+      const photoUrl = optionalString(payload.photoUrl, "photoUrl");
+      const removingPhoto = payload.photoUrl === "";
+
       const updated: User = {
         ...current,
         displayName: await changedDisplayName(repository, current, payload.displayName),
         firstName: namePart(current.firstName, payload.firstName, "firstName"),
         lastName: namePart(current.lastName, payload.lastName, "lastName"),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
-        photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
+        photoUrl: removingPhoto ? undefined : (photoUrl ?? current.photoUrl),
         ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
         notificationPreferences:
@@ -977,6 +1013,9 @@ export function createAppService(
 
       await repository.saveUser(updated);
       await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
+      if (photos && current.photoUrl && current.photoUrl !== updated.photoUrl) {
+        await discardPhoto(repository, photos, current.userId, current.photoUrl);
+      }
 
       return {
         ok: true,

@@ -1,4 +1,4 @@
-import { createPresenterAssetUpload } from "./api";
+import { createPresenterAssetUpload, createProfilePhotoUpload } from "./api";
 
 export async function uploadPresenterAsset(input: {
   baseUrl: string;
@@ -29,4 +29,23 @@ export async function uploadPresenterAsset(input: {
   }
 
   return upload;
+}
+
+export async function uploadProfilePhoto(input: { baseUrl: string; token: string; photo: Blob }) {
+  const upload = await createProfilePhotoUpload({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    contentLength: input.photo.size
+  });
+  const response = await fetch(upload.uploadUrl, {
+    method: "PUT",
+    headers: upload.headers,
+    body: input.photo
+  });
+
+  if (!response.ok) {
+    throw new Error(`Upload failed (${response.status})`);
+  }
+
+  return upload.assetUrl;
 }

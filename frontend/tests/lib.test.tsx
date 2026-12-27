@@ -1,4 +1,5 @@
 import { formatPhone, isPhone } from "../src/lib/contact";
+import { clampCrop, initialCrop } from "../src/lib/crop";
 import { describe, expect, it } from "vitest";
 import type { TaskRecord } from "../src/lib/api";
 import { monthDays, rollUpTasks } from "../src/lib/calendar";
@@ -129,6 +130,18 @@ describe("bio sanitizing", () => {
     expect(sanitizeBioHtml('<p onclick="x()">Hi<script>x()</script><img src=x></p>')).toBe(
       "<p>Hi</p>"
     );
+  });
+});
+
+describe("photo crop", () => {
+  const wide = { width: 800, height: 400 };
+
+  it("keeps the picture covering the frame, also when turned", () => {
+    expect(clampCrop({ ...initialCrop, x: 2, y: 2 }, wide)).toMatchObject({ x: 0.5, y: 0 });
+    expect(clampCrop({ ...initialCrop, turns: 1, x: 2, y: 2 }, wide)).toMatchObject({
+      x: 0,
+      y: 0.5
+    });
   });
 });
 

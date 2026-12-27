@@ -1019,6 +1019,20 @@ export function syncMyEmail(input: { baseUrl: string; token: string }) {
   return request<{ ok: true }>({ ...input, path: "/v1/me/email", method: "POST" });
 }
 
+export function createProfilePhotoUpload(input: {
+  baseUrl: string;
+  token: string;
+  contentLength: number;
+}) {
+  return request<{ assetUrl: string; uploadUrl: string; headers: Record<string, string> }>({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: "/v1/me/photo-upload",
+    method: "POST",
+    body: { contentLength: input.contentLength }
+  });
+}
+
 export function changeUserEmail(input: {
   baseUrl: string;
   token: string;

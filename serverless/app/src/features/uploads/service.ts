@@ -62,8 +62,15 @@ export interface UploadService {
     fileName: string;
     contentType: string;
   }): Promise<PresenterAssetUploadResult>;
+  createProfilePhotoUpload(input: {
+    userId: string;
+    contentLength: number;
+  }): Promise<Pick<PresenterAssetUploadResult, "assetUrl" | "uploadUrl" | "headers">>;
   createPrivateDownloadUrl(key: string): Promise<string>;
 }
+
+/** The photo editor exports a small JPEG; this leaves plenty of room. */
+export const MAX_PROFILE_PHOTO_BYTES = 2 * 1024 * 1024;
 
 function sanitizeFileName(fileName: string): string {
   const trimmed = fileName.trim().toLowerCase();
@@ -188,6 +195,26 @@ export function createUploadService(): UploadService {
         headers: {
           "content-type": input.contentType
         }
+      };
+    },
+
+    async createProfilePhotoUpload({ userId, contentLength }) {
+      const assetKey = `public/profile-photos/${userId}/${Date.now()}.jpg`;
+      const uploadUrl = await getSignedUrl(
+        client,
+        new PutObjectCommand({
+          Bucket: PRESENTER_UPLOADS_BUCKET_NAME,
+          Key: assetKey,
+          ContentType: "image/jpeg",
+          ContentLength: contentLength
+        }),
+        { expiresIn: 60 * 10 }
+      );
+
+      return {
+        assetUrl: publicUrlFor(PRESENTER_UPLOADS_BUCKET_NAME, assetKey),
+        uploadUrl,
+        headers: { "content-type": "image/jpeg" }
       };
     },
 
