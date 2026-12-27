@@ -33,7 +33,7 @@ export const workspaceNav: NavItem[] = [
   { name: "Tasks", href: "/tasks", icon: faListCheck, shortcut: "t", show: everyone },
   { name: "Calendar", href: "/calendar", icon: faCalendarDays, shortcut: "a", show: everyone },
   {
-    name: "My Presentations",
+    name: "Presentations",
     href: "/presentations",
     icon: faPersonChalkboard,
     shortcut: "r",
@@ -52,6 +52,6 @@ export const organizerNav: NavItem[] = [
 
 /** Reached from the account menu, not the navigation list. */
 export const accountNav: NavItem[] = [
-  { name: "My Profile", href: "/profile", icon: faUser, shortcut: "p", show: everyone },
+  { name: "Profile", href: "/profile", icon: faUser, shortcut: "p", show: everyone },
   { name: "Settings", href: "/settings", icon: faGear, shortcut: "s", show: everyone }
 ];

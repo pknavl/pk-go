@@ -27,7 +27,7 @@ export default function ProfilePage() {
 
   return (
     <>
-      <PageHeader title="My Profile">
+      <PageHeader title="Profile">
         {me.grants.map((grant) => (
           <Badge key={grant.grantId}>
             {label(grant.role)}

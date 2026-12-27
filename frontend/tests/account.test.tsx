@@ -16,7 +16,7 @@ const press = async (name: string | RegExp) => {
 
 async function openProfile() {
   renderApp("/profile");
-  await heading("My Profile");
+  await heading("Profile");
 }
 
 async function openSettings() {
@@ -24,7 +24,7 @@ async function openSettings() {
   await heading("Settings");
 }
 
-describe("my profile and settings", () => {
+describe("profile and settings", () => {
   beforeEach(async () => {
     resetMocks();
     await signInAs([grant("organizer")]);
