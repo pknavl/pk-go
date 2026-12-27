@@ -1,6 +1,6 @@
 import "./support/mocks";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import apiMock from "./support/apiMock";
 import authMock from "./support/authMock";
 import { grant, heading, renderApp, resetMocks, signInAs } from "./support/render";
@@ -94,6 +94,54 @@ describe("profile and settings", () => {
       expect(screen.getByLabelText("Email")).toHaveValue("organizer@example.org")
     );
     expect(apiMock.syncMyEmail).not.toHaveBeenCalled();
+  });
+
+  it("removes the photo", async () => {
+    await signInAs([grant("organizer")], { photoUrl: "https://uploads.example.org/me.jpg" });
+    await openProfile();
+    await press("Remove photo");
+
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { photoUrl: "" } })
+      )
+    );
+  });
+
+  it("uploads the photo from the editor", async () => {
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => ({ width: 800, height: 600 }))
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) =>
+      done(new Blob(["jpeg"], { type: "image/jpeg" }))
+    );
+    await openProfile();
+    fireEvent.change(screen.getByLabelText("Profile photo"), {
+      target: { files: [new File(["x"], "me.png", { type: "image/png" })] }
+    });
+    await screen.findByRole("dialog", { name: "Edit photo" });
+    await press("Rotate right");
+    await press("Save photo");
+
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { photoUrl: "https://uploads.example.org/me.jpg" } })
+      )
+    );
+    expect(apiMock.createProfilePhotoUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ contentLength: 4 })
+    );
+  });
+
+  it("needs a confirmed phone number for SMS reminders", async () => {
+    await openSettings();
+
+    expect(screen.getByRole("checkbox", { name: "SMS reminders" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
   });
 
   it("saves notification preferences", async () => {

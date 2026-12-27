@@ -274,6 +274,11 @@ const apiMock = {
   })),
   checkMyEmail: vi.fn(async () => ({ ok: true })),
   syncMyEmail: vi.fn(async () => ({ ok: true })),
+  createProfilePhotoUpload: vi.fn(async () => ({
+    assetUrl: "https://uploads.example.org/me.jpg",
+    uploadUrl: "https://uploads.example.org/presigned",
+    headers: { "content-type": "image/jpeg" }
+  })),
   changeUserEmail: vi.fn(async () => ({
     ok: true,
     signInUpdated: true,

@@ -1,20 +1,26 @@
-import { useState } from "react";
+import { faCamera } from "@fortawesome/free-solid-svg-icons";
+import { useRef, useState } from "react";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
 import { ErrorMessage, Field, FieldGroup, Label } from "../components/catalyst/fieldset";
 import { Input } from "../components/catalyst/input";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
-import { FormDialog, PageHeader, Panel } from "../components/ui";
+import { PhotoEditor } from "../components/PhotoEditor";
+import { useToast } from "../components/toast";
+import { FormDialog, Icon, PageHeader, Panel } from "../components/ui";
 import { UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { checkMyEmail, patchMe, syncMyEmail } from "../lib/api";
 import { confirmEmailChange, refreshSession, startEmailChange } from "../lib/auth";
 import { formatPhone, isEmail } from "../lib/contact";
+import { uploadProfilePhoto } from "../lib/uploads";
 
 export default function ProfilePage() {
   const { me, api } = useSignedIn();
   const { refreshMe } = useAuth();
   const { busy, run } = useAction();
+  const toast = useToast();
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const [form, setForm] = useState({
     firstName: me.user.firstName ?? "",
@@ -23,6 +29,7 @@ export default function ProfilePage() {
     email: me.user.email ?? "",
     phone: formatPhone(me.user.phone ?? "")
   });
+  const [image, setImage] = useState<ImageBitmap | null>(null);
   /** Set while a new address awaits its code; "confirmed" once Cognito has accepted it. */
   const [pending, setPending] = useState<{ code: string; confirmed: boolean } | null>(null);
 
@@ -81,16 +88,67 @@ export default function ProfilePage() {
       return "Profile saved";
     });
 
+  async function choosePhoto(file: File | undefined) {
+    if (!file) {
+      return;
+    }
+
+    try {
+      setImage(await createImageBitmap(file));
+    } catch {
+      toast.error(new Error("That file couldn't be read as a picture. Try a JPEG or PNG."));
+    }
+  }
+
+  const savePhoto = (photo: Blob) =>
+    void run(async () => {
+      const photoUrl = await uploadProfilePhoto({ ...api, photo });
+      await patchMe({ ...api, body: { photoUrl } });
+      await refreshMe();
+      setImage(null);
+      return "Photo saved";
+    });
+
+  const removePhoto = () =>
+    void run(async () => {
+      await patchMe({ ...api, body: { photoUrl: "" } });
+      await refreshMe();
+      return "Photo removed";
+    });
+
   return (
     <>
       <PageHeader title="Profile" />
 
-      <div className="max-w-xl">
-        <Panel title="Details">
-          <div className="mb-6 flex items-center gap-4">
+      <div className="max-w-xl space-y-6">
+        <Panel title="Photo">
+          <div className="flex flex-wrap items-center gap-4">
             <UserAvatar src={me.user.photoUrl} className="size-16 text-2xl" />
-            <p className="text-sm text-zinc-500">Profile photo</p>
+            <Button outline disabled={busy} onClick={() => fileInput.current?.click()}>
+              <Icon icon={faCamera} />
+              {me.user.photoUrl ? "Change photo" : "Upload photo"}
+            </Button>
+            {me.user.photoUrl ? (
+              <Button outline disabled={busy} onClick={removePhoto}>
+                Remove photo
+              </Button>
+            ) : null}
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              aria-label="Profile photo"
+              className="hidden"
+              onChange={(event) => {
+                void choosePhoto(event.target.files?.[0]);
+                // So that choosing the same file again reopens the editor.
+                event.target.value = "";
+              }}
+            />
           </div>
+        </Panel>
+
+        <Panel title="Details">
           <form
             noValidate
             onSubmit={(event) => {
@@ -138,6 +196,10 @@ export default function ProfilePage() {
           </form>
         </Panel>
       </div>
+
+      {image ? (
+        <PhotoEditor image={image} busy={busy} onCancel={() => setImage(null)} onSave={savePhoto} />
+      ) : null}
 
       <FormDialog
         open={pending !== null}

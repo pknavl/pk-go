@@ -850,6 +850,54 @@ describe("app service MVP flows", () => {
     );
   });
 
+  it("removes the profile photo only when asked to", async () => {
+    const actor = makeUser({ userId: "user-me" });
+    actor.photoUrl = "https://uploads.example.org/me.jpg";
+    const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });
+    const service = createAppService(repository);
+    const context = makeContext({ actor });
+
+    await expect(service.patchMe(context, {})).resolves.toMatchObject({
+      user: { photoUrl: actor.photoUrl }
+    });
+    await expect(service.patchMe(context, { photoUrl: "" })).resolves.toMatchObject({
+      user: { photoUrl: undefined }
+    });
+  });
+
+  it("deletes a removed photo after giving copied headshots their own file", async () => {
+    const actor = makeUser({ userId: "user-me" });
+    actor.photoUrl = "https://uploads.example.org/me.jpg";
+    const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });
+    await repository.savePresenterOnEvent({
+      eventId: "event-1",
+      userId: actor.userId,
+      headshotUrl: actor.photoUrl
+    } as never);
+    const photos = {
+      keyFor: () => "key",
+      copyToHeadshot: vi.fn(async () => "https://uploads.example.org/copy.jpg"),
+      erase: vi.fn(async () => {})
+    };
+    const service = createAppService(
+      repository,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      photos
+    );
+
+    await service.patchMe(makeContext({ actor }), { photoUrl: "" });
+
+    await expect(repository.findPresenterOnEvent("event-1", actor.userId)).resolves.toMatchObject({
+      headshotUrl: "https://uploads.example.org/copy.jpg"
+    });
+    expect(photos.erase).toHaveBeenCalledWith("key");
+  });
+
   it("takes a new email only from a verified token and only when it is free", async () => {
     const actor = makeUser({ userId: "user-me", email: "me@example.org" });
     const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });
