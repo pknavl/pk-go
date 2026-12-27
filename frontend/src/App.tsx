@@ -27,6 +27,7 @@ const UsersPage = lazy(() => import("./pages/UsersPage"));
 const UserDetailPage = lazy(() => import("./pages/UserDetailPage"));
 const AuditPage = lazy(() => import("./pages/AuditPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 
 /** Hides pages the user has no use for. The API enforces the actual permissions. */
@@ -102,6 +103,7 @@ function AppRoutes() {
         <Route path="users/:userId" element={organizerOnly(<UserDetailPage />)} />
         <Route path="audit" element={organizerOnly(<AuditPage />)} />
         <Route path="profile" element={<ProfilePage />} />
+        <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

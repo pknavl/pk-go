@@ -19,7 +19,12 @@ async function openProfile() {
   await heading("My Profile");
 }
 
-describe("my profile", () => {
+async function openSettings() {
+  renderApp("/settings");
+  await heading("Settings");
+}
+
+describe("my profile and settings", () => {
   beforeEach(async () => {
     resetMocks();
     await signInAs([grant("organizer")]);
@@ -36,6 +41,11 @@ describe("my profile", () => {
         expect.objectContaining({ body: { displayName: "Alex O", phone: "+18285550123" } })
       )
     );
+  });
+
+  it("needs a confirmed phone number for SMS reminders", async () => {
+    await openSettings();
+
     expect(screen.getByRole("checkbox", { name: "SMS reminders" })).toHaveAttribute(
       "aria-disabled",
       "true"
@@ -44,7 +54,7 @@ describe("my profile", () => {
 
   it("saves notification preferences", async () => {
     await signInAs([grant("organizer")], { phoneConfirmedAt: "2026-01-01T00:00:00.000Z" });
-    await openProfile();
+    await openSettings();
     fireEvent.click(screen.getByRole("checkbox", { name: "SMS reminders" }));
     await press("Save Notification Preferences");
 
@@ -61,7 +71,7 @@ describe("my profile", () => {
 
   it("offers no Slack options to non-organizers and omits the channel on save", async () => {
     await signInAs([grant("presenter")]);
-    await openProfile();
+    await openSettings();
 
     expect(screen.queryByRole("checkbox", { name: "Slack reminders" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Slack Member ID or Mention")).not.toBeInTheDocument();
@@ -77,7 +87,7 @@ describe("my profile", () => {
   });
 
   it("links Slack using a mention, by email, and unlinks", async () => {
-    await openProfile();
+    await openSettings();
     type("Slack Member ID or Mention", "<@U123ABC|alex>");
     await press("Link Slack");
     await waitFor(() =>
@@ -94,7 +104,7 @@ describe("my profile", () => {
   });
 
   it("changes the password", async () => {
-    await openProfile();
+    await openSettings();
     type("Current password", "old-secret");
     type("New password", "new-secret");
     await press("Update Password");
@@ -107,7 +117,7 @@ describe("my profile", () => {
   });
 
   it("resets the password with an emailed code", async () => {
-    await openProfile();
+    await openSettings();
     await press("Email Me a Password Code");
     const form = within(await screen.findByRole("dialog", { name: "Reset password" }));
     fireEvent.change(form.getByLabelText("Email code"), { target: { value: "111222" } });
