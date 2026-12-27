@@ -9,7 +9,7 @@ const navNames = () =>
     .getAllByRole("link")
     .map((link) => link.textContent);
 
-const organizerAreas = ["Events", "Expenses", "Website", "Users & Access", "Audit Log"];
+const organizerAreas = ["Events", "Expenses", "Website", "Contacts", "Users & Access", "Audit Log"];
 
 describe("navigation", () => {
   beforeEach(resetMocks);
@@ -141,7 +141,7 @@ describe("navigation", () => {
 
     press("g");
     // One per organizer's navigation item, plus My Profile.
-    expect(hints()).toEqual(["h", "t", "a", "e", "x", "w", "u", "l", "m"]);
+    expect(hints()).toEqual(["h", "t", "a", "e", "x", "w", "c", "u", "l", "m"]);
     press("g", true);
     expect(hints()).not.toEqual([]);
 
