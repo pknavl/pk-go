@@ -14,6 +14,7 @@ let verifier: ReturnType<typeof CognitoJwtVerifier.create> | undefined;
 
 interface VerifiedJwt {
   email?: string;
+  email_verified?: boolean | string;
   name?: string;
   username?: string;
   sub?: string;
@@ -176,6 +177,8 @@ export async function resolveRequestContext(
 
   return {
     actor,
+    verifiedEmail:
+      String(jwt.email_verified) === "true" ? jwt.email?.trim().toLowerCase() : undefined,
     grants,
     cognitoGroups: groups,
     requestId: event.requestContext.requestId,

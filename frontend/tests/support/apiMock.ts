@@ -271,6 +271,8 @@ const apiMock = {
     uploadUrl: "https://uploads.example.org/presigned",
     headers: { "content-type": "image/jpeg" }
   })),
+  checkMyEmail: vi.fn(async () => ({ ok: true })),
+  syncMyEmail: vi.fn(async () => ({ ok: true })),
   patchTask: vi.fn(async () => ({ ok: true })),
   listUsers: vi.fn(async () => ({
     ok: true,

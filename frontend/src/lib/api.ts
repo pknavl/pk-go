@@ -259,7 +259,7 @@ async function request<T>(input: {
 
   if (!response.ok) {
     const text = await response.text();
-    if (text.includes('"DISPLAY_NAME_TAKEN"')) {
+    if (/"(DISPLAY_NAME_TAKEN|EMAIL_TAKEN)"/.test(text)) {
       throw new Error((JSON.parse(text) as { error: { message: string } }).error.message);
     }
     throw new Error(
@@ -995,4 +995,19 @@ export function unlinkSlack(input: { baseUrl: string; token: string }) {
     path: "/v1/integrations/slack/unlink",
     method: "POST"
   });
+}
+
+export function checkMyEmail(input: { baseUrl: string; token: string; email: string }) {
+  return request<{ ok: true }>({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: "/v1/me/email/check",
+    method: "POST",
+    body: { email: input.email }
+  });
+}
+
+/** Records the address Cognito has verified, as carried by a fresh ID token. */
+export function syncMyEmail(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true }>({ ...input, path: "/v1/me/email", method: "POST" });
 }

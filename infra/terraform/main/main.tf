@@ -477,6 +477,11 @@ resource "aws_cognito_user_pool" "main" {
   auto_verified_attributes = ["email"]
   username_attributes      = ["email"]
 
+  # A changed sign-in email keeps the old address working until the new one is verified.
+  user_attribute_update_settings {
+    attributes_require_verification_before_update = ["email"]
+  }
+
   # Choice-based auth (ALLOW_USER_AUTH) and the EMAIL_OTP first auth factor
   # below are only available on the Essentials feature plan or higher, so the
   # tier is pinned explicitly rather than left to the provider default.

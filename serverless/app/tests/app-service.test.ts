@@ -828,7 +828,7 @@ describe("app service MVP flows", () => {
     ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
-  it("saves name parts, normalizes the phone and rejects a bad number", async () => {
+  it("saves name parts, normalizes the phone and refuses an unverified email change", async () => {
     const actor = makeUser({ userId: "user-me", email: "me@example.org" });
     const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });
     const saveUser = vi.spyOn(repository, "saveUser");
@@ -844,6 +844,31 @@ describe("app service MVP flows", () => {
     await expect(service.patchMe(context, { phone: "+44 20 7946 0958" })).rejects.toThrow(
       "10-digit"
     );
+    await expect(service.patchMe(context, { email: "other@example.org" })).rejects.toThrow(
+      "must be verified"
+    );
+  });
+
+  it("takes a new email only from a verified token and only when it is free", async () => {
+    const actor = makeUser({ userId: "user-me", email: "me@example.org" });
+    const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });
+    const saveUser = vi.spyOn(repository, "saveUser");
+    const service = createAppService(repository);
+    const context = makeContext({ actor });
+
+    await expect(service.syncMyEmail(context)).rejects.toThrow("not verified");
+    await expect(service.checkMyEmail(context, { email: "nope@nowhere" })).rejects.toThrow(
+      "valid email"
+    );
+
+    vi.spyOn(repository, "findUserByEmail").mockResolvedValueOnce(makeUser({ userId: "other" }));
+    await expect(
+      service.syncMyEmail({ ...context, verifiedEmail: "new@example.org" })
+    ).rejects.toThrow("another account");
+    expect(saveUser).not.toHaveBeenCalled();
+
+    await service.syncMyEmail({ ...context, verifiedEmail: "new@example.org" });
+    expect(saveUser).toHaveBeenCalledWith(expect.objectContaining({ email: "new@example.org" }));
   });
 
   it("manages sponsors and site pages for the public site", async () => {

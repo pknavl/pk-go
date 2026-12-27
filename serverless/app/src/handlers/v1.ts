@@ -63,6 +63,18 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
+    if (segments[0] === "v1" && segments[1] === "me" && method === "POST") {
+      const action = segments.slice(2).join("/");
+
+      if (action === "email/check") {
+        return ok(await service.checkMyEmail(context, body));
+      }
+
+      if (action === "email") {
+        return ok(await service.syncMyEmail(context));
+      }
+    }
+
     if (segments.length === 2 && segments[0] === "v1" && segments[1] === "users") {
       if (method === "GET") {
         return ok(await service.listUsers(context, queryFor(event)));
