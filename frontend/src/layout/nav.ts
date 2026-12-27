@@ -31,12 +31,12 @@ export const profileShortcut = "m";
 export const workspaceNav: NavItem[] = [
   { name: "Home", href: "/", icon: faHouse, shortcut: "h", show: everyone },
   { name: "Tasks", href: "/tasks", icon: faListCheck, shortcut: "t", show: everyone },
-  { name: "Calendar", href: "/calendar", icon: faCalendarDays, shortcut: "c", show: everyone },
+  { name: "Calendar", href: "/calendar", icon: faCalendarDays, shortcut: "a", show: everyone },
   {
     name: "My Presentations",
     href: "/presentations",
     icon: faPersonChalkboard,
-    shortcut: "p",
+    shortcut: "r",
     show: presenters
   }
 ];
@@ -44,7 +44,7 @@ export const workspaceNav: NavItem[] = [
 export const organizerNav: NavItem[] = [
   { name: "Events", href: "/events", icon: faTicket, shortcut: "e", show: organizers },
   { name: "Expenses", href: "/expenses", icon: faReceipt, shortcut: "x", show: organizers },
-  { name: "Website", href: "/site", icon: faGlobe, shortcut: "s", show: organizers },
+  { name: "Website", href: "/site", icon: faGlobe, shortcut: "w", show: organizers },
   { name: "Users & Access", href: "/users", icon: faUsers, shortcut: "u", show: organizers },
-  { name: "Audit Log", href: "/audit", icon: faClockRotateLeft, shortcut: "a", show: organizers }
+  { name: "Audit Log", href: "/audit", icon: faClockRotateLeft, shortcut: "l", show: organizers }
 ];
