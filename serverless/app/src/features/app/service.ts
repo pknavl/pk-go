@@ -28,6 +28,7 @@ import {
   eventTaskTemplates,
   presenterTaskTemplates
 } from "../domain/task-templates";
+import { normalizePhone, requirePhone } from "../domain/contact";
 import { availableDisplayName, claimDisplayName } from "../domain/user-names";
 import type {
   AppRequestContext,
@@ -645,11 +646,25 @@ async function changedDisplayName(
 
 // A new or removed number has to be confirmed again.
 function phoneUpdate(current: User, value: unknown): Pick<User, "phone" | "phoneConfirmedAt"> {
-  const phone = value === undefined ? current.phone : optionalString(value, "phone");
+  const requested = value === undefined ? current.phone : optionalString(value, "phone");
+  // Only a changed number is checked, so an old one never blocks other edits.
+  const phone = requested && requested !== current.phone ? requirePhone(requested) : requested;
+  // The same number saved in an older format stays confirmed.
+  const unchanged = phone === current.phone || phone === normalizePhone(current.phone ?? "");
   return {
     phone,
-    phoneConfirmedAt: phone === current.phone ? current.phoneConfirmedAt : undefined
+    phoneConfirmedAt: unchanged ? current.phoneConfirmedAt : undefined
   };
+}
+
+function optionalPhone(value: unknown): string | undefined {
+  const phone = optionalString(value, "phone");
+  return phone && requirePhone(phone);
+}
+
+// Absent keeps the current value; blank clears it.
+function namePart(current: string | undefined, value: unknown, field: string): string | undefined {
+  return value === undefined ? current : optionalString(value, field);
 }
 
 function toDisplayNameFromEmail(email: string): string {
@@ -899,6 +914,8 @@ export function createAppService(
       const updated: User = {
         ...current,
         displayName: await changedDisplayName(repository, current, payload.displayName),
+        firstName: namePart(current.firstName, payload.firstName, "firstName"),
+        lastName: namePart(current.lastName, payload.lastName, "lastName"),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
         photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
         email: optionalString(payload.email, "email") ?? current.email,
@@ -985,7 +1002,7 @@ export function createAppService(
         pronouns: optionalString(payload.pronouns, "pronouns"),
         photoUrl: optionalString(payload.photoUrl, "photoUrl"),
         email,
-        phone: optionalString(payload.phone, "phone"),
+        phone: optionalPhone(payload.phone),
         bio: sanitizeBio(optionalString(payload.bio, "bio")),
         notificationPreferences: optionalRecord(
           payload.notificationPreferences,
@@ -1697,7 +1714,7 @@ export function createAppService(
             toDisplayNameFromEmail(email ?? "presenter")
           ),
           email,
-          phone: optionalString(payload.phone, "phone"),
+          phone: optionalPhone(payload.phone),
           status: "active",
           createdAt: now,
           createdBy: context.actor.userId,

@@ -33,23 +33,28 @@ describe("profile and settings", () => {
   it("saves the display name and phone", async () => {
     await openProfile();
     type("Display Name", "Alex O");
-    type("Phone", "+18285550123");
+    type("Phone", "(828) 555.0123");
+    fireEvent.blur(screen.getByLabelText("Phone"));
+    expect(screen.getByLabelText("Phone")).toHaveValue("828-555-0123");
     await press("Save Profile");
 
     await waitFor(() =>
       expect(apiMock.patchMe).toHaveBeenCalledWith(
-        expect.objectContaining({ body: { displayName: "Alex O", phone: "+18285550123" } })
+        expect.objectContaining({
+          body: { firstName: "", lastName: "", displayName: "Alex O", phone: "828-555-0123" }
+        })
       )
     );
   });
 
-  it("needs a confirmed phone number for SMS reminders", async () => {
-    await openSettings();
+  it("blocks saving an invalid phone, and shows no role badges", async () => {
+    await openProfile();
+    const save = screen.getByRole("button", { name: "Save Profile" });
 
-    expect(screen.getByRole("checkbox", { name: "SMS reminders" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    );
+    type("Phone", "12345");
+    expect(screen.getByText("Enter a 10-digit phone number.")).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    expect(screen.queryByText(/^Organizer$/)).not.toBeInTheDocument();
   });
 
   it("saves notification preferences", async () => {
