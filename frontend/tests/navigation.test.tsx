@@ -1,6 +1,6 @@
 import "./support/mocks";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import apiMock from "./support/apiMock";
 import { grant, heading, renderApp, resetMocks, signInAs } from "./support/render";
 
@@ -134,6 +134,14 @@ describe("navigation", () => {
 
   it("contains a page that fails to render and recovers on the next page", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    // jsdom prints the expected error itself unless the event is cancelled.
+    const expected = (event: ErrorEvent) => {
+      if (event.message.includes("reading 'find'")) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("error", expected);
+    onTestFinished(() => window.removeEventListener("error", expected));
     await signInAs([grant("organizer")]);
     // A response of the wrong shape, which the page does not expect.
     apiMock.listSitePages.mockResolvedValue({ ok: true } as any);
