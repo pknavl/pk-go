@@ -1,5 +1,6 @@
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
+  faAddressBook,
   faCalendarDays,
   faClockRotateLeft,
   faGlobe,
@@ -45,6 +46,7 @@ export const organizerNav: NavItem[] = [
   { name: "Events", href: "/events", icon: faTicket, shortcut: "e", show: organizers },
   { name: "Expenses", href: "/expenses", icon: faReceipt, shortcut: "x", show: organizers },
   { name: "Website", href: "/site", icon: faGlobe, shortcut: "w", show: organizers },
+  { name: "Contacts", href: "/contacts", icon: faAddressBook, shortcut: "c", show: organizers },
   { name: "Users & Access", href: "/users", icon: faUsers, shortcut: "u", show: organizers },
   { name: "Audit Log", href: "/audit", icon: faClockRotateLeft, shortcut: "l", show: organizers }
 ];

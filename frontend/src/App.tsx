@@ -22,6 +22,7 @@ const TasksTab = lazy(() => import("./pages/events/TasksTab"));
 const ProgramTab = lazy(() => import("./pages/events/ProgramTab"));
 const ExpensesPage = lazy(() => import("./pages/ExpensesPage"));
 const SitePage = lazy(() => import("./pages/SitePage"));
+const ContactsPage = lazy(() => import("./pages/ContactsPage"));
 const UsersPage = lazy(() => import("./pages/UsersPage"));
 const UserDetailPage = lazy(() => import("./pages/UserDetailPage"));
 const AuditPage = lazy(() => import("./pages/AuditPage"));
@@ -96,6 +97,7 @@ function AppRoutes() {
         </Route>
         <Route path="expenses" element={organizerOnly(<ExpensesPage />)} />
         <Route path="site" element={organizerOnly(<SitePage />)} />
+        <Route path="contacts" element={organizerOnly(<ContactsPage />)} />
         <Route path="users" element={organizerOnly(<UsersPage />)} />
         <Route path="users/:userId" element={organizerOnly(<UserDetailPage />)} />
         <Route path="audit" element={organizerOnly(<AuditPage />)} />
