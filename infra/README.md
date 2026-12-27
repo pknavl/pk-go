@@ -25,4 +25,4 @@ Terraform is organized by account scope:
 
 Terminology: `bootstrap` is local-only setup. GitHub Actions executes only regular/main workflows.
 
-All root modules use `backend "s3" {}` and expect backend values via `-backend-config`.
+All root modules lock state with an S3 lockfile (`use_lockfile = true` in `backend.tf`, Terraform 1.11 or newer) and expect the other backend values via `-backend-config`.

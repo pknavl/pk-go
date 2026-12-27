@@ -23,7 +23,7 @@ Optional:
 
 Creates only:
   1) S3 bucket for Terraform state
-  2) DynamoDB table for Terraform locking
+  2) DynamoDB lock table, only used by checkouts from before S3 lockfile locking
 EOF
 }
 

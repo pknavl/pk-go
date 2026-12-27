@@ -4,6 +4,6 @@ terraform {
     key            = "terraform/dev.tfstate"
     region         = "us-east-2"
     encrypt        = true
-    dynamodb_table = "pk-go-dev-tf-locks"
+    use_lockfile   = true
   }
 }
