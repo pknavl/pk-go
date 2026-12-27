@@ -2,6 +2,7 @@ import { lazy, ReactNode, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { AuthProvider, useAuth, useSignedIn } from "./auth/AuthContext";
 import { Button } from "./components/catalyst/button";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ToastProvider, useToast } from "./components/toast";
 import { ErrorNotice, Loading } from "./components/ui";
 import { AppShell } from "./layout/AppShell";
@@ -62,9 +63,11 @@ function AppRoutes() {
 
   if (!session) {
     return (
-      <Suspense fallback={<Loading />}>
-        <SignInPage />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={<Loading />}>
+          <SignInPage />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
