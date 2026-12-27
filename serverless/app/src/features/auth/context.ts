@@ -18,6 +18,8 @@ interface VerifiedJwt {
   name?: string;
   username?: string;
   sub?: string;
+  /** When the sign-in happened, in seconds. Refreshed tokens keep it. */
+  auth_time?: number;
   "cognito:groups"?: string | string[];
 }
 
@@ -154,6 +156,17 @@ export async function ensureUser(input: {
   return updated;
 }
 
+// Cognito can stop a session renewing, but its ID token still verifies until it expires.
+export function assertSessionCurrent(user: User, authTime: number | undefined): void {
+  if (!user.sessionsRevokedAt) {
+    return;
+  }
+
+  if (!authTime || authTime * 1000 <= Date.parse(user.sessionsRevokedAt)) {
+    throw unauthorized("SESSION_REVOKED", "You have been signed out; sign in again");
+  }
+}
+
 export async function resolveRequestContext(
   event: APIGatewayProxyEventV2,
   repository: AppRepository
@@ -168,6 +181,8 @@ export async function resolveRequestContext(
     name: jwt.name ?? jwt.username,
     sub: jwt.sub
   });
+
+  assertSessionCurrent(actor, jwt.auth_time);
 
   if (actor.status !== "active") {
     throw forbidden("USER_INACTIVE", `User '${actor.userId}' is not active`);

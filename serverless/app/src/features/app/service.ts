@@ -31,6 +31,7 @@ import {
 } from "../domain/task-templates";
 import { normalizePhone, requireEmail, requirePhone } from "../domain/contact";
 import type { EmailSender } from "../notifications/senders";
+import type { CloseUserConnections } from "../realtime/connections";
 import { availableDisplayName, claimDisplayName } from "../domain/user-names";
 import type {
   AppRequestContext,
@@ -936,7 +937,8 @@ export function createAppService(
   identity?: IdentityService,
   mailchimp?: MailchimpService,
   onedrive?: OneDriveService,
-  emailSender?: EmailSender
+  emailSender?: EmailSender,
+  closeConnections?: CloseUserConnections
 ): AppService {
   return {
     async getMe(context) {
@@ -1181,6 +1183,10 @@ export function createAppService(
 
       const grants = await repository.listGrantsForUser(user.userId);
       const result = await identity.disableAccount(user, grants);
+      if (result.accountUpdated) {
+        await repository.saveUser({ ...user, sessionsRevokedAt: nowIso(), updatedAt: nowIso() });
+        await closeConnections?.(user.userId);
+      }
 
       await buildAudit(repository, context, "User", user.userId, "disable-account", user, {
         accountUpdated: result.accountUpdated,
@@ -1287,11 +1293,17 @@ export function createAppService(
             "notificationPreferences"
           ) as User["notificationPreferences"]) ?? current.notificationPreferences,
         status: nextStatus,
+        sessionsRevokedAt: signInUpdated ? nowIso() : current.sessionsRevokedAt,
         updatedAt: nowIso()
       };
 
       await repository.saveUser(updated);
       await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
+      const deactivated = current.status === "active" && updated.status !== "active";
+      if (signInUpdated || deactivated) {
+        await closeConnections?.(userId);
+      }
+
       if (!emailChanged) {
         return { ok: true, user: updated };
       }

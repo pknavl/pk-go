@@ -11,6 +11,7 @@ const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
 export async function saveConnection(input: {
   connectionId: string;
+  userId: string;
   username: string;
   connectedAt: string;
   ttl: number;
@@ -20,6 +21,7 @@ export async function saveConnection(input: {
       TableName: CONNECTIONS_TABLE_NAME,
       Item: {
         connectionId: input.connectionId,
+        userId: input.userId,
         username: input.username,
         connectedAt: input.connectedAt,
         ttl: input.ttl

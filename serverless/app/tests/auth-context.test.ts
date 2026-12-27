@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ensureUser } from "../src/features/auth/context";
+import { assertSessionCurrent, ensureUser } from "../src/features/auth/context";
 import type { AppRepository } from "../src/features/data/repository";
 import type { AuditEntry, User } from "../src/features/domain/types";
 
@@ -130,5 +130,17 @@ describe("auth account binding", () => {
     });
 
     expect(user.userId).toBe(invited.userId);
+  });
+});
+
+describe("revoked sessions", () => {
+  const user = { sessionsRevokedAt: "2026-06-01T00:00:00.000Z" } as never;
+  const seconds = (iso: string) => Date.parse(iso) / 1000;
+
+  it("refuses sign-ins from before the revocation and accepts later ones", () => {
+    expect(() => assertSessionCurrent(user, seconds("2026-05-31T23:00:00Z"))).toThrow("signed out");
+    expect(() => assertSessionCurrent(user, undefined)).toThrow("signed out");
+    expect(() => assertSessionCurrent(user, seconds("2026-06-01T00:01:00Z"))).not.toThrow();
+    expect(() => assertSessionCurrent({} as never, undefined)).not.toThrow();
   });
 });

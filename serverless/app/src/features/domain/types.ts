@@ -83,6 +83,8 @@ export interface User {
   updatedAt: string;
   claimedAt?: string;
   authSubject?: string;
+  /** Tokens from sign-ins up to this time are refused. */
+  sessionsRevokedAt?: string;
 }
 
 export interface Grant {

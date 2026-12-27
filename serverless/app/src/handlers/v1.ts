@@ -7,6 +7,7 @@ import { createMailchimpService } from "../features/integrations/mailchimp-servi
 import { createOneDriveService } from "../features/integrations/onedrive-service";
 import { createSlackService } from "../features/integrations/slack-service";
 import { createSesEmailSender } from "../features/notifications/senders";
+import { createConnectionCloser } from "../features/realtime/connections";
 import { createNotificationService } from "../features/notifications/service";
 import { assertPrivateAssetAccess } from "../features/uploads/access";
 import {
@@ -36,7 +37,8 @@ const service = createAppService(
   identityService,
   mailchimpService,
   onedriveService,
-  createSesEmailSender()
+  createSesEmailSender(),
+  createConnectionCloser()
 );
 const slackService = createSlackService(appRepository);
 const uploadService = createUploadService();

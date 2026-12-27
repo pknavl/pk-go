@@ -930,10 +930,34 @@ describe("app service MVP flows", () => {
       service.patchUser(context, target.userId, { email: "New@Example.org" })
     ).resolves.toMatchObject({ signInUpdated: true, previousAddressNotified: true });
     expect(changeEmail).toHaveBeenCalledWith(target, "new@example.org");
+    expect((await repository.findUserById(target.userId))?.sessionsRevokedAt).toBeDefined();
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ toAddress: "old@example.org" }));
     await expect(
       service.patchUser(context, admin.userId, { email: "me@example.org" })
     ).rejects.toThrow("from your Profile");
+  });
+
+  it("revokes a user's sessions when their account is disabled", async () => {
+    const organizer = makeUser();
+    const target = makeUser({ userId: "user-target", email: "target@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([organizer, target].map((user) => [user.userId, user]))
+    });
+    const close = vi.fn(async () => {});
+    const service = createAppService(
+      repository,
+      undefined,
+      createIdentityStub(),
+      undefined,
+      undefined,
+      undefined,
+      close
+    );
+
+    await service.disableUserAccount(makeContext({ actor: organizer }), target.userId);
+
+    expect((await repository.findUserById(target.userId))?.sessionsRevokedAt).toBeDefined();
+    expect(close).toHaveBeenCalledWith(target.userId);
   });
 
   it("manages sponsors and site pages for the public site", async () => {
