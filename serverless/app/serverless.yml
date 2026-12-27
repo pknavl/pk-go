@@ -124,38 +124,6 @@ functions:
           path: /public/{proxy+}
           method: get
 
-  postHello:
-    handler: handlers/index.postHelloHandler
-    events:
-      - httpApi:
-          path: /hello
-          method: post
-          authorizer: cognitoAuth
-
-  getLatest:
-    handler: handlers/index.getLatestHandler
-    events:
-      - httpApi:
-          path: /hello/latest
-          method: get
-          authorizer: cognitoAuth
-
-  getMe:
-    handler: handlers/index.getMeHandler
-    events:
-      - httpApi:
-          path: /me
-          method: get
-          authorizer: cognitoAuth
-
-  getAdmin:
-    handler: handlers/index.getAdminHandler
-    events:
-      - httpApi:
-          path: /admin
-          method: get
-          authorizer: cognitoAuth
-
 resources:
   Resources:
     AppApiDomain:

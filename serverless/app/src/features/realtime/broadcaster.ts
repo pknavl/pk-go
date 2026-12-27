@@ -1,7 +1,9 @@
-import { ApiGatewayManagementApiClient, PostToConnectionCommand } from "@aws-sdk/client-apigatewaymanagementapi";
+import {
+  ApiGatewayManagementApiClient,
+  PostToConnectionCommand
+} from "@aws-sdk/client-apigatewaymanagementapi";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, ScanCommand } from "@aws-sdk/lib-dynamodb";
-import type { HelloBroadcaster } from "./contracts";
 
 const CONNECTIONS_TABLE_NAME = process.env.WS_CONNECTIONS_TABLE_NAME;
 const WS_MANAGEMENT_ENDPOINT = process.env.WS_MANAGEMENT_ENDPOINT;
@@ -19,8 +21,14 @@ const wsClient = hasWsBroadcastConfig
     })
   : undefined;
 
-export const wsBroadcaster: HelloBroadcaster = {
-  async broadcast(input) {
+export interface OutboundMessage {
+  type: string;
+  payload: unknown;
+}
+
+/** Sends a message to every open connection. */
+export const wsBroadcaster = {
+  async broadcast(message: OutboundMessage): Promise<void> {
     if (!hasWsBroadcastConfig || !ddb || !wsClient || !CONNECTIONS_TABLE_NAME) {
       return;
     }
@@ -40,14 +48,7 @@ export const wsBroadcaster: HelloBroadcaster = {
       return;
     }
 
-    const data = JSON.stringify({
-      type: "app.hello",
-      payload: {
-        message: input.message,
-        createdAt: input.createdAt,
-        username: input.username
-      }
-    });
+    const data = JSON.stringify(message);
 
     await Promise.allSettled(
       connections.map((connectionId) =>
