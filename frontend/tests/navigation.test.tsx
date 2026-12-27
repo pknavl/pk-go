@@ -17,7 +17,7 @@ describe("navigation", () => {
   it.each([
     ["organizer", [grant("organizer")], ["Home", "Tasks", "Calendar", ...organizerAreas]],
     ["admin", [grant("admin")], ["Home", "Tasks", "Calendar", ...organizerAreas]],
-    ["presenter", [grant("presenter")], ["Home", "Tasks", "Calendar", "My Presentations"]],
+    ["presenter", [grant("presenter")], ["Home", "Tasks", "Calendar", "Presentations"]],
     ["volunteer", [grant("volunteer")], ["Home", "Tasks", "Calendar"]],
     ["emcee", [grant("emcee")], ["Home", "Tasks", "Calendar"]]
   ])("shows the %s areas", async (_role, grants, expected) => {
@@ -47,7 +47,7 @@ describe("navigation", () => {
   it("loads only the data of the page being shown", async () => {
     await signInAs([grant("organizer")]);
     renderApp("/profile");
-    await heading("My Profile");
+    await heading("Profile");
 
     expect(apiMock.listExpenses).not.toHaveBeenCalled();
     expect(apiMock.listSponsors).not.toHaveBeenCalled();

@@ -287,7 +287,7 @@ export default function PresentationsPage() {
 
   return (
     <>
-      <PageHeader title="My Presentations" />
+      <PageHeader title="Presentations" />
       <Loaded resource={resource}>
         {({ events }) => {
           const selected =
