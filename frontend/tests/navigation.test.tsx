@@ -132,6 +132,37 @@ describe("navigation", () => {
     expect(await heading("Tasks")).toBeInTheDocument();
   });
 
+  it("hints at the next key after g, until a key press or click", async () => {
+    await signInAs([grant("organizer")]);
+    renderApp();
+    await heading(/Welcome/);
+    const hints = () => screen.queryAllByTestId("key-hint").map((hint) => hint.textContent);
+    const press = (key: string, repeat = false) => fireEvent.keyDown(window, { key, repeat });
+
+    press("g");
+    // One per organizer's navigation item, plus My Profile.
+    expect(hints()).toEqual(["h", "t", "c", "e", "x", "s", "u", "a", "m"]);
+    press("g", true);
+    expect(hints()).not.toEqual([]);
+
+    for (const key of ["z", "Escape", "Shift", "g"]) {
+      press(key);
+      expect(hints()).toEqual([]);
+      press("g");
+    }
+
+    fireEvent.pointerDown(document.body);
+    expect(hints()).toEqual([]);
+    // The click also ends the sequence, so this "t" goes nowhere.
+    press("t");
+    expect(screen.queryByRole("heading", { name: "Tasks" })).not.toBeInTheDocument();
+
+    press("g");
+    press("t");
+    expect(await heading("Tasks")).toBeInTheDocument();
+    expect(hints()).toEqual([]);
+  });
+
   it("contains a page that fails to render and recovers on the next page", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     // jsdom prints the expected error itself unless the event is cancelled.

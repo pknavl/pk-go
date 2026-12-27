@@ -25,6 +25,9 @@ const everyone = () => true;
 const presenters = (access: Access) => access.isPresenter;
 const organizers = (access: Access) => access.isOrganizer;
 
+/** My Profile is reached from the account menu, not the navigation list. */
+export const profileShortcut = "m";
+
 export const workspaceNav: NavItem[] = [
   { name: "Home", href: "/", icon: faHouse, shortcut: "h", show: everyone },
   { name: "Tasks", href: "/tasks", icon: faListCheck, shortcut: "t", show: everyone },

@@ -8,7 +8,7 @@ import {
   TableHeader,
   TableRow
 } from "../components/catalyst/table";
-import type { NavItem } from "./nav";
+import { NavItem, profileShortcut } from "./nav";
 
 export function ShortcutHelp({
   open,
@@ -22,7 +22,7 @@ export function ShortcutHelp({
   const shortcuts = [
     { keys: "?", description: "Open this panel" },
     ...items.map((item) => ({ keys: `g then ${item.shortcut}`, description: item.name })),
-    { keys: "g then m", description: "My Profile" },
+    { keys: `g then ${profileShortcut}`, description: "My Profile" },
     { keys: "Esc", description: "Close this panel" }
   ];
 
