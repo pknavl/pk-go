@@ -242,6 +242,9 @@ async function authorizationHeader(signInToken: string): Promise<string> {
   return `Bearer ${(await getIdToken()) ?? signInToken}`;
 }
 
+/** Fired when the API refuses a session that was ended elsewhere. */
+export const SESSION_REVOKED_EVENT = "pkgo:session-revoked";
+
 async function request<T>(input: {
   baseUrl: string;
   token: string;
@@ -260,6 +263,9 @@ async function request<T>(input: {
 
   if (!response.ok) {
     const text = await response.text();
+    if (response.status === 401 && text.includes('"SESSION_REVOKED"')) {
+      window.dispatchEvent(new Event(SESSION_REVOKED_EVENT));
+    }
     if (/"(DISPLAY_NAME_TAKEN|EMAIL_TAKEN|EMAIL_LOCKED)"/.test(text)) {
       throw new Error((JSON.parse(text) as { error: { message: string } }).error.message);
     }

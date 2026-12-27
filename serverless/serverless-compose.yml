@@ -5,6 +5,7 @@ services:
     path: app
     dependsOn:
       - infra
+      - ws
   ws:
     path: ws
     dependsOn:

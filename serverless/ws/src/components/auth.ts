@@ -22,6 +22,7 @@ interface VerifiedJwt {
   email?: string;
   username?: string;
   sub?: string;
+  auth_time?: number;
 }
 
 export async function verifyWebSocketIdentity(event: ConnectEvent) {
@@ -38,7 +39,13 @@ export async function verifyWebSocketIdentity(event: ConnectEvent) {
     throw new Error("Token missing identity claim");
   }
 
+  if (!jwt.sub) {
+    throw new Error("Token missing subject claim");
+  }
+
   return {
-    username: String(usernameClaim)
+    username: String(usernameClaim),
+    subject: jwt.sub,
+    authTime: jwt.auth_time
   };
 }

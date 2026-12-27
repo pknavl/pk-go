@@ -2,6 +2,7 @@ import { vi } from "vitest";
 
 // The stand-in for src/lib/api in component tests.
 const apiMock = {
+  SESSION_REVOKED_EVENT: "pkgo:session-revoked",
   getMe: vi.fn(async () => ({
     ok: true,
     user: {

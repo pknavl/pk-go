@@ -147,4 +147,15 @@ describe("sign in and session", () => {
     await waitFor(() => expect(apiMock.getMe).toHaveBeenCalledTimes(2));
     expect(await heading("Welcome, Alex Organizer")).toBeInTheDocument();
   });
+
+  it("returns to sign-in when the API reports the session revoked", async () => {
+    renderApp();
+    await heading("Welcome, Alex Organizer");
+
+    act(() => void window.dispatchEvent(new Event("pkgo:session-revoked")));
+
+    expect(await heading("Sign in to your account")).toBeInTheDocument();
+    expect(screen.getByText("You've been signed out; sign in again")).toBeInTheDocument();
+    expect(authMock.logout).toHaveBeenCalled();
+  });
 });

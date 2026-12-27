@@ -10,7 +10,7 @@ import {
 } from "react";
 import { Access, getAccess } from "../lib/access";
 import { configureAmplify } from "../lib/amplify";
-import { CurrentMeResponse, getMe } from "../lib/api";
+import { CurrentMeResponse, getMe, SESSION_REVOKED_EVENT } from "../lib/api";
 import { getSessionIdentity, logout, SessionIdentity } from "../lib/auth";
 import { getConfig } from "../lib/config";
 import { errorMessage } from "../lib/format";
@@ -68,6 +68,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    // Clearing Cognito's stored tokens stops a reload from restoring the session.
+    const revoked = () => {
+      void logout()
+        .catch(() => {})
+        .finally(() => reset("You've been signed out; sign in again"));
+    };
+    window.addEventListener(SESSION_REVOKED_EVENT, revoked);
+
     void (async () => {
       try {
         await load(await getSessionIdentity());
@@ -78,7 +86,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     })();
 
-    return stopListening;
+    return () => {
+      window.removeEventListener(SESSION_REVOKED_EVENT, revoked);
+      stopListening();
+    };
   }, [load, reset]);
 
   const value = useMemo<AuthValue>(

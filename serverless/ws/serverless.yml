@@ -12,6 +12,7 @@ provider:
   stage: ${opt:stage, 'dev'}
   environment:
     WS_CONNECTIONS_TABLE_NAME: ${cf:${self:custom.infraServiceName}-${self:provider.stage}.WsConnectionsTableName}
+    APP_TABLE_NAME: ${cf:${self:custom.infraServiceName}-${self:provider.stage}.AppDataTableName}
     COGNITO_USER_POOL_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/cognito/user-pool-id}
     COGNITO_APP_CLIENT_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/cognito/app-client-id}
     APIGW_CERTIFICATE_ARN: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/acm/apigw-certificate-arn}
@@ -24,6 +25,11 @@ provider:
             - dynamodb:DeleteItem
           Resource:
             - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.WsConnectionsTableName}
+        - Effect: Allow
+          Action:
+            - dynamodb:Scan
+          Resource:
+            - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.AppDataTableName}
         - Effect: Allow
           Action:
             - ssm:GetParameter

@@ -159,6 +159,21 @@ export function createIdentityService(): IdentityService {
     }
   }
 
+  // Best effort: the change that calls for it has already been made, and the API
+  // refuses the old tokens by itself.
+  async function endSessions(email: string): Promise<void> {
+    try {
+      await client.send(
+        new AdminUserGlobalSignOutCommand({
+          UserPoolId: COGNITO_USER_POOL_ID,
+          Username: email
+        })
+      );
+    } catch (error) {
+      console.error("Could not revoke Cognito sessions", error);
+    }
+  }
+
   async function syncGroups(email: string, desiredGroups: string[]): Promise<IdentitySyncResult> {
     const cognitoUser = await lookupUser(email);
     if (!cognitoUser) {
@@ -268,17 +283,7 @@ export function createIdentityService(): IdentityService {
         throw error;
       }
 
-      try {
-        await client.send(
-          new AdminUserGlobalSignOutCommand({
-            UserPoolId: COGNITO_USER_POOL_ID,
-            Username: email
-          })
-        );
-      } catch (error) {
-        // The address has already moved, so the app's record must still follow.
-        console.error("Could not end sessions after an email change", error);
-      }
+      await endSessions(email);
 
       return true;
     },
@@ -388,6 +393,8 @@ export function createIdentityService(): IdentityService {
           Username: email
         })
       );
+      // Otherwise enabling the account again would revive the old sessions.
+      await endSessions(email);
 
       return {
         ...account,
