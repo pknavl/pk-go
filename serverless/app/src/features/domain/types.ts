@@ -66,6 +66,8 @@ export interface MailingListPreferences {
 export interface User {
   userId: string;
   displayName: string;
+  firstName?: string;
+  lastName?: string;
   pronouns?: string;
   photoUrl?: string;
   email?: string;

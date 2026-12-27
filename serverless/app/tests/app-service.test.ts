@@ -828,6 +828,24 @@ describe("app service MVP flows", () => {
     ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
+  it("saves name parts, normalizes the phone and rejects a bad number", async () => {
+    const actor = makeUser({ userId: "user-me", email: "me@example.org" });
+    const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });
+    const saveUser = vi.spyOn(repository, "saveUser");
+    const service = createAppService(repository);
+    const context = makeContext({ actor });
+
+    await service.patchMe(context, { firstName: "Sam", lastName: "", phone: "(828) 555-0123" });
+    expect(saveUser).toHaveBeenCalledWith(
+      expect.objectContaining({ firstName: "Sam", lastName: undefined, phone: "+18285550123" })
+    );
+
+    await expect(service.patchMe(context, { phone: "12345" })).rejects.toThrow("10-digit");
+    await expect(service.patchMe(context, { phone: "+44 20 7946 0958" })).rejects.toThrow(
+      "10-digit"
+    );
+  });
+
   it("manages sponsors and site pages for the public site", async () => {
     const organizer = makeUser();
     const repository = createMemoryRepository({

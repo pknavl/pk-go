@@ -14,6 +14,7 @@ import {
   TableRow
 } from "../components/catalyst/table";
 import { EmptyState, FormDialog, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
+import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { useDirectory } from "../hooks/useDirectory";
@@ -32,6 +33,10 @@ export default function UsersPage() {
   const query = search.trim().toLowerCase();
 
   async function submit() {
+    if (!isAcceptablePhone(form.phone)) {
+      return;
+    }
+
     let userId = "";
     const created = await run(async () => {
       const result = await createUser({
@@ -122,7 +127,7 @@ export default function UsersPage() {
         onClose={() => setCreating(false)}
         title="New user"
         submitLabel="Create User"
-        busy={busy}
+        busy={busy || !isAcceptablePhone(form.phone)}
         onSubmit={() => void submit()}
       >
         <Field>
@@ -140,14 +145,10 @@ export default function UsersPage() {
             onChange={(e) => setForm({ ...form, displayName: e.target.value })}
           />
         </Field>
-        <Field>
-          <Label>Phone</Label>
-          <Input
-            type="tel"
-            value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
-          />
-        </Field>
+        <PhoneField
+          value={form.phone}
+          onChange={(phone) => setForm((current) => ({ ...current, phone }))}
+        />
       </FormDialog>
     </>
   );

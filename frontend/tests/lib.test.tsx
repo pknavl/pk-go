@@ -1,3 +1,4 @@
+import { formatPhone, isPhone } from "../src/lib/contact";
 import { describe, expect, it } from "vitest";
 import type { TaskRecord } from "../src/lib/api";
 import { monthDays, rollUpTasks } from "../src/lib/calendar";
@@ -129,4 +130,20 @@ describe("bio sanitizing", () => {
       "<p>Hi</p>"
     );
   });
+});
+
+describe("North American phone numbers", () => {
+  it.each(["8285550123", "(828) 555-0123", "828.555.0123", "+1 828 555 0123", "1-828-555-0123"])(
+    "formats %s",
+    (typed) => {
+      expect(formatPhone(typed)).toBe("828-555-0123");
+    }
+  );
+
+  it.each(["555-0123", "+44 20 7946 0958", "+828 555 0123", "128-555-0123", "828-555-012a"])(
+    "rejects %s",
+    (typed) => {
+      expect(isPhone(typed)).toBe(false);
+    }
+  );
 });

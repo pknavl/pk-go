@@ -12,6 +12,8 @@ export interface SocialLinksRecord {
 export interface UserRecord {
   userId: string;
   displayName: string;
+  firstName?: string;
+  lastName?: string;
   email?: string;
   phone?: string;
   phoneConfirmedAt?: string;
