@@ -340,6 +340,7 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
 
 function createIdentityStub(): IdentityService {
   return {
+    changeEmail: vi.fn(async () => true),
     syncUser: vi.fn(async (_user: User, grants: Grant[]) => ({
       accountExists: true,
       groups: Array.from(new Set(grants.map((grant: Grant) => grant.role))).sort()
@@ -869,6 +870,70 @@ describe("app service MVP flows", () => {
 
     await service.syncMyEmail({ ...context, verifiedEmail: "new@example.org" });
     expect(saveUser).toHaveBeenCalledWith(expect.objectContaining({ email: "new@example.org" }));
+  });
+
+  it("stops organizers changing the email of an active account", async () => {
+    const organizer = makeUser();
+    const signedIn = makeUser({ userId: "user-signed-in", email: "in@example.org" });
+    signedIn.authSubject = "sub-1";
+    const invited = makeUser({ userId: "user-invited", email: "invited@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([organizer, signedIn, invited].map((user) => [user.userId, user]))
+    });
+    const getAccount = vi.fn(async () => ({
+      groups: [],
+      accountExists: true,
+      userStatus: "CONFIRMED"
+    }));
+    const service = createAppService(repository, undefined, {
+      getAccount,
+      changeEmail: vi.fn(async () => true)
+    } as never);
+    const context = makeContext({ actor: organizer });
+    const change = (userId: string) =>
+      service.patchUser(context, userId, { email: "new@example.org" });
+
+    await expect(change("user-signed-in")).rejects.toThrow("Only an administrator");
+    await expect(change("user-invited")).rejects.toThrow("Only an administrator");
+
+    getAccount.mockResolvedValue({
+      groups: [],
+      accountExists: true,
+      userStatus: "FORCE_CHANGE_PASSWORD"
+    });
+    await expect(change("user-invited")).resolves.toMatchObject({
+      user: { email: "new@example.org" }
+    });
+  });
+
+  it("lets an admin move another user's sign-in email and tells the old address", async () => {
+    const admin = makeUser();
+    const target = makeUser({ userId: "user-target", email: "old@example.org" });
+    target.authSubject = "sub-1";
+    const repository = createMemoryRepository({
+      users: new Map([admin, target].map((user) => [user.userId, user]))
+    });
+    const changeEmail = vi.fn(async () => true);
+    const send = vi.fn(async () => ({ ok: true }));
+    const service = createAppService(
+      repository,
+      undefined,
+      { changeEmail } as never,
+      undefined,
+      undefined,
+      { isConfigured: () => true, send }
+    );
+    const context = makeContext({ actor: admin });
+    context.grants = [{ ...context.grants[0]!, kind: "org", role: "admin" }];
+
+    await expect(
+      service.patchUser(context, target.userId, { email: "New@Example.org" })
+    ).resolves.toMatchObject({ signInUpdated: true, previousAddressNotified: true });
+    expect(changeEmail).toHaveBeenCalledWith(target, "new@example.org");
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ toAddress: "old@example.org" }));
+    await expect(
+      service.patchUser(context, admin.userId, { email: "me@example.org" })
+    ).rejects.toThrow("from your Profile");
   });
 
   it("manages sponsors and site pages for the public site", async () => {

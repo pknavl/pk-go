@@ -17,12 +17,13 @@ import {
 } from "../components/catalyst/table";
 import { Text } from "../components/catalyst/text";
 import { Textarea } from "../components/catalyst/textarea";
-import { Icon, Loaded, PageHeader, Panel, StatusBadge } from "../components/ui";
+import { FormDialog, Icon, Loaded, PageHeader, Panel, StatusBadge } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
 import {
   addUserComment,
+  changeUserEmail,
   disableUserAccount,
   enableUserAccount,
   getUser,
@@ -35,6 +36,7 @@ import {
   revokeGrant
 } from "../lib/api";
 import { formatDate, formatDateTime, fromExpiryInput } from "../lib/dates";
+import { isEmail } from "../lib/contact";
 import { label } from "../lib/format";
 
 type GrantKind = "org" | "event" | "standing";
@@ -50,11 +52,13 @@ function newGrant(kind: GrantKind = "org") {
 }
 
 function UserDetail({ userId }: { userId: string }) {
-  const { api } = useSignedIn();
+  const { api, access } = useSignedIn();
   const directory = useDirectory();
   const { busy, run } = useAction();
   const [grant, setGrant] = useState(newGrant);
   const [comment, setComment] = useState("");
+  /** The address being typed, while the change dialog is open. */
+  const [newEmail, setNewEmail] = useState<string | null>(null);
   const resource = useResource(async () => {
     const [user, comments, account, events] = await Promise.all([
       getUser({ ...api, userId }),
@@ -85,6 +89,11 @@ function UserDetail({ userId }: { userId: string }) {
         const eventName = (id: string) => events.find((e) => e.eventId === id)?.name ?? id;
         const eventId = grant.eventId || events[0]?.eventId || "";
         const disabled = account.enabled === false;
+        const active =
+          Boolean(user.authSubject) ||
+          (account.accountExists && account.userStatus !== "FORCE_CHANGE_PASSWORD");
+        // Your own address is changed, and verified, on your Profile.
+        const mayChangeEmail = userId !== access.userId && (access.isAdmin || !active);
 
         return (
           <>
@@ -151,8 +160,54 @@ function UserDetail({ userId }: { userId: string }) {
                   >
                     {disabled ? "Enable Sign-In" : "Disable Sign-In"}
                   </Button>
+                  {mayChangeEmail ? (
+                    <Button outline disabled={busy} onClick={() => setNewEmail("")}>
+                      Change Email
+                    </Button>
+                  ) : null}
                 </div>
               </Panel>
+
+              <FormDialog
+                open={newEmail !== null}
+                onClose={() => setNewEmail(null)}
+                title="Change email"
+                submitLabel="Save Email"
+                busy={busy || !isEmail(newEmail ?? "")}
+                onSubmit={() => {
+                  if (!isEmail(newEmail ?? "")) {
+                    return;
+                  }
+
+                  void change(async () => {
+                    const email = newEmail!.trim().toLowerCase();
+                    const result = await changeUserEmail({ ...api, userId, email });
+                    setNewEmail(null);
+                    if (!result.signInUpdated) {
+                      return `Email changed to ${email}`;
+                    }
+                    return `${user.displayName} now signs in with ${email}. ${
+                      result.previousAddressNotified
+                        ? "The old address was notified."
+                        : "The old address could not be notified."
+                    }`;
+                  });
+                }}
+              >
+                <Text>
+                  This is the address {user.displayName} signs in with. Check that it is theirs:
+                  whoever reads that mailbox can get into the account.
+                </Text>
+                <Field>
+                  <Label>New email</Label>
+                  <Input
+                    type="email"
+                    required
+                    value={newEmail ?? ""}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                  />
+                </Field>
+              </FormDialog>
 
               <Panel title="Grants">
                 <Table>

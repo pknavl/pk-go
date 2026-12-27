@@ -31,6 +31,7 @@ export interface UserRecord {
   createdBy: string;
   updatedAt: string;
   claimedAt?: string;
+  authSubject?: string;
 }
 
 export interface GrantRecord {
@@ -259,7 +260,7 @@ async function request<T>(input: {
 
   if (!response.ok) {
     const text = await response.text();
-    if (/"(DISPLAY_NAME_TAKEN|EMAIL_TAKEN)"/.test(text)) {
+    if (/"(DISPLAY_NAME_TAKEN|EMAIL_TAKEN|EMAIL_LOCKED)"/.test(text)) {
       throw new Error((JSON.parse(text) as { error: { message: string } }).error.message);
     }
     throw new Error(
@@ -1010,4 +1011,19 @@ export function checkMyEmail(input: { baseUrl: string; token: string; email: str
 /** Records the address Cognito has verified, as carried by a fresh ID token. */
 export function syncMyEmail(input: { baseUrl: string; token: string }) {
   return request<{ ok: true }>({ ...input, path: "/v1/me/email", method: "POST" });
+}
+
+export function changeUserEmail(input: {
+  baseUrl: string;
+  token: string;
+  userId: string;
+  email: string;
+}) {
+  return request<{ ok: true; signInUpdated?: boolean; previousAddressNotified?: boolean }>({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: `/v1/users/${input.userId}`,
+    method: "PATCH",
+    body: { email: input.email }
+  });
 }
