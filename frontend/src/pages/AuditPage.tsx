@@ -49,10 +49,7 @@ export default function AuditPage() {
 
   return (
     <>
-      <PageHeader
-        title="Audit Log"
-        description="Write history for a user, event, grant, task, session or presenter record."
-      />
+      <PageHeader title="Audit Log" />
       <form
         className="mb-8 flex flex-wrap items-end gap-4"
         onSubmit={(submitted) => {

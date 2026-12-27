@@ -41,7 +41,7 @@ export const workspaceNav: NavItem[] = [
 export const organizerNav: NavItem[] = [
   { name: "Events", href: "/events", icon: faTicket, shortcut: "e", show: organizers },
   { name: "Expenses", href: "/expenses", icon: faReceipt, shortcut: "x", show: organizers },
-  { name: "Public Site", href: "/site", icon: faGlobe, shortcut: "s", show: organizers },
+  { name: "Website", href: "/site", icon: faGlobe, shortcut: "s", show: organizers },
   { name: "Users & Access", href: "/users", icon: faUsers, shortcut: "u", show: organizers },
   { name: "Audit Log", href: "/audit", icon: faClockRotateLeft, shortcut: "a", show: organizers }
 ];

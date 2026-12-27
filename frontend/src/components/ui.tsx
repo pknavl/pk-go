@@ -10,7 +10,7 @@ import { Badge } from "./catalyst/badge";
 import { Button } from "./catalyst/button";
 import { Dialog, DialogActions, DialogBody, DialogTitle } from "./catalyst/dialog";
 import { Field, Label } from "./catalyst/fieldset";
-import { Heading, Subheading } from "./catalyst/heading";
+import { Subheading } from "./catalyst/heading";
 import { Link } from "./catalyst/link";
 import { Text } from "./catalyst/text";
 
@@ -29,9 +29,9 @@ export function PageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-zinc-950/10 pb-6 dark:border-white/10">
+    <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-zinc-950/10 pb-6 dark:border-white/10">
       <div className="min-w-0">
-        <Heading>{title}</Heading>
+        <h1 className="text-3xl/10 font-bold tracking-tight text-accent sm:text-4xl/11">{title}</h1>
         {description ? <Text className="mt-1">{description}</Text> : null}
       </div>
       {children ? <div className="flex flex-wrap gap-3">{children}</div> : null}

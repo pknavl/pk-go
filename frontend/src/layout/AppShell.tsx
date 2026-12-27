@@ -110,8 +110,13 @@ function SidebarContent({
         <div className={clsx("flex items-center gap-3", collapsed && "flex-col")}>
           <Logo />
           {collapsed ? null : (
-            <span className={clsx("min-w-0 flex-1 text-sm/5 font-semibold", !onToggle && "pr-10")}>
-              PechaKucha Night Operations
+            <span
+              className={clsx(
+                "min-w-0 flex-1 text-xl/6 font-bold text-accent",
+                !onToggle && "pr-10"
+              )}
+            >
+              PK GO
             </span>
           )}
           {onToggle ? (
@@ -246,7 +251,7 @@ export function AppShell() {
           <Icon icon={faBars} />
         </Button>
         <Logo className="size-8" />
-        <span className="truncate text-sm font-semibold">PechaKucha Night Operations</span>
+        <span className="truncate text-lg font-bold text-accent">PK GO</span>
       </header>
 
       <main

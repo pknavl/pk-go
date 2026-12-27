@@ -46,7 +46,7 @@ export default function TasksPage() {
 
   return (
     <>
-      <PageHeader title="Tasks" description="Filter by owner, event, status or words.">
+      <PageHeader title="Tasks">
         {access.isOrganizer ? (
           <Button onClick={() => setCreating(true)} disabled={!workspace.data?.events.length}>
             <Icon icon={faPlus} />

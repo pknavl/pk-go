@@ -9,7 +9,7 @@ const navNames = () =>
     .getAllByRole("link")
     .map((link) => link.textContent);
 
-const organizerAreas = ["Events", "Expenses", "Public Site", "Users & Access", "Audit Log"];
+const organizerAreas = ["Events", "Expenses", "Website", "Users & Access", "Audit Log"];
 
 describe("navigation", () => {
   beforeEach(resetMocks);
