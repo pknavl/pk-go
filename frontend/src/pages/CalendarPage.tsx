@@ -310,7 +310,7 @@ export default function CalendarPage() {
 
   return (
     <>
-      <PageHeader title="Calendar" description="Events, sessions and task due dates.">
+      <PageHeader title="Calendar">
         <Button outline aria-label="Previous month" onClick={() => move(-1)}>
           <Icon icon={faChevronLeft} />
         </Button>

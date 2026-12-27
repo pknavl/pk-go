@@ -19,7 +19,7 @@ export default function HomePage() {
     <>
       <PageHeader
         title={`Welcome, ${me.user.displayName}`}
-        description="Your open tasks and what's coming up."
+        description="Your open tasks and what's coming up"
       />
       <Loaded resource={workspace}>
         {({ events, tasks, nameFor, failedEventCount }) => {

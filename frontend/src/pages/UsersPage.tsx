@@ -59,7 +59,7 @@ export default function UsersPage() {
 
   return (
     <>
-      <PageHeader title="Users & Access" description="Accounts, invitations, grants and notes.">
+      <PageHeader title="Users & Access">
         <Button onClick={() => setCreating(true)}>
           <Icon icon={faPlus} />
           New user

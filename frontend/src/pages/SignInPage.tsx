@@ -112,7 +112,7 @@ export default function SignInPage() {
       <form onSubmit={submit} className="w-full max-w-sm">
         <div className="mb-8 flex items-center gap-3">
           <Logo className="size-12" />
-          <p className="text-sm/5 font-semibold">PechaKucha Night Operations</p>
+          <p className="text-xl/6 font-bold text-accent">PK GO</p>
         </div>
         <Heading>Sign in to your account</Heading>
         <Text className="mt-2" role="status">

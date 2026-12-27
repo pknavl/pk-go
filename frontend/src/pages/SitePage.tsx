@@ -283,10 +283,7 @@ function Pages() {
 export default function SitePage() {
   return (
     <>
-      <PageHeader
-        title="Public Site"
-        description="Sponsors and pages shown on the public website."
-      />
+      <PageHeader title="Website" />
       <div className="space-y-6">
         <Sponsors />
         <Pages />

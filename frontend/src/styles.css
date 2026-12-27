@@ -1,7 +1,18 @@
 @import "tailwindcss";
 
+/* The accent is a lighter blue in dark mode to stay legible. */
+@theme {
+  --color-accent: #2563eb;
+}
+
 :root {
   color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-accent: #60a5fa;
+  }
 }
 
 body {

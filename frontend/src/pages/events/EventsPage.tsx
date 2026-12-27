@@ -71,7 +71,7 @@ export default function EventsPage() {
 
   return (
     <>
-      <PageHeader title="Events" description="Choose an event to manage it.">
+      <PageHeader title="Events">
         <Button onClick={() => setCreating(true)}>
           <Icon icon={faPlus} />
           New event

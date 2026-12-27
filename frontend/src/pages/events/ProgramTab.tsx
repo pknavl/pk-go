@@ -33,7 +33,7 @@ export default function ProgramTab() {
   return (
     <Panel
       title="Public program"
-      description={`Controls what appears for this event on the public site. ${
+      description={`Controls what appears for this event on the website. ${
         event.programPublishedAt
           ? `Published ${formatDateTime(event.programPublishedAt)}.`
           : "Not published yet."
@@ -101,9 +101,7 @@ export default function ProgramTab() {
               onClick={() =>
                 save(
                   { programPublished: !event.programPublishedAt },
-                  event.programPublishedAt
-                    ? "Program unpublished"
-                    : "Program published to public site"
+                  event.programPublishedAt ? "Program unpublished" : "Program published to website"
                 )
               }
             >

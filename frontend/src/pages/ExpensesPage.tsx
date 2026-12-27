@@ -117,7 +117,7 @@ export default function ExpensesPage() {
 
   return (
     <>
-      <PageHeader title="Expenses" description="Record spending and track reimbursements.">
+      <PageHeader title="Expenses">
         <Button outline disabled={busy} onClick={() => download("csv")}>
           <Icon icon={faFileCsv} />
           Export CSV
