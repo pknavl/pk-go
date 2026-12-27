@@ -224,6 +224,9 @@ data "aws_iam_policy_document" "presenter_uploads_public_read" {
 resource "aws_s3_bucket_policy" "presenter_uploads" {
   bucket = aws_s3_bucket.presenter_uploads.id
   policy = data.aws_iam_policy_document.presenter_uploads_public_read.json
+
+  # A new bucket blocks public policies until the access block above has been applied.
+  depends_on = [aws_s3_bucket_public_access_block.presenter_uploads]
 }
 
 # The browser uploads directly to S3 with presigned PUT URLs from the app,
