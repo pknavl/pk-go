@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { NavItem, profileShortcut } from "./nav";
+import type { NavItem } from "./nav";
 
 /**
  * "?" for help and "g then <key>" to change page.
@@ -52,10 +52,7 @@ export function useShortcuts(items: NavItem[], openHelp: () => void) {
       if (chord.current) {
         setChord(false);
         const key = event.key.toLowerCase();
-        const href =
-          key === profileShortcut
-            ? "/profile"
-            : latest.current.items.find((i) => i.shortcut === key)?.href;
+        const href = latest.current.items.find((i) => i.shortcut === key)?.href;
         if (href) {
           void navigate(href);
         }

@@ -3,12 +3,14 @@ import {
   faAddressBook,
   faCalendarDays,
   faClockRotateLeft,
+  faGear,
   faGlobe,
   faHouse,
   faListCheck,
   faPersonChalkboard,
   faReceipt,
   faTicket,
+  faUser,
   faUsers
 } from "@fortawesome/free-solid-svg-icons";
 import type { Access } from "../lib/access";
@@ -25,9 +27,6 @@ export interface NavItem {
 const everyone = () => true;
 const presenters = (access: Access) => access.isPresenter;
 const organizers = (access: Access) => access.isOrganizer;
-
-/** My Profile is reached from the account menu, not the navigation list. */
-export const profileShortcut = "m";
 
 export const workspaceNav: NavItem[] = [
   { name: "Home", href: "/", icon: faHouse, shortcut: "h", show: everyone },
@@ -49,4 +48,10 @@ export const organizerNav: NavItem[] = [
   { name: "Contacts", href: "/contacts", icon: faAddressBook, shortcut: "c", show: organizers },
   { name: "Users & Access", href: "/users", icon: faUsers, shortcut: "u", show: organizers },
   { name: "Audit Log", href: "/audit", icon: faClockRotateLeft, shortcut: "l", show: organizers }
+];
+
+/** Reached from the account menu, not the navigation list. */
+export const accountNav: NavItem[] = [
+  { name: "My Profile", href: "/profile", icon: faUser, shortcut: "p", show: everyone },
+  { name: "Settings", href: "/settings", icon: faGear, shortcut: "s", show: everyone }
 ];

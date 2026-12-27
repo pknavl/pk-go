@@ -4,7 +4,6 @@ import {
   faBars,
   faKeyboard,
   faRightFromBracket,
-  faUser,
   faXmark
 } from "@fortawesome/free-solid-svg-icons";
 import * as Headless from "@headlessui/react";
@@ -37,7 +36,7 @@ import { Logo } from "../components/Logo";
 import { useToast } from "../components/toast";
 import { Icon, Loading } from "../components/ui";
 import { UserAvatar } from "../components/UserAvatar";
-import { NavItem, organizerNav, profileShortcut, workspaceNav } from "./nav";
+import { accountNav, NavItem, organizerNav, workspaceNav } from "./nav";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { useShortcuts } from "./useShortcuts";
 
@@ -52,7 +51,7 @@ function readCollapsed(): boolean {
 }
 
 /** The key that follows "g" to reach the target it sits on. */
-function KeyHint({ letter, collapsed }: { letter: string; collapsed: boolean }) {
+function KeyHint({ letter, collapsed }: { letter: string; collapsed?: boolean }) {
   return (
     <kbd
       aria-hidden="true"
@@ -168,10 +167,27 @@ function SidebarContent({
         <SidebarSpacer />
       </SidebarBody>
 
-      <SidebarFooter className={collapsed ? "!px-2" : undefined}>
+      <SidebarFooter className={clsx("relative", collapsed && "!px-2")}>
+        {/* The account pages share one button, so their hints are named. */}
+        {showHints ? (
+          <ul
+            aria-hidden="true"
+            className={clsx(
+              "absolute bottom-full z-10 mb-1 w-44 space-y-2 rounded-lg bg-white p-3 text-sm font-medium shadow-lg ring-1 ring-zinc-950/10 dark:bg-zinc-800 dark:ring-white/10",
+              collapsed ? "left-2" : "left-4"
+            )}
+          >
+            {accountNav.map((item) => (
+              <li key={item.href} className="flex items-center gap-3">
+                {item.name}
+                <KeyHint letter={item.shortcut} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <Dropdown>
           <DropdownButton as={SidebarItem} aria-label="Account menu">
-            <span className="flex min-w-0 flex-1 items-center gap-3">
+            <span className="flex min-w-0 items-center gap-3">
               <UserAvatar src={me.user.photoUrl} className={collapsed ? "size-8" : undefined} />
               <span className={clsx("min-w-0 text-left", collapsed && "sr-only")}>
                 <span className="block truncate text-sm/5 font-medium">{me.user.displayName}</span>
@@ -179,14 +195,15 @@ function SidebarContent({
                   {me.user.email}
                 </span>
               </span>
-              {showHints ? <KeyHint letter={profileShortcut} collapsed={collapsed} /> : null}
             </span>
           </DropdownButton>
           <DropdownMenu className="min-w-60 z-50" anchor="top start">
-            <DropdownItem href="/profile">
-              <Icon icon={faUser} />
-              <DropdownLabel>My Profile</DropdownLabel>
-            </DropdownItem>
+            {accountNav.map((item) => (
+              <DropdownItem key={item.href} href={item.href}>
+                <Icon icon={item.icon} />
+                <DropdownLabel>{item.name}</DropdownLabel>
+              </DropdownItem>
+            ))}
             <DropdownItem onClick={onShortcuts}>
               <Icon icon={faKeyboard} />
               <DropdownLabel>Keyboard shortcuts</DropdownLabel>
@@ -209,7 +226,9 @@ export function AppShell() {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const items = [...workspaceNav, ...organizerNav].filter((item) => item.show(access));
+  const items = [...workspaceNav, ...organizerNav, ...accountNav].filter((item) =>
+    item.show(access)
+  );
   const openHelp = () => {
     setDrawerOpen(false);
     setHelpOpen(true);

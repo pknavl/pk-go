@@ -140,8 +140,8 @@ describe("navigation", () => {
     const press = (key: string, repeat = false) => fireEvent.keyDown(window, { key, repeat });
 
     press("g");
-    // One per organizer's navigation item, plus My Profile.
-    expect(hints()).toEqual(["h", "t", "a", "e", "x", "w", "c", "u", "l", "m"]);
+    // The organizer's navigation items, then the account pages.
+    expect(hints()).toEqual(["h", "t", "a", "e", "x", "w", "c", "u", "l", "p", "s"]);
     press("g", true);
     expect(hints()).not.toEqual([]);
 
