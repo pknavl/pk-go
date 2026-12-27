@@ -114,7 +114,7 @@ describe("navigation", () => {
     fireEvent.keyDown(window, { key: "?" });
     const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
 
-    expect(within(dialog).getByText("g then p")).toBeInTheDocument();
+    expect(within(dialog).getByText("g then r")).toBeInTheDocument();
     expect(within(dialog).queryByText("g then u")).not.toBeInTheDocument();
   });
 
@@ -141,7 +141,7 @@ describe("navigation", () => {
 
     press("g");
     // One per organizer's navigation item, plus My Profile.
-    expect(hints()).toEqual(["h", "t", "c", "e", "x", "s", "u", "a", "m"]);
+    expect(hints()).toEqual(["h", "t", "a", "e", "x", "w", "u", "l", "m"]);
     press("g", true);
     expect(hints()).not.toEqual([]);
 
