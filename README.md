@@ -82,7 +82,7 @@ This repository uses two infrastructure-as-code systems that manage separate res
 
 ### Terraform: account and environment infrastructure
 
-- `scripts/bootstrap-account.sh` creates only the remote Terraform state bucket and lock table in an AWS account.
+- `scripts/bootstrap-account.sh` creates only the remote Terraform state bucket in an AWS account.
 - `infra/terraform/bootstrap` creates account-level deployment prerequisites, including the GitHub Actions OIDC role. It does not create the application's DynamoDB tables or Lambda services.
 - `infra/terraform/org` manages organization-level DNS access and related Route 53 resources.
 - `infra/terraform/dev` and `infra/terraform/prod` call the shared `infra/terraform/main` module to create environment resources such as Cognito, uploads/frontend S3 buckets, CloudFront, certificates, and SSM parameters.
@@ -135,9 +135,8 @@ scripts/bootstrap-account.sh --account prod --project pk-go --region us-east-2
 This creates only:
 
 - Terraform state bucket
-- Terraform lock table (DynamoDB - only used by checkouts from before S3 lockfile locking)
 
-State is locked with an S3 lockfile (`use_lockfile` in each root's `backend.tf`), which needs Terraform 1.11 or newer. In a working directory last initialized with a DynamoDB lock table, add `-reconfigure` to the next `terraform init`.
+State is locked with an S3 lockfile (`use_lockfile` in each root's `backend.tf`), which needs Terraform 1.11 or newer.
 
 ### 4) Bootstrap Terraform in Each Account
 
@@ -304,7 +303,7 @@ The `AWS_PROFILE` value is the name of an AWS CLI profile configured for the dev
 
 ## Initial App Administrator (After Deployment)
 
-This is **not** the infrastructure `bootstrap` step above. Infrastructure bootstrap creates Terraform state/lock resources and deployment roles. Initial app-admin provisioning happens only after Terraform and all Serverless Compose services have deployed, because it writes application records to the app DynamoDB table.
+This is **not** the infrastructure `bootstrap` step above. Infrastructure bootstrap creates the Terraform state bucket and deployment roles. Initial app-admin provisioning happens only after Terraform and all Serverless Compose services have deployed, because it writes application records to the app DynamoDB table.
 
 The app uses Cognito to authenticate people, but DynamoDB `Grant` records are the authorization source of truth. Cognito group membership by itself does not grant app-admin access. This one-time operator command creates the app `User`, organization-level `admin` `Grant`, audit record, and matching Cognito account/group membership. Cognito sends an invitation; no password is passed on the command line.
 

@@ -8,7 +8,7 @@ SSM parameter paths listed here are suffixes under `/${PROJECT_SLUG}/${stage}` u
 
 Terraform and Serverless Framework Compose manage separate resource groups:
 
-- `scripts/bootstrap-account.sh` creates the remote Terraform state bucket and lock table.
+- `scripts/bootstrap-account.sh` creates the remote Terraform state bucket.
 - `infra/terraform/bootstrap` creates account-level prerequisites such as GitHub OIDC deployment roles. It does not create application resources.
 - `infra/terraform/org` manages organization-level DNS access and related resources.
 - `infra/terraform/dev` and `infra/terraform/prod` invoke `infra/terraform/main` to create environment resources such as Cognito, frontend and uploads buckets, CloudFront, certificates, and SSM parameters.
