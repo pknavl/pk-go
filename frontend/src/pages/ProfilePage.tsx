@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
-import { Badge } from "../components/catalyst/badge";
 import { Button } from "../components/catalyst/button";
 import { Field, FieldGroup, Label } from "../components/catalyst/fieldset";
 import { Input } from "../components/catalyst/input";
@@ -8,7 +7,6 @@ import { PageHeader, Panel } from "../components/ui";
 import { UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { patchMe } from "../lib/api";
-import { label } from "../lib/format";
 
 export default function ProfilePage() {
   const { me, api } = useSignedIn();
@@ -27,14 +25,7 @@ export default function ProfilePage() {
 
   return (
     <>
-      <PageHeader title="Profile">
-        {me.grants.map((grant) => (
-          <Badge key={grant.grantId}>
-            {label(grant.role)}
-            {grant.kind === "org" ? "" : ` (${grant.kind})`}
-          </Badge>
-        ))}
-      </PageHeader>
+      <PageHeader title="Profile" />
 
       <div className="max-w-xl">
         <Panel title="Details">
