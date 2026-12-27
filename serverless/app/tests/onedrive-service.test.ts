@@ -61,13 +61,14 @@ function createGraphStub(state: {
 
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
+    const parsedUrl = new URL(url);
     const method = init?.method ?? "GET";
     const body = typeof init?.body === "string" && init.body.startsWith("{")
       ? JSON.parse(init.body)
       : init?.body;
     calls.push({ url, method, body });
 
-    if (url.includes("login.microsoftonline.com")) {
+    if (parsedUrl.hostname === "login.microsoftonline.com") {
       return new Response(JSON.stringify({ access_token: "token-abc", expires_in: 3600 }), {
         status: 200
       });
