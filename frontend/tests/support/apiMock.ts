@@ -273,6 +273,11 @@ const apiMock = {
   })),
   checkMyEmail: vi.fn(async () => ({ ok: true })),
   syncMyEmail: vi.fn(async () => ({ ok: true })),
+  changeUserEmail: vi.fn(async () => ({
+    ok: true,
+    signInUpdated: true,
+    previousAddressNotified: true
+  })),
   patchTask: vi.fn(async () => ({ ok: true })),
   listUsers: vi.fn(async () => ({
     ok: true,

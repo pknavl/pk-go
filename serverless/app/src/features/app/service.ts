@@ -14,7 +14,8 @@ import {
   requireAdmin,
   requireEventAccess,
   requireOrganizer,
-  requireOwnerOrOrganizer
+  requireOwnerOrOrganizer,
+  hasOrgRole
 } from "../auth/access";
 import type { IdentityService } from "../auth/identity";
 import type { AppRepository } from "../data/repository";
@@ -29,6 +30,7 @@ import {
   presenterTaskTemplates
 } from "../domain/task-templates";
 import { normalizePhone, requireEmail, requirePhone } from "../domain/contact";
+import type { EmailSender } from "../notifications/senders";
 import { availableDisplayName, claimDisplayName } from "../domain/user-names";
 import type {
   AppRequestContext,
@@ -137,7 +139,7 @@ export interface AppService {
     context: AppRequestContext,
     userId: string,
     body: unknown
-  ): Promise<{ ok: true; user: User }>;
+  ): Promise<{ ok: true; user: User; signInUpdated?: boolean; previousAddressNotified?: boolean }>;
   issueGrant(
     context: AppRequestContext,
     userId: string,
@@ -680,6 +682,29 @@ async function assertEmailFree(
   }
 }
 
+// Their email is how they sign in, so once the account is active only an admin may move it.
+async function assertEmailUnlocked(
+  repository: AppRepository,
+  identity: IdentityService | undefined,
+  user: User
+): Promise<void> {
+  let confirmed = Boolean(user.authSubject);
+  if (!confirmed && identity) {
+    const account = await identity.getAccount(
+      user,
+      await repository.listGrantsForUser(user.userId)
+    );
+    confirmed = account.accountExists && account.userStatus !== "FORCE_CHANGE_PASSWORD";
+  }
+
+  if (confirmed) {
+    throw forbidden(
+      "EMAIL_LOCKED",
+      "Only an administrator can change the email of an active account"
+    );
+  }
+}
+
 function toDisplayNameFromEmail(email: string): string {
   const [local] = email.split("@");
   return local || email;
@@ -910,7 +935,8 @@ export function createAppService(
   notifications?: NotificationService,
   identity?: IdentityService,
   mailchimp?: MailchimpService,
-  onedrive?: OneDriveService
+  onedrive?: OneDriveService,
+  emailSender?: EmailSender
 ): AppService {
   return {
     async getMe(context) {
@@ -1223,6 +1249,25 @@ export function createAppService(
       const payload = optionalRecord(body, "body") ?? {};
       const organizer = isOrganizer(context);
 
+      const email = optionalString(payload.email, "email");
+      const nextEmail =
+        email && email.toLowerCase() !== current.email?.toLowerCase()
+          ? requireEmail(email)
+          : current.email;
+      const emailChanged = nextEmail !== current.email;
+      let signInUpdated = false;
+      if (emailChanged) {
+        // Your own address goes through the verified flow on Profile, admins included.
+        if (context.actor.userId === userId) {
+          throw forbidden("EMAIL_LOCKED", "Change your own email address from your Profile");
+        }
+        if (!hasOrgRole(context, ["admin"])) {
+          await assertEmailUnlocked(repository, identity, current);
+        }
+        await assertEmailFree(repository, nextEmail!, userId);
+        signInUpdated = (await identity?.changeEmail(current, nextEmail!)) ?? false;
+      }
+
       const nextStatus =
         organizer && payload.status != null
           ? assertEnumValue(payload.status, "status", userStatuses)
@@ -1233,7 +1278,7 @@ export function createAppService(
         displayName: await changedDisplayName(repository, current, payload.displayName),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
         photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
-        email: optionalString(payload.email, "email") ?? current.email,
+        email: nextEmail,
         ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
         notificationPreferences:
@@ -1247,7 +1292,27 @@ export function createAppService(
 
       await repository.saveUser(updated);
       await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
-      return { ok: true, user: updated };
+      if (!emailChanged) {
+        return { ok: true, user: updated };
+      }
+
+      // Tells the old mailbox, in case the change wasn't theirs. The new address is left out.
+      const outcome =
+        signInUpdated && current.email
+          ? await emailSender?.send({
+              toAddress: current.email,
+              subject: "PK GO: your sign-in email was changed",
+              bodyText:
+                "An organizer or administrator changed the email address used to sign in to your PK GO account. If you didn't expect this, contact an organizer."
+            })
+          : undefined;
+
+      return {
+        ok: true,
+        user: updated,
+        signInUpdated,
+        previousAddressNotified: outcome?.ok ?? false
+      };
     },
 
     async issueGrant(context, userId, body) {

@@ -7,10 +7,14 @@ import {
   AdminListGroupsForUserCommand,
   AdminRemoveUserFromGroupCommand,
   AdminResetUserPasswordCommand,
+  AdminUpdateUserAttributesCommand,
+  AdminUserGlobalSignOutCommand,
+  AliasExistsException,
   CognitoIdentityProviderClient,
   UserNotFoundException
 } from "@aws-sdk/client-cognito-identity-provider";
 import { randomInt } from "node:crypto";
+import { conflict } from "../../shared/app-error";
 import type { Grant, User } from "../domain/types";
 
 const COGNITO_USER_POOL_ID = process.env.COGNITO_USER_POOL_ID;
@@ -40,6 +44,8 @@ export interface IdentityAccountToggleResult extends IdentityAccountResult {
 }
 
 export interface IdentityService {
+  /** Moves the user's account to a new sign-in address. False when they have no account. */
+  changeEmail(user: User, email: string): Promise<boolean>;
   syncUser(user: User, grants: Grant[]): Promise<IdentitySyncResult>;
   inviteUser(user: User, grants: Grant[]): Promise<IdentityInviteResult>;
   getAccount(user: User, grants: Grant[]): Promise<IdentityAccountResult>;
@@ -236,6 +242,47 @@ export function createIdentityService(): IdentityService {
   }
 
   return {
+    async changeEmail(user, email) {
+      const current = user.email?.trim().toLowerCase();
+      if (!current || !(await lookupUser(current))) {
+        return false;
+      }
+
+      try {
+        // Marked verified: an administrator vouches for it, and the old mailbox may be lost.
+        await client.send(
+          new AdminUpdateUserAttributesCommand({
+            UserPoolId: COGNITO_USER_POOL_ID,
+            Username: current,
+            UserAttributes: [
+              { Name: "email", Value: email },
+              { Name: "email_verified", Value: "true" }
+            ]
+          })
+        );
+      } catch (error) {
+        if (error instanceof AliasExistsException) {
+          throw conflict("EMAIL_TAKEN", "That email address belongs to another account");
+        }
+
+        throw error;
+      }
+
+      try {
+        await client.send(
+          new AdminUserGlobalSignOutCommand({
+            UserPoolId: COGNITO_USER_POOL_ID,
+            Username: email
+          })
+        );
+      } catch (error) {
+        // The address has already moved, so the app's record must still follow.
+        console.error("Could not end sessions after an email change", error);
+      }
+
+      return true;
+    },
+
     async syncUser(user, grants) {
       if (!user.email) {
         return { groups: [], accountExists: false };

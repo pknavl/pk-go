@@ -219,6 +219,31 @@ describe("organizer areas", () => {
       expect(apiMock.resetUserPassword).toHaveBeenCalled();
     });
 
+    it("lets only an admin change the email of an active account", async () => {
+      apiMock.getUserAccount.mockResolvedValue({
+        ok: true,
+        accountExists: true,
+        userStatus: "CONFIRMED",
+        groups: []
+      } as any);
+      const organizerView = renderApp("/users/presenter-1");
+      await screen.findByRole("button", { name: "Disable Sign-In" });
+      expect(screen.queryByRole("button", { name: "Change Email" })).not.toBeInTheDocument();
+      organizerView.unmount();
+
+      await signInAs([grant("admin")]);
+      renderApp("/users/presenter-1");
+      await press("Change Email");
+      const form = within(await screen.findByRole("dialog", { name: "Change email" }));
+      fireEvent.change(form.getByLabelText("New email"), { target: { value: "New@Example.org" } });
+      fireEvent.click(form.getByRole("button", { name: "Save Email" }));
+
+      expect(await screen.findByText(/now signs in with new@example.org/)).toBeInTheDocument();
+      expect(apiMock.changeUserEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ userId: "presenter-1", email: "new@example.org" })
+      );
+    });
+
     it("issues a grant that lasts through its expiry date", async () => {
       renderApp("/users/presenter-1");
       await screen.findByLabelText("Kind");
