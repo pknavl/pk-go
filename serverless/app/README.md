@@ -5,13 +5,12 @@ HTTP API for browser clients.
 ## Responsibilities
 
 - Cognito-authorized routes for app clients
-- Store and read sample hello data in DynamoDB
-- Trigger ws broadcasts to connected clients
-- Expose role-aware `/me` and admin-only `/admin` paths
+- Serve the `/v1` app API and the `/public` program API
+- Broadcast messages to connected WebSocket clients
 
 ## Structure
 
-- `src/components`: reusable business logic and adapters
+- `src/features`: reusable business logic and adapters
 - `src/handlers`: handler logic
 - `handlers`: thin export wrappers for Serverless
 - `tests`: unit/component tests

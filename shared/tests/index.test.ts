@@ -1,19 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { AppHelloResponse } from "../src/index";
+import type { WsOutboundMessage } from "../src/index";
 
 describe("shared contracts", () => {
-  it("supports app hello response shape", () => {
-    const sample: AppHelloResponse = {
-      ok: true,
-      service: "app",
-      message: "hello",
-      identity: {
-        username: "user@example.org",
-        roles: ["organizer"]
-      }
-    };
+  it("supports the WebSocket message shape", () => {
+    const sample: WsOutboundMessage = { type: "task.updated", payload: { taskId: "task-1" } };
 
-    expect(sample.ok).toBe(true);
-    expect(sample.identity.roles).toContain("organizer");
+    expect(sample.type).toBe("task.updated");
   });
 });
