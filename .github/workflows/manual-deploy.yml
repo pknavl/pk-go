@@ -1,13 +1,8 @@
-name: Manual Deploy
+name: Manual Deploy to Dev
 
 on:
   workflow_dispatch:
     inputs:
-      branch:
-        description: Branch to deploy to dev
-        required: true
-        default: main
-        type: string
       org:
         description: Run org Terraform apply
         required: true
@@ -29,7 +24,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: manual-deploy-${{ github.ref_name }}
+  group: manual-deploy-dev
   cancel-in-progress: false
 
 jobs:
@@ -65,8 +60,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.branch }}
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
@@ -113,8 +106,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.branch }}
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -163,8 +154,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.branch }}
 
       - name: Setup Node
         uses: actions/setup-node@v6

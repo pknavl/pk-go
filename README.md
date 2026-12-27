@@ -105,7 +105,7 @@ Compose deploys `app`, `ws`, and `api` after `infra` and may deploy those three 
 3. Deploy the Serverless Compose project for the same stage.
 4. Build and publish the frontend. GitHub Actions performs this as part of the configured deployment workflow.
 
-For ongoing changes, use GitHub Actions. The `main` branch deploys dev; the `live` branch deploys prod. Review pull-request checks and Terraform plans before merging. The Manual Deploy workflow can deploy a selected branch to dev.
+For ongoing changes, use GitHub Actions. The `main` branch deploys dev; the `live` branch deploys prod. Review pull-request checks and Terraform plans before merging. The Manual Deploy to Dev workflow can deploy a selected branch to dev.
 
 ## Manual Setup (One Time)
 
@@ -258,7 +258,7 @@ No long-lived AWS secrets are required. Workflows use GitHub OIDC to assume role
 - `Deploy`:
   - merge to `main` -> deploy dev
   - merge to `live` -> deploy prod + create release
-- `Manual Deploy`:
+- `Manual Deploy to Dev`:
   - choose branch
   - choose components: `org`, `backend`, `frontend`
 
@@ -267,7 +267,7 @@ Important naming convention:
 - `bootstrap` means local-only setup (scripts + `infra/terraform/bootstrap`).
 - GitHub Actions runs only regular/main workflows (`org`, `dev`, `prod` applies + service/frontend deploy).
 
-`Manual Deploy` targets dev account/environment and supports deploying a selected branch to dev.
+`Manual Deploy to Dev` targets dev account/environment and supports deploying a selected branch to dev.
 
 ## Local Development
 
