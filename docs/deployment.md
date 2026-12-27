@@ -14,7 +14,7 @@ Terraform and Serverless Framework Compose manage separate resource groups:
 - `infra/terraform/dev` and `infra/terraform/prod` invoke `infra/terraform/main` to create environment resources such as Cognito, frontend and uploads buckets, CloudFront, certificates, and SSM parameters.
 - `serverless/infra` creates the application and WebSocket DynamoDB tables.
 - `serverless/app`, `serverless/ws`, and `serverless/api` create application Lambda/API Gateway resources. Serverless Compose deploys `infra` first, then dependent services.
-- GitHub Actions coordinates ongoing Terraform and Serverless deployments. `main` targets dev; `live` targets production. The Manual Deploy workflow can deploy a selected branch to dev.
+- GitHub Actions coordinates ongoing Terraform and Serverless deployments. `main` targets dev; `live` targets production. The Manual Deploy to Dev workflow can deploy a selected branch to dev.
 
 Terraform state, Serverless CloudFormation deployment state, and app data are distinct. Removing the Serverless `infra` stack deletes its DynamoDB tables and application records; it does not remove Terraform-managed Cognito, S3 uploads, CloudFront, or DNS resources. Use `serverless remove` only for an intentional service teardown, not as an update procedure.
 
