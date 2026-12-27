@@ -87,7 +87,6 @@ jobs:
             -backend-config="bucket=${PROJECT_SLUG}-${STAGE}-tf-state" \
             -backend-config="key=terraform/${STAGE}.tfstate" \
             -backend-config="region=${AWS_REGION}" \
-            -backend-config="dynamodb_table=${PROJECT_SLUG}-${STAGE}-tf-locks" \
             -backend-config="encrypt=true"
 
       - name: Terraform apply

@@ -70,7 +70,6 @@ jobs:
             -backend-config="bucket=${PROJECT_SLUG}-org-tf-state" \
             -backend-config="key=terraform/org.tfstate" \
             -backend-config="region=${AWS_REGION}" \
-            -backend-config="dynamodb_table=${PROJECT_SLUG}-org-tf-locks" \
             -backend-config="encrypt=true"
 
       - name: Terraform validate
@@ -124,7 +123,6 @@ jobs:
             -backend-config="bucket=${PROJECT_SLUG}-dev-tf-state" \
             -backend-config="key=terraform/dev.tfstate" \
             -backend-config="region=${AWS_REGION}" \
-            -backend-config="dynamodb_table=${PROJECT_SLUG}-dev-tf-locks" \
             -backend-config="encrypt=true"
 
       - name: Terraform validate
@@ -172,7 +170,6 @@ jobs:
             -backend-config="bucket=${PROJECT_SLUG}-prod-tf-state" \
             -backend-config="key=terraform/prod.tfstate" \
             -backend-config="region=${AWS_REGION}" \
-            -backend-config="dynamodb_table=${PROJECT_SLUG}-prod-tf-locks" \
             -backend-config="encrypt=true"
 
       - name: Terraform validate
