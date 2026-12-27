@@ -1,11 +1,13 @@
 import {
   confirmResetPassword,
   confirmSignIn,
+  confirmUserAttribute,
   fetchAuthSession,
   resetPassword,
   signIn,
   signOut,
-  updatePassword
+  updatePassword,
+  updateUserAttribute
 } from "aws-amplify/auth";
 
 export interface SessionIdentity {
@@ -122,6 +124,23 @@ export async function changePassword(input: { oldPassword: string; newPassword: 
     oldPassword: input.oldPassword,
     newPassword: input.newPassword
   });
+}
+
+/** Returns whether Cognito emailed a code that must be confirmed. */
+export async function startEmailChange(input: { email: string }): Promise<boolean> {
+  const { nextStep } = await updateUserAttribute({
+    userAttribute: { attributeKey: "email", value: input.email }
+  });
+  return nextStep.updateAttributeStep === "CONFIRM_ATTRIBUTE_WITH_CODE";
+}
+
+export async function confirmEmailChange(input: { code: string }) {
+  await confirmUserAttribute({ userAttributeKey: "email", confirmationCode: input.code });
+}
+
+/** Fetches new tokens so that they carry changed attributes. */
+export async function refreshSession() {
+  await fetchAuthSession({ forceRefresh: true });
 }
 
 export async function logout() {

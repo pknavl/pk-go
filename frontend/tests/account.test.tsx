@@ -45,16 +45,55 @@ describe("profile and settings", () => {
         })
       )
     );
+    expect(authMock.startEmailChange).not.toHaveBeenCalled();
   });
 
-  it("blocks saving an invalid phone, and shows no role badges", async () => {
+  it("blocks saving an invalid email or phone, and shows no role badges", async () => {
     await openProfile();
     const save = screen.getByRole("button", { name: "Save Profile" });
 
+    type("Email", "alex@nowhere");
+    expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    type("Email", "organizer@example.org");
     type("Phone", "12345");
     expect(screen.getByText("Enter a 10-digit phone number.")).toBeInTheDocument();
     expect(save).toBeDisabled();
     expect(screen.queryByText(/^Organizer$/)).not.toBeInTheDocument();
+  });
+
+  it("changes the email only after the emailed code is verified", async () => {
+    await openProfile();
+    type("Email", "New@Example.org");
+    await press("Save Profile");
+    const form = within(await screen.findByRole("dialog", { name: "Verify your new email" }));
+    expect(authMock.startEmailChange).toHaveBeenCalledWith({ email: "new@example.org" });
+    expect(apiMock.syncMyEmail).not.toHaveBeenCalled();
+
+    // A failure after Cognito accepts the code can be retried without reusing it.
+    apiMock.syncMyEmail.mockRejectedValueOnce(new Error("Network down"));
+    fireEvent.change(form.getByLabelText("Email code"), { target: { value: "123456" } });
+    fireEvent.click(form.getByRole("button", { name: "Verify Email" }));
+    await screen.findByText("Network down");
+    await waitFor(() => expect(form.getByRole("button", { name: "Verify Email" })).toBeEnabled());
+    fireEvent.click(form.getByRole("button", { name: "Verify Email" }));
+
+    expect(await screen.findByText("Email address changed")).toBeInTheDocument();
+    expect(authMock.confirmEmailChange).toHaveBeenCalledTimes(1);
+    expect(authMock.refreshSession).toHaveBeenCalled();
+  });
+
+  it("goes back to the saved email when verification is cancelled", async () => {
+    await openProfile();
+    type("Email", "new@example.org");
+    await press("Save Profile");
+    const dialog = within(await screen.findByRole("dialog", { name: "Verify your new email" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Email")).toHaveValue("organizer@example.org")
+    );
+    expect(apiMock.syncMyEmail).not.toHaveBeenCalled();
   });
 
   it("saves notification preferences", async () => {

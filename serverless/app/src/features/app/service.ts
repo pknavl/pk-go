@@ -28,7 +28,7 @@ import {
   eventTaskTemplates,
   presenterTaskTemplates
 } from "../domain/task-templates";
-import { normalizePhone, requirePhone } from "../domain/contact";
+import { normalizePhone, requireEmail, requirePhone } from "../domain/contact";
 import { availableDisplayName, claimDisplayName } from "../domain/user-names";
 import type {
   AppRequestContext,
@@ -67,6 +67,8 @@ import {
 
 export interface AppService {
   getMe(context: AppRequestContext): Promise<{ ok: true; user: User; grants: Grant[] }>;
+  checkMyEmail(context: AppRequestContext, body: unknown): Promise<{ ok: true }>;
+  syncMyEmail(context: AppRequestContext): Promise<{ ok: true }>;
   patchMe(
     context: AppRequestContext,
     body: unknown
@@ -667,6 +669,17 @@ function namePart(current: string | undefined, value: unknown, field: string): s
   return value === undefined ? current : optionalString(value, field);
 }
 
+async function assertEmailFree(
+  repository: AppRepository,
+  email: string,
+  userId: string
+): Promise<void> {
+  const owner = await repository.findUserByEmail(email);
+  if (owner && owner.userId !== userId) {
+    throw conflict("EMAIL_TAKEN", "That email address belongs to another account");
+  }
+}
+
 function toDisplayNameFromEmail(email: string): string {
   const [local] = email.split("@");
   return local || email;
@@ -911,6 +924,12 @@ export function createAppService(
     async patchMe(context, body) {
       const current = context.actor;
       const payload = optionalRecord(body, "body") ?? {};
+      // The email address is the sign-in name, so it only changes through syncMyEmail.
+      const email = optionalString(payload.email, "email");
+      if (email && email.toLowerCase() !== current.email?.toLowerCase()) {
+        throw badRequest("VALIDATION_FAILED", "Email changes must be verified");
+      }
+
       const updated: User = {
         ...current,
         displayName: await changedDisplayName(repository, current, payload.displayName),
@@ -918,7 +937,6 @@ export function createAppService(
         lastName: namePart(current.lastName, payload.lastName, "lastName"),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
         photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
-        email: optionalString(payload.email, "email") ?? current.email,
         ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
         notificationPreferences:
@@ -937,6 +955,30 @@ export function createAppService(
         user: updated,
         grants: context.grants
       };
+    },
+
+    async checkMyEmail(context, body) {
+      const email = requireEmail(optionalRecord(body, "body")?.email);
+      await assertEmailFree(repository, email, context.actor.userId);
+      return { ok: true };
+    },
+
+    // Takes the address from the token, never from the client.
+    async syncMyEmail(context) {
+      const current = context.actor;
+      const email = context.verifiedEmail;
+      if (!email) {
+        throw badRequest("VALIDATION_FAILED", "The new email address is not verified yet");
+      }
+
+      if (email !== current.email) {
+        await assertEmailFree(repository, email, current.userId);
+        const updated: User = { ...current, email, updatedAt: nowIso() };
+        await repository.saveUser(updated);
+        await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
+      }
+
+      return { ok: true };
     },
 
     async listUsers(context, query) {

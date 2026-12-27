@@ -325,6 +325,8 @@ export interface EventDashboard {
 
 export interface AppRequestContext {
   actor: User;
+  /** The token's email address, only when Cognito has verified it. */
+  verifiedEmail?: string;
   grants: Grant[];
   cognitoGroups: string[];
   requestId?: string;

@@ -1,5 +1,10 @@
 // The API applies the same rules; these give an answer before anything is sent.
 
+export function isEmail(value: string): boolean {
+  const email = value.trim();
+  return email.length <= 254 && /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email);
+}
+
 /** The ten digits of a North American number, however it was typed. +1 is assumed. */
 function nationalDigits(value: string): string | undefined {
   const typed = value.trim();

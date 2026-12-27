@@ -1,5 +1,16 @@
 import { badRequest } from "../../shared/app-error";
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
+
+export function requireEmail(value: unknown): string {
+  const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    throw badRequest("VALIDATION_FAILED", "Enter a valid email address");
+  }
+
+  return email;
+}
+
 /** A North American number as E.164, which SMS delivery needs. +1 is assumed. */
 export function normalizePhone(value: string): string | undefined {
   const typed = value.trim();
