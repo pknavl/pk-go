@@ -37,7 +37,7 @@ import { Logo } from "../components/Logo";
 import { useToast } from "../components/toast";
 import { Icon, Loading } from "../components/ui";
 import { UserAvatar } from "../components/UserAvatar";
-import { NavItem, organizerNav, workspaceNav } from "./nav";
+import { NavItem, organizerNav, profileShortcut, workspaceNav } from "./nav";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { useShortcuts } from "./useShortcuts";
 
@@ -51,14 +51,32 @@ function readCollapsed(): boolean {
   }
 }
 
+/** The key that follows "g" to reach the target it sits on. */
+function KeyHint({ letter, collapsed }: { letter: string; collapsed: boolean }) {
+  return (
+    <kbd
+      aria-hidden="true"
+      data-testid="key-hint"
+      className={clsx(
+        "grid size-5 shrink-0 place-items-center rounded-md bg-accent font-mono text-xs font-bold text-white dark:text-zinc-950",
+        collapsed ? "absolute -top-1 -right-1" : "ml-auto"
+      )}
+    >
+      {letter}
+    </kbd>
+  );
+}
+
 function NavSection({
   heading,
   items,
-  collapsed
+  collapsed,
+  showHints
 }: {
   heading?: string;
   items: NavItem[];
   collapsed: boolean;
+  showHints: boolean;
 }) {
   const { pathname } = useLocation();
 
@@ -84,6 +102,7 @@ function NavSection({
           >
             <Icon icon={item.icon} />
             <SidebarLabel className={collapsed ? "sr-only" : undefined}>{item.name}</SidebarLabel>
+            {showHints ? <KeyHint letter={item.shortcut} collapsed={collapsed} /> : null}
           </SidebarItem>
         );
       })}
@@ -93,10 +112,12 @@ function NavSection({
 
 function SidebarContent({
   collapsed,
+  showHints = false,
   onToggle,
   onShortcuts
 }: {
   collapsed: boolean;
+  showHints?: boolean;
   onToggle?: () => void;
   onShortcuts: () => void;
 }) {
@@ -136,11 +157,13 @@ function SidebarContent({
         <NavSection
           items={workspaceNav.filter((item) => item.show(access))}
           collapsed={collapsed}
+          showHints={showHints}
         />
         <NavSection
           heading="Organize"
           items={organizerNav.filter((item) => item.show(access))}
           collapsed={collapsed}
+          showHints={showHints}
         />
         <SidebarSpacer />
       </SidebarBody>
@@ -148,7 +171,7 @@ function SidebarContent({
       <SidebarFooter className={collapsed ? "!px-2" : undefined}>
         <Dropdown>
           <DropdownButton as={SidebarItem} aria-label="Account menu">
-            <span className="flex min-w-0 items-center gap-3">
+            <span className="flex min-w-0 flex-1 items-center gap-3">
               <UserAvatar src={me.user.photoUrl} className={collapsed ? "size-8" : undefined} />
               <span className={clsx("min-w-0 text-left", collapsed && "sr-only")}>
                 <span className="block truncate text-sm/5 font-medium">{me.user.displayName}</span>
@@ -156,6 +179,7 @@ function SidebarContent({
                   {me.user.email}
                 </span>
               </span>
+              {showHints ? <KeyHint letter={profileShortcut} collapsed={collapsed} /> : null}
             </span>
           </DropdownButton>
           <DropdownMenu className="min-w-60 z-50" anchor="top start">
@@ -191,7 +215,7 @@ export function AppShell() {
     setHelpOpen(true);
   };
 
-  useShortcuts(items, openHelp);
+  const showHints = useShortcuts(items, openHelp);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -224,7 +248,12 @@ export function AppShell() {
           collapsed ? "w-18" : "w-64"
         )}
       >
-        <SidebarContent collapsed={collapsed} onToggle={toggle} onShortcuts={openHelp} />
+        <SidebarContent
+          collapsed={collapsed}
+          showHints={showHints}
+          onToggle={toggle}
+          onShortcuts={openHelp}
+        />
       </div>
 
       <Headless.Dialog
