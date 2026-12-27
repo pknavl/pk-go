@@ -104,7 +104,6 @@ jobs:
             -backend-config="bucket=${PROJECT_SLUG}-org-tf-state" \
             -backend-config="key=terraform/org.tfstate" \
             -backend-config="region=${AWS_REGION}" \
-            -backend-config="dynamodb_table=${PROJECT_SLUG}-org-tf-locks" \
             -backend-config="encrypt=true"
 
       - name: Terraform validate

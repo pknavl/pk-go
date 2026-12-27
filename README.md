@@ -135,7 +135,9 @@ scripts/bootstrap-account.sh --account prod --project pk-go --region us-east-2
 This creates only:
 
 - Terraform state bucket
-- Terraform lock table
+- Terraform lock table (DynamoDB - only used by checkouts from before S3 lockfile locking)
+
+State is locked with an S3 lockfile (`use_lockfile` in each root's `backend.tf`), which needs Terraform 1.11 or newer. In a working directory last initialized with a DynamoDB lock table, add `-reconfigure` to the next `terraform init`.
 
 ### 4) Bootstrap Terraform in Each Account
 
@@ -151,7 +153,6 @@ terraform -chdir=infra/terraform/bootstrap init \
   -backend-config="bucket=pk-go-dev-tf-state" \
   -backend-config="key=terraform/bootstrap-dev.tfstate" \
   -backend-config="region=us-east-2" \
-  -backend-config="dynamodb_table=pk-go-dev-tf-locks" \
   -backend-config="encrypt=true"
 
 terraform -chdir=infra/terraform/bootstrap apply \
@@ -187,7 +188,6 @@ terraform -chdir=infra/terraform/org init \
   -backend-config="bucket=pk-go-org-tf-state" \
   -backend-config="key=terraform/org.tfstate" \
   -backend-config="region=us-east-2" \
-  -backend-config="dynamodb_table=pk-go-org-tf-locks" \
   -backend-config="encrypt=true"
 
 terraform -chdir=infra/terraform/org apply \
@@ -206,7 +206,6 @@ terraform -chdir=infra/terraform/dev init \
   -backend-config="bucket=pk-go-dev-tf-state" \
   -backend-config="key=terraform/dev.tfstate" \
   -backend-config="region=us-east-2" \
-  -backend-config="dynamodb_table=pk-go-dev-tf-locks" \
   -backend-config="encrypt=true"
 
 terraform -chdir=infra/terraform/dev apply \
