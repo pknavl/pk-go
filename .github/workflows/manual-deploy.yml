@@ -141,8 +141,11 @@ jobs:
 
   deploy-frontend:
     name: Deploy Frontend
-    if: always() && inputs.frontend && needs.terraform-env.result == 'success'
-    needs: [terraform-env]
+    # After the backend, unless it was not selected.
+    if: >-
+      always() && inputs.frontend && needs.terraform-env.result == 'success'
+      && (needs.deploy-backend.result == 'success' || needs.deploy-backend.result == 'skipped')
+    needs: [terraform-env, deploy-backend]
     runs-on: ubuntu-latest
     environment: dev
     env:
