@@ -90,12 +90,60 @@ A new environment needs an app-level organization `admin` grant before anyone ca
 
 Run this operation separately for each environment using temporary credentials scoped to that environment. It is not part of Terraform infrastructure bootstrap and must not run automatically on normal deployments.
 
+## Integration secrets
+
+Every optional integration setting comes from a GitHub secret. Terraform writes
+it to SSM, and the backend reads it when it is deployed, so run a full deploy
+after changing one.
+
+Use **repository secrets** for values that dev and prod share. An **environment
+secret** of the same name on `dev` or `prod` takes precedence for that stage.
+Consider separate values where dev could otherwise touch real data: the
+Mailchimp audience IDs (dev sign-ups would join the real lists), the Slack bot
+token (dev would message real people) and the OneDrive events folder.
+
+| GitHub secret | SSM parameter |
+| --- | --- |
+| `MAILCHIMP_API_KEY` | `/integrations/mailchimp/api-key` |
+| `MAILCHIMP_SERVER_PREFIX` | `/integrations/mailchimp/server-prefix` |
+| `MAILCHIMP_GENERAL_AUDIENCE_ID` | `/integrations/mailchimp/general-audience-id` |
+| `MAILCHIMP_PRESENTER_ALUMNI_AUDIENCE_ID` | `/integrations/mailchimp/presenter-alumni-audience-id` |
+| `MSGRAPH_TENANT_ID` | `/integrations/msgraph/tenant-id` |
+| `MSGRAPH_CLIENT_ID` | `/integrations/msgraph/client-id` |
+| `MSGRAPH_CLIENT_SECRET` | `/integrations/msgraph/client-secret` |
+| `ONEDRIVE_DRIVE_ID` | `/integrations/onedrive/drive-id` |
+| `ONEDRIVE_TEMPLATE_PATH` | `/integrations/onedrive/template-path` |
+| `ONEDRIVE_EVENTS_ROOT_PATH` | `/integrations/onedrive/events-root-path` |
+| `NOTIFICATIONS_EMAIL_FROM` | `/notifications/email-from` |
+| `SLACK_BOT_TOKEN` | `/integrations/slack/bot-token` |
+| `SLACK_CLIENT_ID` | `/integrations/slack/client-id` |
+| `SLACK_CLIENT_SECRET` | `/integrations/slack/client-secret` |
+| `SLACK_SIGNING_SECRET` | `/integrations/slack/signing-secret` |
+
+Terraform creates each parameter as a `SecureString` using a write-only value,
+so the value is not kept in state. GitHub is the source of truth:
+
+- A parameter exists only while its secret is set. Removing the secret deletes
+  it, as does a manual `terraform apply` without the matching `TF_VAR_*`
+  variables; the next CI deploy restores it.
+- A `SecureString` created by hand is left alone until its secret is set, and is
+  then taken over.
+- AWS cannot turn a `String` parameter into a `SecureString`. Delete any
+  hand-made `String` parameter before setting its secret, or the apply fails.
+  To list them for a stage:
+
+  ```bash
+  aws ssm describe-parameters --region us-east-2 \
+    --parameter-filters 'Key=Name,Option=BeginsWith,Values=/pk-go/dev/integrations/,/pk-go/dev/notifications/' \
+    --query "Parameters[?Type!='SecureString'].Name"
+  ```
+
 ## Email delivery (SES)
 
 Queued `email` notifications are delivered by the scheduled `processReminders`
 function through SES.
 
-- SSM: `/notifications/email-from` — the From address, e.g. `no-reply@pechakuchaavl.org`
+- Secret: `NOTIFICATIONS_EMAIL_FROM` — the From address, e.g. `no-reply@pechakuchaavl.org`
 - SES setup (one-time, per account/region):
   1. Verify the sending domain (or address) in SES.
   2. If the account is in the SES sandbox, request production access or verify
@@ -133,10 +181,7 @@ Setup:
    in with Slack does not work against `localhost`.
 4. Install the app to the workspace and copy the bot token (`xoxb-...`). Copy the
    client ID and client secret from **Basic Information**.
-5. Store them in SSM, then redeploy the app service:
-   - `/integrations/slack/bot-token`
-   - `/integrations/slack/client-id`
-   - `/integrations/slack/client-secret`
+5. Add the `SLACK_*` [integration secrets](#integration-secrets), then deploy.
 
 Without the bot token:
 
@@ -160,12 +205,7 @@ delivery job. Twilio (or SNS) can be added later behind the same
 
 Presenter mailing-list opt-ins sync to Mailchimp audiences.
 
-SSM parameters:
-
-- `/integrations/mailchimp/api-key`
-- `/integrations/mailchimp/server-prefix` — e.g. `us9`
-- `/integrations/mailchimp/general-audience-id`
-- `/integrations/mailchimp/presenter-alumni-audience-id`
+Set the `MAILCHIMP_*` [integration secrets](#integration-secrets).
 
 Behavior:
 
@@ -200,14 +240,9 @@ Azure AD app registration (one-time):
 5. Anonymous ("anyone with the link") sharing must be allowed by the tenant /
    site sharing policy for `createLink` with `scope: anonymous` to succeed.
 
-SSM parameters:
-
-- `/integrations/msgraph/tenant-id`
-- `/integrations/msgraph/client-id`
-- `/integrations/msgraph/client-secret`
-- `/integrations/onedrive/drive-id`
-- `/integrations/onedrive/template-path` — e.g. `/Templates/PechaKucha-Template.pptx`
-- `/integrations/onedrive/events-root-path` — optional, defaults to `/PechaKucha Events`
+Set the `MSGRAPH_*` and `ONEDRIVE_*` [integration secrets](#integration-secrets).
+The template path looks like `/Templates/PechaKucha-Template.pptx`; the events
+folder is optional and defaults to `/PechaKucha Events`.
 
 Behavior:
 

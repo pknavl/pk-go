@@ -72,7 +72,7 @@ Lambda handlers are intentionally thin wrappers; most tests should focus on reus
 
 - Node.js 26+ (`nvm install` picks up `.nvmrc`)
 - npm 11+
-- Terraform 1.6+
+- Terraform 1.11+ (CI uses 1.15.9)
 - AWS CLI v2
 - `jq`
 
@@ -249,6 +249,26 @@ Optional deployment branches:
 
 - `main` for dev deploys (automatic)
 - `live` for prod deploys (automatic)
+
+### Integration secrets
+
+Set these as **repository secrets**. To give one stage a different value, add an **environment secret** of the same name on `dev` or `prod`, which takes precedence. All are optional; see [`docs/deployment.md`](docs/deployment.md#integration-secrets).
+
+- `MAILCHIMP_API_KEY`
+- `MAILCHIMP_SERVER_PREFIX`
+- `MAILCHIMP_GENERAL_AUDIENCE_ID`
+- `MAILCHIMP_PRESENTER_ALUMNI_AUDIENCE_ID`
+- `MSGRAPH_TENANT_ID`
+- `MSGRAPH_CLIENT_ID`
+- `MSGRAPH_CLIENT_SECRET`
+- `ONEDRIVE_DRIVE_ID`
+- `ONEDRIVE_TEMPLATE_PATH`
+- `ONEDRIVE_EVENTS_ROOT_PATH`
+- `NOTIFICATIONS_EMAIL_FROM`
+- `SLACK_BOT_TOKEN`
+- `SLACK_CLIENT_ID`
+- `SLACK_CLIENT_SECRET`
+- `SLACK_SIGNING_SECRET`
 
 No long-lived AWS secrets are required. Workflows use GitHub OIDC to assume roles provided through repository variables.
 
