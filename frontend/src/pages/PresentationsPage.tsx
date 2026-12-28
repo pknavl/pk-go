@@ -64,8 +64,8 @@ function initialForm(presenter: PresenterOnEventRecord, pronouns: string) {
     website: presenter.socialLinks?.website ?? "",
     presentationUploadUrl: presenter.presentationUploadUrl ?? "",
     externalPresentationUrl: presenter.externalPresentationUrl ?? "",
-    dietaryRestrictions: presenter.dietaryRestrictions ?? "",
     rsvpBySession: presenter.rsvpBySession ?? {},
+    rsvpNotes: presenter.rsvpNotes ?? "",
     mailingListGeneral: presenter.mailingListPreferences?.general === true,
     mailingListPresenterAlumni: presenter.mailingListPreferences?.presenterAlumni === true,
     videoProofApproved: Boolean(presenter.videoProofApprovedAt)
@@ -185,7 +185,6 @@ function PresentationForm({
             {text("linkedin", "LinkedIn")}
             {text("website", "Website")}
           </div>
-          {text("dietaryRestrictions", "Dietary Restrictions")}
         </FieldGroup>
       </Panel>
 
@@ -211,7 +210,9 @@ function PresentationForm({
       </Panel>
 
       <Panel title="Rehearsal RSVP">
-        {sessions.length === 0 ? (
+        {presenter.pipelineStatus !== "confirmed" ? (
+          <Text>RSVPs open once you are confirmed.</Text>
+        ) : sessions.length === 0 ? (
           <Text>No rehearsal sessions have been scheduled yet.</Text>
         ) : (
           <FieldGroup>
@@ -241,6 +242,7 @@ function PresentationForm({
                 </Select>
               </Field>
             ))}
+            {text("rsvpNotes", "RSVP notes")}
           </FieldGroup>
         )}
       </Panel>

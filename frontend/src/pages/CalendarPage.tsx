@@ -24,10 +24,13 @@ import { Subheading } from "../components/catalyst/heading";
 import { Link } from "../components/catalyst/link";
 import { Select } from "../components/catalyst/select";
 import { Text } from "../components/catalyst/text";
+import { RsvpDialog } from "../components/RsvpDialog";
 import { TaskActions } from "../components/TaskTable";
 import { ErrorNotice, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
+import { useResource } from "../hooks/useResource";
 import { useWorkspace, Workspace } from "../hooks/useWorkspace";
 import { monthDays, rollUpTasks, TaskRollup } from "../lib/calendar";
+import { getMyRsvp } from "../lib/api";
 import { dayKey, formatDate, localDayKey } from "../lib/dates";
 import { label } from "../lib/format";
 import { isMine, shownStatus } from "../lib/tasks";
@@ -40,7 +43,11 @@ interface Entry {
   badge: string;
   eventId: string;
   rollup?: TaskRollup;
+  /** The user's own answer, in words. */
+  rsvp?: string;
 }
+
+const rsvpWords: Record<string, string> = { yes: "going", no: "not going", maybe: "maybe" };
 
 interface Filters {
   events: boolean;
@@ -63,7 +70,12 @@ const colors: Record<Entry["kind"], string> = {
   task: "bg-zinc-600/10 text-zinc-800 dark:text-zinc-200"
 };
 
-function entriesFor(data: Workspace, filters: Filters, userId: string): Entry[] {
+function entriesFor(
+  data: Workspace,
+  filters: Filters,
+  userId: string,
+  answers: Record<string, string>
+): Entry[] {
   const inEvent = (eventId: string) => !filters.eventId || eventId === filters.eventId;
   const eventName = new Map(data.events.map((event) => [event.eventId, event.name]));
   const entries: Entry[] = [];
@@ -76,7 +88,14 @@ function entriesFor(data: Workspace, filters: Filters, userId: string): Entry[] 
         kind: "event",
         text: event.name,
         badge: "",
-        eventId: event.eventId
+        eventId: event.eventId,
+        // The answer belongs to the event's own session, where one has been added.
+        rsvp: rsvpWords[
+          answers[
+            data.sessions.find((s) => s.eventId === event.eventId && s.kind === "event")
+              ?.sessionId ?? `event:${event.eventId}`
+          ] ?? ""
+        ]
       });
     }
   }
@@ -90,7 +109,8 @@ function entriesFor(data: Workspace, filters: Filters, userId: string): Entry[] 
         kind: "session",
         text: `${label(session.kind)} · ${eventName.get(session.eventId) ?? ""}`,
         badge: "",
-        eventId: session.eventId
+        eventId: session.eventId,
+        rsvp: rsvpWords[answers[session.sessionId] ?? ""]
       });
     }
   }
@@ -116,7 +136,8 @@ function entriesFor(data: Workspace, filters: Filters, userId: string): Entry[] 
 }
 
 function EntryButton({ entry, onOpen }: { entry: Entry; onOpen: (entry: Entry) => void }) {
-  const description = [entry.text, entry.badge].filter(Boolean).join(" ");
+  const described = [entry.text, entry.badge].filter(Boolean).join(" ");
+  const description = entry.rsvp ? `${described} · ${entry.rsvp}` : described;
 
   return (
     <button
@@ -131,6 +152,7 @@ function EntryButton({ entry, onOpen }: { entry: Entry; onOpen: (entry: Entry) =
       <FontAwesomeIcon icon={icons[entry.kind]} className="mt-0.5 size-3 shrink-0" />
       <span className="line-clamp-3 min-w-0 flex-1 break-words">{entry.text}</span>
       {entry.badge ? <span className="shrink-0 font-semibold">{entry.badge}</span> : null}
+      {entry.rsvp ? <span className="shrink-0 font-semibold">{entry.rsvp}</span> : null}
     </button>
   );
 }
@@ -227,6 +249,7 @@ function EntryDialog({
   onChanged: () => Promise<void>;
 }) {
   const { access } = useSignedIn();
+  const [answering, setAnswering] = useState(false);
   if (!entry) {
     return null;
   }
@@ -234,12 +257,18 @@ function EntryDialog({
   const event = data.events.find((e) => e.eventId === entry.eventId);
   const page = { event: "", session: "/sessions", task: "/tasks" }[entry.kind];
 
+  const canAnswer =
+    entry.kind !== "task" &&
+    (access.isOrganizer || access.isPresenter) &&
+    entry.day >= localDayKey(new Date());
+
   return (
     <Dialog open onClose={onClose} size="2xl">
       <DialogTitle>{[entry.text, entry.badge].filter(Boolean).join(" ")}</DialogTitle>
       <DialogDescription>
         {formatDate(entry.day)}
         {event ? ` · ${event.name} · ${event.venueName}` : ""}
+        {entry.rsvp ? ` · ${entry.rsvp}` : ""}
       </DialogDescription>
       {entry.rollup ? (
         <DialogBody>
@@ -264,15 +293,42 @@ function EntryDialog({
             Open event
           </Link>
         ) : null}
+        {canAnswer ? (
+          <Button outline onClick={() => setAnswering(true)}>
+            RSVP
+          </Button>
+        ) : null}
         <Button onClick={onClose}>Close</Button>
       </DialogActions>
+      {answering ? (
+        <RsvpDialog
+          eventId={entry.eventId}
+          onClose={() => setAnswering(false)}
+          onSaved={onChanged}
+        />
+      ) : null}
     </Dialog>
   );
 }
 
 export default function CalendarPage() {
-  const { access } = useSignedIn();
+  const { api, access } = useSignedIn();
   const workspace = useWorkspace();
+  const eventIds = workspace.data?.events.map((event) => event.eventId) ?? [];
+  const answers = useResource(async () => {
+    if (!access.isOrganizer && !access.isPresenter) {
+      return {};
+    }
+
+    // Events the user isn't taking part in refuse, and simply show no answer.
+    const results = await Promise.allSettled(
+      eventIds.map((eventId) => getMyRsvp({ ...api, eventId }))
+    );
+    return Object.assign(
+      {},
+      ...results.map((r) => (r.status === "fulfilled" ? r.value.rsvp.rsvpBySession : {}))
+    ) as Record<string, string>;
+  }, eventIds.join());
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -330,7 +386,7 @@ export default function CalendarPage() {
 
       <Loaded resource={workspace}>
         {(data) => {
-          const all = entriesFor(data, filters, access.userId);
+          const all = entriesFor(data, filters, access.userId, answers.data ?? {});
           const prefix = `${cursor.year}-${String(cursor.month + 1).padStart(2, "0")}`;
 
           return (
@@ -396,7 +452,9 @@ export default function CalendarPage() {
                 entry={all.find((entry) => entry.key === openKey)}
                 data={data}
                 onClose={() => setOpenKey("")}
-                onChanged={workspace.reload}
+                onChanged={async () => {
+                  await Promise.all([workspace.reload(), answers.reload()]);
+                }}
               />
             </>
           );

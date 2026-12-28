@@ -430,8 +430,8 @@ describe("presenter self-service", () => {
             socialLinks: { instagram: "alexpkn", bluesky: "", linkedin: "", website: "" },
             presentationUploadUrl: "https://example.org/upload",
             externalPresentationUrl: "https://example.org/deck.pdf",
-            dietaryRestrictions: "Vegetarian",
             rsvpBySession: { "session-1": "maybe" },
+            rsvpNotes: "",
             mailingListPreferences: { general: true, presenterAlumni: false },
             videoProofApproved: false
           }

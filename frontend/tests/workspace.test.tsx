@@ -228,6 +228,35 @@ describe("home, tasks and calendar", () => {
     );
   });
 
+  it("answers an RSVP task instead of ticking it off", async () => {
+    const response = await apiMock.getEventDashboard();
+    const task = {
+      ...response.dashboard.tasks[0]!,
+      templateId: "presenter-rsvp-rehearsals",
+      subjectUserId: "user-1",
+      assigneeIds: ["user-1"]
+    };
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: { ...response.dashboard, tasks: [task] as any }
+    });
+    renderApp("/tasks");
+
+    fireEvent.click(await screen.findByRole("button", { name: "RSVP" }));
+    expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
+    const dialog = within(await screen.findByRole("dialog", { name: "RSVP" }));
+    fireEvent.change(await dialog.findByLabelText(/Rehearsal/), { target: { value: "yes" } });
+    fireEvent.change(dialog.getByLabelText("Notes (optional)"), { target: { value: "Late" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    await screen.findByText("RSVP saved");
+    expect(apiMock.putMyRsvp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { rsvpBySession: { "session-1": "yes" }, rsvpNotes: "Late" }
+      })
+    );
+  });
+
   it("files a task past its expiry under Expired, with nothing left to do", async () => {
     const response = await apiMock.getEventDashboard();
     const task = { ...response.dashboard.tasks[0]!, expiresAt: "2026-02-01T00:00:00.000Z" };
@@ -262,6 +291,31 @@ describe("home, tasks and calendar", () => {
         expect.objectContaining({ body: expect.objectContaining({ dietaryRestrictions: "" }) })
       )
     );
+  });
+
+  it("lets an RSVP be changed from the calendar", async () => {
+    vi.setSystemTime(new Date("2026-09-01T12:00:00"));
+    renderApp("/calendar");
+    fireEvent.click((await screen.findAllByTitle(/Vol\. 42/))[0]!);
+    fireEvent.click(await screen.findByRole("button", { name: "RSVP" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "RSVP" }));
+    fireEvent.change(await dialog.findByLabelText(/Rehearsal/), { target: { value: "no" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    await screen.findByText("RSVP saved");
+    expect(apiMock.putMyRsvp).toHaveBeenCalled();
+  });
+
+  it("shows on the calendar whether the user is going", async () => {
+    vi.setSystemTime(new Date("2026-09-01T12:00:00"));
+    const response = await apiMock.getMyRsvp();
+    apiMock.getMyRsvp.mockResolvedValue({
+      ...response,
+      rsvp: { ...response.rsvp, rsvpBySession: { "event:event-1": "no" } as any }
+    });
+    renderApp("/calendar");
+
+    expect(await screen.findByTitle(/Vol\. 42.*not going/)).toBeInTheDocument();
   });
 
   it("reports a failed task action", async () => {

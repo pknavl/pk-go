@@ -5,6 +5,7 @@ import {
   faHand,
   faListCheck,
   faPencil,
+  faReply,
   faSort,
   faSortDown,
   faSortUp,
@@ -24,6 +25,7 @@ import {
   isOpen,
   isOverdue,
   nextSort,
+  rsvpTemplateId,
   shownStatus,
   TaskSort,
   TaskSortKey,
@@ -36,6 +38,7 @@ import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./catalyst/table";
 import { EditTaskDialog } from "./EditTaskDialog";
+import { RsvpDialog } from "./RsvpDialog";
 import { EmptyState, FormDialog, Icon, StatusBadge } from "./ui";
 
 const snoozeChoices = [
@@ -56,6 +59,8 @@ export function TaskActions({
   const { busy, run } = useAction();
   /** The date being picked as a custom snooze, or null while the picker is closed. */
   const [newDueDate, setNewDueDate] = useState<string | null>(null);
+  const [answering, setAnswering] = useState(false);
+  const isRsvp = task.templateId === rsvpTemplateId;
   const canAct = access.isOrganizer || isMine(task, access.userId);
 
   if (!isOpen(task)) {
@@ -113,9 +118,14 @@ export function TaskActions({
         : null}
       {canAct ? (
         <>
-          {action("Complete", faCheck, () => {
-            void act(() => completeTask({ ...api, taskId }), "Task completed");
-          })}
+          {/* An RSVP is completed by answering it. */}
+          {!isRsvp
+            ? action("Complete", faCheck, () => {
+                void act(() => completeTask({ ...api, taskId }), "Task completed");
+              })
+            : task.subjectUserId === access.userId
+              ? action("RSVP", faReply, () => setAnswering(true))
+              : null}
           {canSnooze(task) ? (
             <Dropdown>
               <DropdownButton plain disabled={busy} aria-label="Snooze" title="Snooze">
@@ -145,6 +155,13 @@ export function TaskActions({
             () => void act(() => dismissTask({ ...api, taskId }), "Task dismissed")
           )
         : null}
+      {answering ? (
+        <RsvpDialog
+          eventId={task.eventId}
+          onClose={() => setAnswering(false)}
+          onSaved={onChanged}
+        />
+      ) : null}
       {newDueDate !== null ? (
         <FormDialog
           open

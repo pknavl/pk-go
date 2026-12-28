@@ -448,6 +448,21 @@ const apiMock = {
       status: "planned"
     }
   })),
+  getMyRsvp: vi.fn(async () => ({
+    ok: true,
+    rsvp: {
+      sessions: [
+        {
+          sessionId: "session-1",
+          eventId: "event-1",
+          kind: "rehearsal_1",
+          date: "2026-08-20T18:00:00.000Z"
+        }
+      ],
+      rsvpBySession: {}
+    }
+  })),
+  putMyRsvp: vi.fn(async () => ({ ok: true })),
   listEventTasks: vi.fn(async () => ({ ok: true, tasks: [] as any[] }))
 };
 
