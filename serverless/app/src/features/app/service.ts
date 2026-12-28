@@ -22,6 +22,7 @@ import type { AppRepository } from "../data/repository";
 import type { MailchimpService } from "../integrations/mailchimp-service";
 import type { OneDriveService } from "../integrations/onedrive-service";
 import type { NotificationService } from "../notifications/service";
+import { ensureMainSession, findMainSession, followEvent, followMainSession } from "./main-session";
 import { grantIdFor, userPk } from "../domain/keys";
 import {
   computeInitialReminderAt,
@@ -1666,6 +1667,7 @@ export function createAppService(
 
       await repository.saveEvent(event);
       await buildAudit(repository, context, "Event", event.eventId, "create", undefined, event);
+      await ensureMainSession(repository, context.actor.userId, event);
 
       const createdTasks: TaskRecord[] = [];
       for (const template of eventTaskTemplates()) {
@@ -1760,6 +1762,7 @@ export function createAppService(
       };
 
       await repository.saveEvent(updated);
+      await followEvent(repository, current, updated);
       await buildAudit(repository, context, "Event", eventId, "update", current, updated);
       return { ok: true, event: updated };
     },
@@ -1831,6 +1834,10 @@ export function createAppService(
         updatedAt: now
       };
 
+      if (session.kind === "event" && (await findMainSession(repository, eventId))) {
+        throw conflict("MAIN_SESSION_EXISTS", "An event has only one session of kind 'event'");
+      }
+
       await repository.saveSession(session);
       await buildAudit(
         repository,
@@ -1878,8 +1885,22 @@ export function createAppService(
         updatedAt: nowIso()
       };
 
+      if (current.kind === "event" && updated.kind !== "event") {
+        throw conflict("MAIN_SESSION_REQUIRED", "The event's own session cannot change kind");
+      }
+      if (
+        current.kind !== "event" &&
+        updated.kind === "event" &&
+        (await findMainSession(repository, eventId))
+      ) {
+        throw conflict("MAIN_SESSION_EXISTS", "An event has only one session of kind 'event'");
+      }
+
       await repository.saveSession(updated);
       await buildAudit(repository, context, "Session", sessionId, "update", current, updated);
+      if (updated.kind === "event") {
+        await followMainSession(repository, await requireEvent(repository, eventId), updated);
+      }
       await syncPresenterRsvpTasksForEvent(
         repository,
         context,
@@ -1893,6 +1914,10 @@ export function createAppService(
       const current = await repository.findSession(eventId, sessionId);
       if (!current) {
         throw notFound("SESSION_NOT_FOUND", `Session '${sessionId}' was not found`);
+      }
+
+      if (current.kind === "event") {
+        throw conflict("MAIN_SESSION_REQUIRED", "The event's own session cannot be deleted");
       }
 
       await repository.deleteSession(eventId, sessionId);
