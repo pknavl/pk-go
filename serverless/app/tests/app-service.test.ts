@@ -493,6 +493,55 @@ describe("app service MVP flows", () => {
     expect(result.task.completionEvidence?.note).toBe("Using prior-year poster");
   });
 
+  it("clears, reschedules and unassigns an edited task, and only snoozes dated ones", async () => {
+    const context = makeContext();
+    const seeded = createMemoryRepository({
+      users: new Map([[context.actor.userId, context.actor]])
+    });
+    const app = createAppService(seeded);
+    const { event } = await app.createEvent(context, {
+      name: "Edit night",
+      slug: "edit-night",
+      date: "2099-06-01T00:00:00.000Z",
+      venueName: "Hall"
+    });
+    const { task } = await app.createTask(context, event.eventId, {
+      title: "Book",
+      description: "Call them",
+      dueDate: "2099-05-01T12:00:00.000Z",
+      assigneeIds: [context.actor.userId],
+      status: "claimed"
+    });
+
+    const moved = await app.patchTask(context, task.taskId, {
+      dueDate: "2099-05-20T12:00:00.000Z"
+    });
+    expect(moved.task.nextReminderAt).toBe("2099-05-13T12:00:00.000Z");
+    expect(moved.task.description).toBe("Call them");
+
+    await expect(app.patchTask(context, task.taskId, { snoozeDays: 2 })).rejects.toThrow(
+      "not yet due"
+    );
+
+    const cleared = await app.patchTask(context, task.taskId, {
+      dueDate: "",
+      description: "",
+      assigneeIds: [],
+      assignmentMode: "claimable"
+    });
+    expect(cleared.task).toMatchObject({ status: "open", assigneeIds: [] });
+    expect(cleared.task.dueDate).toBeUndefined();
+    expect(cleared.task.description).toBeUndefined();
+    expect(cleared.task.nextReminderAt).toBeUndefined();
+
+    await expect(app.patchTask(context, task.taskId, { snoozeDays: 2 })).rejects.toThrow(
+      "without a due date"
+    );
+    await expect(app.patchTask(context, task.taskId, { snoozeDays: 1.5 })).rejects.toThrow(
+      "positive whole number"
+    );
+  });
+
   it("lets a volunteer claim a claimable task visible through a standing grant", async () => {
     const volunteer = makeUser({ userId: "user-volunteer", email: "vol@example.org" });
     const event = makeEvent();

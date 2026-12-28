@@ -2506,6 +2506,21 @@ export function createAppService(
       }
 
       const snoozeDays = typeof payload.snoozeDays === "number" ? payload.snoozeDays : undefined;
+      if (payload.snoozeDays != null) {
+        if (snoozeDays == null || !Number.isInteger(snoozeDays) || snoozeDays < 1) {
+          throw badRequest(
+            "VALIDATION_FAILED",
+            "Field 'snoozeDays' must be a positive whole number"
+          );
+        }
+        if (!current.dueDate) {
+          throw badRequest("VALIDATION_FAILED", "A task without a due date cannot be snoozed");
+        }
+        if (current.dueDate.slice(0, 10) > nowIso().slice(0, 10)) {
+          throw badRequest("VALIDATION_FAILED", "A task that is not yet due cannot be snoozed");
+        }
+      }
+
       // An omitted field is left alone, while a blank one clears the stored value.
       const edited = (field: "description" | "dueDate" | "expiresAt") =>
         isOrganizer(context) && field in payload

@@ -81,7 +81,11 @@ describe("home, tasks and calendar", () => {
 
   it("completes, claims, snoozes and dismisses a task", async () => {
     const response = await apiMock.getEventDashboard();
-    const task = { ...response.dashboard.tasks[0]!, assignmentMode: "claimable" };
+    const task = {
+      ...response.dashboard.tasks[0]!,
+      assignmentMode: "claimable",
+      dueDate: "2026-02-20T12:00:00.000Z"
+    };
     apiMock.getEventDashboard.mockResolvedValue({
       ...response,
       dashboard: { ...response.dashboard, tasks: [task] }
@@ -98,15 +102,16 @@ describe("home, tasks and calendar", () => {
     await screen.findByText("Task claimed");
     await press("Complete");
     await screen.findByText("Task completed");
-    await press("Snooze 2d");
-    await screen.findByText("Task snoozed for 2 days");
+    await press("Snooze");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "3 days" }));
+    await screen.findByText(/Due date moved to/);
     await press("Dismiss");
     await screen.findByText("Task dismissed");
 
     expect(apiMock.claimTask).toHaveBeenCalledWith(expect.objectContaining({ taskId: "task-1" }));
     expect(apiMock.completeTask).toHaveBeenCalled();
     expect(apiMock.patchTask).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { snoozeDays: 2 } })
+      expect.objectContaining({ body: { dueDate: "2026-03-04T12:00:00.000Z" } })
     );
     expect(apiMock.dismissTask).toHaveBeenCalled();
   });
@@ -123,6 +128,68 @@ describe("home, tasks and calendar", () => {
     expect(apiMock.patchTask).toHaveBeenCalledWith(
       expect.objectContaining({ taskId: "task-1", body: { dueDate: "" } })
     );
+  });
+
+  it("sets a new due date from the snooze menu", async () => {
+    await datedTask();
+    renderApp("/tasks?scope=all");
+    fireEvent.click(await screen.findByRole("button", { name: "Snooze" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New due date…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New due date" }));
+    fireEvent.change(dialog.getByLabelText("Due date"), { target: { value: "2026-04-02" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    await screen.findByText("Due date changed");
+    expect(apiMock.patchTask).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { dueDate: "2026-04-02T12:00:00.000Z" } })
+    );
+  });
+
+  it("only delays reminders when an assignee who is not an organizer snoozes", async () => {
+    await signInAs([grant("volunteer", "event-1")]);
+    const response = await apiMock.getEventDashboard();
+    const task = {
+      ...response.dashboard.tasks[0]!,
+      assigneeIds: ["user-1"],
+      dueDate: "2026-02-20T12:00:00.000Z"
+    };
+    apiMock.listEventTasks.mockResolvedValue({ ok: true, tasks: [task] });
+    renderApp("/tasks");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Snooze" }));
+    expect(screen.queryByRole("menuitem", { name: "New due date…" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "1 week" }));
+
+    await screen.findByText("Reminders snoozed for 1 week");
+    expect(apiMock.patchTask).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { snoozeDays: 7 } })
+    );
+  });
+
+  it("offers no snooze before a task is due, only editing", async () => {
+    const response = await apiMock.getEventDashboard();
+    const task = { ...response.dashboard.tasks[0]!, dueDate: "2026-03-02T12:00:00.000Z" };
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: { ...response.dashboard, tasks: [task] as any }
+    });
+    renderApp("/tasks?scope=all");
+
+    await screen.findByRole("button", { name: "Edit" });
+    expect(screen.queryByRole("button", { name: "Snooze" })).not.toBeInTheDocument();
+  });
+
+  it("offers no snooze for a task without a due date", async () => {
+    // The mock's task has no due date.
+    renderApp("/tasks?scope=all");
+
+    await screen.findByRole("button", { name: "Complete" });
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Snooze" })).not.toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "—" })).toBeInTheDocument();
+
+    select("Status", "overdue");
+    expect(screen.getByText("0 task(s)")).toBeInTheDocument();
   });
 
   it("edits an undated task without giving it a date, or adds one", async () => {

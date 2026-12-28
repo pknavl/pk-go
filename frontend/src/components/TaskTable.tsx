@@ -11,13 +11,23 @@ import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
 import { claimTask, completeTask, dismissTask, patchTask, TaskRecord } from "../lib/api";
-import { formatDate } from "../lib/dates";
-import { isAvailable, isMine, isOpen, isOverdue, shownStatus } from "../lib/tasks";
+import { dayKey, formatDate, fromDateInput, snoozedDueDate } from "../lib/dates";
+import { canSnooze, isAvailable, isMine, isOpen, isOverdue, shownStatus } from "../lib/tasks";
 import { Badge } from "./catalyst/badge";
 import { Button } from "./catalyst/button";
+import { Dropdown, DropdownButton, DropdownItem, DropdownMenu } from "./catalyst/dropdown";
+import { Field, Label } from "./catalyst/fieldset";
+import { Input } from "./catalyst/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./catalyst/table";
 import { EditTaskDialog } from "./EditTaskDialog";
-import { EmptyState, Icon, StatusBadge } from "./ui";
+import { EmptyState, FormDialog, Icon, StatusBadge } from "./ui";
+
+const snoozeChoices = [
+  { days: 1, name: "1 day" },
+  { days: 2, name: "2 days" },
+  { days: 3, name: "3 days" },
+  { days: 7, name: "1 week" }
+];
 
 export function TaskActions({
   task,
@@ -28,6 +38,8 @@ export function TaskActions({
 }) {
   const { api, access } = useSignedIn();
   const { busy, run } = useAction();
+  /** The date being picked as a custom snooze, or null while the picker is closed. */
+  const [newDueDate, setNewDueDate] = useState<string | null>(null);
   const canAct = access.isOrganizer || isMine(task, access.userId);
 
   if (!isOpen(task)) {
@@ -48,6 +60,32 @@ export function TaskActions({
   );
   const { taskId } = task;
 
+  async function reschedule(value: string) {
+    const saved = await act(
+      () => patchTask({ ...api, taskId, body: { dueDate: fromDateInput(value) } }),
+      "Due date changed"
+    );
+    if (saved) {
+      setNewDueDate(null);
+    }
+  }
+
+  // Only organizers may change a due date, so for anyone else a snooze just delays reminders.
+  function snooze(days: number, name: string) {
+    const moved = snoozedDueDate(days);
+    void act(
+      () =>
+        patchTask({
+          ...api,
+          taskId,
+          body: access.isOrganizer ? { dueDate: moved } : { snoozeDays: days }
+        }),
+      access.isOrganizer
+        ? `Due date moved to ${formatDate(moved)}`
+        : `Reminders snoozed for ${name}`
+    );
+  }
+
   return (
     <div className="flex justify-end">
       {isAvailable(task, access.userId)
@@ -62,12 +100,26 @@ export function TaskActions({
           {action("Complete", faCheck, () => {
             void act(() => completeTask({ ...api, taskId }), "Task completed");
           })}
-          {action("Snooze 2d", faClock, () => {
-            void act(
-              () => patchTask({ ...api, taskId, body: { snoozeDays: 2 } }),
-              "Task snoozed for 2 days"
-            );
-          })}
+          {canSnooze(task) ? (
+            <Dropdown>
+              <DropdownButton plain disabled={busy} aria-label="Snooze" title="Snooze">
+                <Icon icon={faClock} />
+              </DropdownButton>
+              <DropdownMenu anchor="bottom end">
+                {snoozeChoices.map(({ days, name }) => (
+                  <DropdownItem key={days} onClick={() => snooze(days, name)}>
+                    {name}
+                  </DropdownItem>
+                ))}
+                {/* Only organizers may change a due date. */}
+                {access.isOrganizer ? (
+                  <DropdownItem onClick={() => setNewDueDate(dayKey(task.dueDate))}>
+                    New due date…
+                  </DropdownItem>
+                ) : null}
+              </DropdownMenu>
+            </Dropdown>
+          ) : null}
         </>
       ) : null}
       {access.isOrganizer
@@ -77,6 +129,26 @@ export function TaskActions({
             () => void act(() => dismissTask({ ...api, taskId }), "Task dismissed")
           )
         : null}
+      {newDueDate !== null ? (
+        <FormDialog
+          open
+          onClose={() => setNewDueDate(null)}
+          title="New due date"
+          submitLabel="Save"
+          busy={busy}
+          onSubmit={() => void reschedule(newDueDate)}
+        >
+          <Field>
+            <Label>Due date</Label>
+            <Input
+              type="date"
+              required
+              value={newDueDate}
+              onChange={(e) => setNewDueDate(e.target.value)}
+            />
+          </Field>
+        </FormDialog>
+      ) : null}
     </div>
   );
 }
