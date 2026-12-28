@@ -6,11 +6,11 @@ import { Button } from "../components/catalyst/button";
 import { Checkbox, CheckboxField, CheckboxGroup } from "../components/catalyst/checkbox";
 import { Description, Field, FieldGroup, Label } from "../components/catalyst/fieldset";
 import { Input } from "../components/catalyst/input";
-import { FormDialog, Icon, PageHeader, Panel } from "../components/ui";
+import { Icon, PageHeader, Panel } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { linkSlack, linkSlackByEmail, patchMe, unlinkSlack } from "../lib/api";
 import { AppearancePanel } from "./settings/AppearancePanel";
-import { changePassword, confirmPasswordReset, requestPasswordReset } from "../lib/auth";
+import { PasswordPanel } from "./settings/PasswordPanel";
 
 export default function SettingsPage() {
   const { me, access, api } = useSignedIn();
@@ -24,9 +24,6 @@ export default function SettingsPage() {
     sms: channels?.sms !== false,
     slack: channels?.slack !== false
   });
-  const [passwords, setPasswords] = useState({ current: "", next: "" });
-  const [reset, setReset] = useState<{ code: string; password: string } | null>(null);
-  const email = me.user.email ?? "";
 
   const save = (change: () => Promise<string>) =>
     void run(async () => {
@@ -147,99 +144,9 @@ export default function SettingsPage() {
           </Panel>
         ) : null}
 
-        <Panel title="Password">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void run(async () => {
-                await changePassword({
-                  oldPassword: passwords.current,
-                  newPassword: passwords.next
-                });
-                setPasswords({ current: "", next: "" });
-                return "Password changed";
-              });
-            }}
-          >
-            <FieldGroup>
-              <Field>
-                <Label>Current password</Label>
-                <Input
-                  type="password"
-                  autoComplete="current-password"
-                  value={passwords.current}
-                  onChange={(e) => setPasswords({ ...passwords, current: e.target.value })}
-                />
-              </Field>
-              <Field>
-                <Label>New password</Label>
-                <Input
-                  type="password"
-                  autoComplete="new-password"
-                  value={passwords.next}
-                  onChange={(e) => setPasswords({ ...passwords, next: e.target.value })}
-                />
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={busy || !passwords.current || !passwords.next}>
-                  Update Password
-                </Button>
-                <Button
-                  plain
-                  disabled={busy || !email}
-                  onClick={() =>
-                    void run(async () => {
-                      await requestPasswordReset({ username: email });
-                      setReset({ code: "", password: "" });
-                      return `Password setup code sent to ${email}`;
-                    })
-                  }
-                >
-                  Email Me a Password Code
-                </Button>
-              </div>
-            </FieldGroup>
-          </form>
-        </Panel>
+        <PasswordPanel />
         <AppearancePanel />
       </div>
-
-      <FormDialog
-        open={reset !== null}
-        onClose={() => setReset(null)}
-        title="Reset password"
-        submitLabel="Save Password"
-        busy={busy}
-        onSubmit={() =>
-          void run(async () => {
-            await confirmPasswordReset({
-              username: email,
-              code: reset!.code,
-              password: reset!.password
-            });
-            setReset(null);
-            return "Password saved";
-          })
-        }
-      >
-        <Field>
-          <Label>Email code</Label>
-          <Input
-            required
-            value={reset?.code ?? ""}
-            onChange={(e) => setReset({ ...reset!, code: e.target.value })}
-          />
-        </Field>
-        <Field>
-          <Label>New password</Label>
-          <Input
-            type="password"
-            required
-            value={reset?.password ?? ""}
-            onChange={(e) => setReset({ ...reset!, password: e.target.value })}
-          />
-        </Field>
-      </FormDialog>
     </>
   );
 }

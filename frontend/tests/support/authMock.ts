@@ -12,6 +12,8 @@ const authMock = {
   startEmailChange: vi.fn(async () => true),
   confirmEmailChange: vi.fn(async () => undefined),
   refreshSession: vi.fn(async () => undefined),
+  hasPassword: vi.fn(async () => true),
+  addPassword: vi.fn(async () => undefined),
   logout: vi.fn(async () => undefined),
   getSessionIdentity: vi.fn(async () => ({
     username: "organizer@example.org",

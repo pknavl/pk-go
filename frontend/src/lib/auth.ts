@@ -9,6 +9,7 @@ import {
   updatePassword,
   updateUserAttribute
 } from "aws-amplify/auth";
+import { getConfig } from "./config";
 
 export interface SessionIdentity {
   username: string;
@@ -141,6 +142,39 @@ export async function confirmEmailChange(input: { code: string }) {
 /** Fetches new tokens so that they carry changed attributes. */
 export async function refreshSession() {
   await fetchAuthSession({ forceRefresh: true });
+}
+
+// Amplify has no calls for users without a password, so these go to Cognito directly.
+async function cognito<T>(operation: string, input: Record<string, string>): Promise<T> {
+  const accessToken = (await fetchAuthSession()).tokens?.accessToken?.toString();
+  if (!accessToken) {
+    throw new Error("No active Cognito session");
+  }
+
+  const region = getConfig().userPoolId.split("_")[0];
+  const response = await fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-amz-json-1.1",
+      "x-amz-target": `AWSCognitoIdentityProviderService.${operation}`
+    },
+    body: JSON.stringify({ ...input, AccessToken: accessToken })
+  });
+  const payload = (await response.json()) as T & { message?: string };
+  if (!response.ok) {
+    throw new Error(payload.message ?? `Cognito ${operation} failed (${response.status})`);
+  }
+  return payload;
+}
+
+/** False for someone who only signs in with email codes. */
+export async function hasPassword(): Promise<boolean> {
+  const factors = await cognito<{ ConfiguredUserAuthFactors?: string[] }>("GetUserAuthFactors", {});
+  return factors.ConfiguredUserAuthFactors?.includes("PASSWORD") ?? false;
+}
+
+export async function addPassword(input: { newPassword: string }) {
+  await cognito("ChangePassword", { ProposedPassword: input.newPassword });
 }
 
 export async function logout() {

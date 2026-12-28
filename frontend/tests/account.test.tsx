@@ -246,6 +246,21 @@ describe("profile and settings", () => {
     await waitFor(() => expect(apiMock.unlinkSlack).toHaveBeenCalled());
   });
 
+  it("lets someone without a password add one", async () => {
+    authMock.hasPassword.mockResolvedValueOnce(false);
+    await openSettings();
+    await heading("Add a password");
+
+    expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Forgot Password?" })).not.toBeInTheDocument();
+    type("New password", "New-secret1");
+    await press("Add Password");
+
+    expect(await screen.findByText("Password added")).toBeInTheDocument();
+    expect(authMock.addPassword).toHaveBeenCalledWith({ newPassword: "New-secret1" });
+    expect(authMock.changePassword).not.toHaveBeenCalled();
+  });
+
   it("applies and saves the theme and accent color", async () => {
     await openSettings();
     const root = document.documentElement;
@@ -304,7 +319,7 @@ describe("profile and settings", () => {
 
   it("resets the password with an emailed code", async () => {
     await openSettings();
-    await press("Email Me a Password Code");
+    await press("Forgot Password?");
     const form = within(await screen.findByRole("dialog", { name: "Reset password" }));
     fireEvent.change(form.getByLabelText("Email code"), { target: { value: "111222" } });
     fireEvent.change(form.getByLabelText("New password"), { target: { value: "Next-secret1" } });
