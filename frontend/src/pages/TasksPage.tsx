@@ -11,7 +11,14 @@ import { NewTaskDialog } from "../components/NewTaskDialog";
 import { TaskTable } from "../components/TaskTable";
 import { ErrorNotice, Icon, Loaded, PageHeader } from "../components/ui";
 import { useWorkspace } from "../hooks/useWorkspace";
-import { defaultTaskSort, filterTasks, TaskFilters, TaskSort, TaskSortKey } from "../lib/tasks";
+import {
+  defaultTaskSort,
+  filterTasks,
+  GENERAL_EVENT_ID,
+  TaskFilters,
+  TaskSort,
+  TaskSortKey
+} from "../lib/tasks";
 
 export default function TasksPage() {
   const { access } = useSignedIn();
@@ -65,7 +72,7 @@ export default function TasksPage() {
     <>
       <PageHeader title="Tasks">
         {access.isOrganizer ? (
-          <Button onClick={() => setCreating(true)} disabled={!workspace.data?.events.length}>
+          <Button onClick={() => setCreating(true)} disabled={!workspace.data}>
             <Icon icon={faPlus} />
             New task
           </Button>
@@ -76,7 +83,9 @@ export default function TasksPage() {
         {(data) => {
           const tasks = filterTasks(data.tasks, filters, access.userId);
           const eventName = (id: string) =>
-            data.events.find((event) => event.eventId === id)?.name ?? id;
+            id === GENERAL_EVENT_ID
+              ? "General"
+              : (data.events.find((event) => event.eventId === id)?.name ?? id);
 
           return (
             <>
@@ -116,6 +125,7 @@ export default function TasksPage() {
                     onChange={(e) => setFilter("event", e.target.value)}
                   >
                     <option value="">All events</option>
+                    <option value={GENERAL_EVENT_ID}>General (no event)</option>
                     {data.events.map((event) => (
                       <option key={event.eventId} value={event.eventId}>
                         {event.name}
@@ -168,6 +178,7 @@ export default function TasksPage() {
                 open={creating}
                 onClose={() => setCreating(false)}
                 events={data.events}
+                allowGeneral
                 directory={data}
                 onCreated={workspace.reload}
               />

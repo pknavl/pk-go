@@ -48,7 +48,9 @@ export default function HomePage() {
                   tasks={mine.slice(0, SHOWN)}
                   nameFor={nameFor}
                   organizerIds={organizerIds}
-                  eventName={(id) => events.find((event) => event.eventId === id)?.name ?? id}
+                  eventName={(id) =>
+                    events.find((event) => event.eventId === id)?.name ?? "General"
+                  }
                   onChanged={workspace.reload}
                   empty="You're all caught up."
                 />

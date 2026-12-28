@@ -599,10 +599,15 @@ export function listAudit(input: {
   });
 }
 
-export function listEventTasks(input: { baseUrl: string; token: string; eventId: string }) {
+export function listEventTasks(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  includeDismissed?: boolean;
+}) {
   return request<{ ok: true; tasks: TaskRecord[] }>({
     ...input,
-    path: `/v1/events/${input.eventId}/tasks`
+    path: `/v1/events/${input.eventId}/tasks${input.includeDismissed ? "?includeDismissed=true" : ""}`
   });
 }
 

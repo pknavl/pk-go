@@ -124,6 +124,9 @@ export interface Grant {
   expiresAt?: string;
 }
 
+/** Tasks that belong to no event are filed under this id. */
+export const GENERAL_EVENT_ID = "general";
+
 export interface VenueRecord {
   venueId: string;
   name: string;

@@ -4,6 +4,7 @@ import type { Directory } from "../hooks/useDirectory";
 import { useAction } from "../hooks/useAction";
 import { createEventTask, EventRecord } from "../lib/api";
 import { fromDateInput, fromExpiryInput } from "../lib/dates";
+import { GENERAL_EVENT_ID } from "../lib/tasks";
 import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
 import { Select } from "./catalyst/select";
@@ -23,6 +24,7 @@ export function NewTaskDialog({
   open,
   onClose,
   events,
+  allowGeneral = false,
   directory,
   onCreated
 }: {
@@ -30,6 +32,8 @@ export function NewTaskDialog({
   onClose: () => void;
   /** With a single event there is nothing to pick. */
   events: EventRecord[];
+  /** Offers a task that belongs to no event, and starts there. */
+  allowGeneral?: boolean;
   directory: Pick<Directory, "organizerIds" | "nameFor">;
   onCreated: () => Promise<void>;
 }) {
@@ -38,7 +42,7 @@ export function NewTaskDialog({
   const [form, setForm] = useState(emptyTask);
   const set = (change: Partial<typeof emptyTask>) =>
     setForm((current) => ({ ...current, ...change }));
-  const eventId = form.eventId || events[0]?.eventId || "";
+  const eventId = form.eventId || (allowGeneral ? GENERAL_EVENT_ID : (events[0]?.eventId ?? ""));
 
   async function submit() {
     const created = await run(async () => {
@@ -75,10 +79,11 @@ export function NewTaskDialog({
       busy={busy || !eventId}
       onSubmit={() => void submit()}
     >
-      {events.length > 1 ? (
+      {allowGeneral || events.length > 1 ? (
         <Field>
           <Label>Event</Label>
           <Select value={eventId} onChange={(e) => set({ eventId: e.target.value })}>
+            {allowGeneral ? <option value={GENERAL_EVENT_ID}>General (no event)</option> : null}
             {events.map((event) => (
               <option key={event.eventId} value={event.eventId}>
                 {event.name}

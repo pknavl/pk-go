@@ -136,6 +136,32 @@ describe("event management", () => {
     expect(body.date).toBeUndefined();
   });
 
+  it("separates presenter tasks from organizer tasks", async () => {
+    const response = await apiMock.getEventDashboard();
+    const task = response.dashboard.tasks[0]!;
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: {
+        ...response.dashboard,
+        tasks: [
+          task,
+          { ...task, taskId: "task-2", title: "Submit your bio", subjectUserId: "presenter-1" }
+        ] as any
+      }
+    });
+    renderApp("/events/event-1/tasks");
+    await screen.findByText("Submit your bio");
+    const show = screen.getByLabelText("Show");
+
+    fireEvent.change(show, { target: { value: "organizer" } });
+    expect(screen.queryByText("Submit your bio")).not.toBeInTheDocument();
+    expect(screen.getByText("Set rehearsal dates")).toBeInTheDocument();
+
+    fireEvent.change(show, { target: { value: "presenter" } });
+    expect(screen.queryByText("Set rehearsal dates")).not.toBeInTheDocument();
+    expect(screen.getByText("Submit your bio")).toBeInTheDocument();
+  });
+
   it("opens an event from the list and switches sections", async () => {
     renderApp("/events?past=1");
     // Catalyst puts the row's link in every cell; only the first is in the tab order.

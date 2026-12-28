@@ -153,7 +153,10 @@ describe("home, tasks and calendar", () => {
       assigneeIds: ["user-1"],
       dueDate: "2026-02-20T12:00:00.000Z"
     };
-    apiMock.listEventTasks.mockResolvedValue({ ok: true, tasks: [task] });
+    apiMock.listEventTasks.mockImplementation(async (input) => ({
+      ok: true,
+      tasks: input?.eventId === "general" ? [] : [task]
+    }));
     renderApp("/tasks");
 
     fireEvent.click(await screen.findByRole("button", { name: "Snooze" }));
@@ -334,6 +337,7 @@ describe("home, tasks and calendar", () => {
     const dialog = within(await screen.findByRole("dialog", { name: "New task" }));
     const set = (label: string, value: string) =>
       fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+    set("Event", "event-1");
     set("Title", "Book food truck");
     set("Due date (optional)", "2026-08-18");
     set("Assignee", "user-1");
@@ -350,6 +354,22 @@ describe("home, tasks and calendar", () => {
             assignmentMode: "assigned"
           })
         })
+      )
+    );
+  });
+
+  it("creates a general task that belongs to no event", async () => {
+    renderApp("/tasks");
+    const button = await screen.findByRole("button", { name: "New task" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    const dialog = within(await screen.findByRole("dialog", { name: "New task" }));
+    fireEvent.change(dialog.getByLabelText("Title"), { target: { value: "Renew domain" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create Task" }));
+
+    await waitFor(() =>
+      expect(apiMock.createEventTask).toHaveBeenCalledWith(
+        expect.objectContaining({ eventId: "general" })
       )
     );
   });
@@ -395,19 +415,22 @@ describe("home, tasks and calendar", () => {
   it("loads a volunteer's events from their grants without organizer requests", async () => {
     await signInAs([grant("volunteer", "event-9")]);
     apiMock.listPresenterMeEvents.mockResolvedValue({ ok: true, events: [] });
-    apiMock.listEventTasks.mockResolvedValue({
+    apiMock.listEventTasks.mockImplementation(async (input) => ({
       ok: true,
-      tasks: [
-        {
-          taskId: "task-v",
-          eventId: "event-9",
-          title: "Set out chairs",
-          assigneeIds: ["user-1"],
-          assignmentMode: "assigned",
-          status: "open"
-        }
-      ]
-    });
+      tasks:
+        input?.eventId === "general"
+          ? []
+          : [
+              {
+                taskId: "task-v",
+                eventId: "event-9",
+                title: "Set out chairs",
+                assigneeIds: ["user-1"],
+                assignmentMode: "assigned",
+                status: "open"
+              }
+            ]
+    }));
     renderApp("/tasks");
 
     expect(await screen.findByText("Set out chairs")).toBeInTheDocument();
