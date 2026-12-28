@@ -124,7 +124,7 @@ export interface PresenterOnEventRecord {
   internalNotes?: string;
   dietaryRestrictions?: string;
   rsvpBySession?: Record<string, string>;
-  rsvpNotes?: string;
+  rsvpNotesBySession?: Record<string, string>;
   mailingListPreferences?: {
     general?: boolean;
     presenterAlumni?: boolean;
@@ -178,7 +178,7 @@ export interface EventDashboard {
     userId: string;
     rsvpBySession: Record<string, string>;
     dietaryRestrictions?: string;
-    rsvpNotes?: string;
+    rsvpNotesBySession?: Record<string, string>;
   }>;
   presenterCounts: Record<string, number>;
   taskCounts: Record<string, number>;
@@ -720,6 +720,19 @@ export function patchPresenter(input: {
   });
 }
 
+export function deleteSession(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  sessionId: string;
+}) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/sessions/${input.sessionId}`,
+    method: "DELETE"
+  });
+}
+
 export function invitePresenter(input: {
   baseUrl: string;
   token: string;
@@ -750,9 +763,11 @@ export function listPresenterMeEvents(input: { baseUrl: string; token: string })
 }
 
 export interface MyRsvp {
-  sessions: SessionRecord[];
+  /** Those that have started can no longer be answered. */
+  sessions: (SessionRecord & { passed?: boolean })[];
   rsvpBySession: Record<string, string>;
-  rsvpNotes?: string;
+  rsvpNotesBySession: Record<string, string>;
+  event: { name: string; venueName?: string };
 }
 
 export function getMyRsvp(input: { baseUrl: string; token: string; eventId: string }) {
@@ -766,7 +781,7 @@ export function putMyRsvp(input: {
   baseUrl: string;
   token: string;
   eventId: string;
-  body: Omit<MyRsvp, "sessions">;
+  body: Pick<MyRsvp, "rsvpBySession" | "rsvpNotesBySession">;
 }) {
   return request<{ ok: true }>({
     ...input,

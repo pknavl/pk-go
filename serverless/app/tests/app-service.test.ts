@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../src/shared/app-error";
+import { participants } from "../src/features/app/rsvp";
 import { createAppService } from "../src/features/app/service";
 import type { AppRepository } from "../src/features/data/repository";
 import type { IdentityService } from "../src/features/auth/identity";
@@ -530,6 +531,72 @@ describe("app service MVP flows", () => {
     expect((await rsvp()).calculatedDueDate).toBeUndefined();
   });
 
+  it("keeps the RSVP due date on or before the session's Asheville date", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    // 8pm on the 20th in Asheville, though already the 21st in UTC.
+    const date = "2099-05-21T00:00:00.001Z";
+    const create = (presenterRsvpDeadline: string) =>
+      service.createSession(context, event.eventId, {
+        kind: "rehearsal_1",
+        date,
+        presenterRsvpDeadline
+      });
+
+    await expect(create("2099-05-21T12:00:00.000Z")).rejects.toThrow("can't be after");
+    const { session } = await create("2099-05-20T12:00:00.000Z");
+    await expect(
+      service.patchSession(context, event.eventId, session.sessionId, {
+        presenterRsvpDeadline: "2099-05-22T12:00:00.000Z"
+      })
+    ).rejects.toThrow("can't be after");
+
+    const cleared = await service.patchSession(context, event.eventId, session.sessionId, {
+      presenterRsvpDeadline: ""
+    });
+    expect(cleared.session.presenterRsvpDeadline).toBeUndefined();
+  });
+
+  it("completes a presenter's RSVP task when an organizer answers for them", async () => {
+    const organizer = makeUser();
+    const speaker = makeUser({ userId: "speaker", email: "speaker@example.org" });
+    const event = makeEvent();
+    const repository = createMemoryRepository({
+      users: new Map([
+        [organizer.userId, organizer],
+        [speaker.userId, speaker]
+      ]),
+      events: new Map([[event.eventId, event]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    const { session } = await service.createSession(context, event.eventId, {
+      kind: "rehearsal_1",
+      date: "2099-05-20T18:00:00.000Z"
+    });
+    await service.createPresenter(context, event.eventId, {
+      email: speaker.email,
+      pipelineStatus: "confirmed"
+    });
+    const rsvp = async () =>
+      (await repository.listTasksForEvent(event.eventId)).find(
+        (task) =>
+          task.templateId === "presenter-rsvp-rehearsals" && task.subjectUserId === speaker.userId
+      )!;
+    expect((await rsvp()).status).toBe("open");
+
+    await service.patchPresenter(context, event.eventId, speaker.userId, {
+      rsvpBySession: { [session.sessionId]: "yes" }
+    });
+    expect((await rsvp()).status).toBe("completed");
+  });
+
   it("asks each person once, and again only for rehearsals added after they answer", async () => {
     const organizer = makeUser();
     const event = makeEvent({ date: "2099-06-01T00:00:00.000Z" });
@@ -565,7 +632,7 @@ describe("app service MVP flows", () => {
         [second.sessionId]: "no",
         [`event:${event.eventId}`]: "yes"
       },
-      rsvpNotes: "Running late"
+      rsvpNotesBySession: { [first.sessionId]: "Running late" }
     });
     expect(await tasks()).toMatchObject([{ status: "completed" }]);
 
@@ -575,7 +642,7 @@ describe("app service MVP flows", () => {
       { status: "open", sessionIds: [third.sessionId] }
     ]);
     const { rsvp } = await service.getMyRsvp(context, event.eventId);
-    expect(rsvp.rsvpNotes).toBe("Running late");
+    expect(rsvp.rsvpNotesBySession).toEqual({ [first.sessionId]: "Running late" });
     expect(rsvp.rsvpBySession[first.sessionId]).toBe("yes");
   });
 
@@ -613,9 +680,7 @@ describe("app service MVP flows", () => {
     }
 
     for (const { eventId } of events) {
-      expect(await rsvps(eventId)).toMatchObject([
-        { eventId, sessionIds: [expect.any(String), `event:${eventId}`] }
-      ]);
+      expect(await rsvps(eventId)).toMatchObject([{ eventId, sessionIds: [expect.any(String)] }]);
     }
 
     await service.patchPresenter(context, "event-1", userIds[0]!, {
@@ -655,7 +720,49 @@ describe("app service MVP flows", () => {
     expect(await open()).toHaveLength(before);
   });
 
-  it("asks about every session with RSVP on, the event night included", async () => {
+  it("counts a presenter as coming to the event night without asking", async () => {
+    const organizer = makeUser();
+    const event = makeEvent({ date: "2099-06-01T00:00:00.000Z" });
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    const { session } = await service.createSession(context, event.eventId, {
+      kind: "rehearsal_1",
+      date: "2099-05-01T18:00:00.000Z"
+    });
+    const { user } = await service.createPresenter(context, event.eventId, {
+      email: "speaker@example.org",
+      pipelineStatus: "confirmed"
+    });
+    const speaker = makeContext({
+      actor: user,
+      grants: await repository.listGrantsForUser(user.userId)
+    });
+    const night = `event:${event.eventId}`;
+
+    await service.putMyRsvp(speaker, event.eventId, {
+      rsvpBySession: { [session.sessionId]: "yes", [night]: "no" },
+      rsvpNotesBySession: { [session.sessionId]: "Late", [night]: "Ignored" }
+    });
+
+    const { rsvp } = await service.getMyRsvp(speaker, event.eventId);
+    expect(rsvp.sessions.map((entry) => entry.sessionId)).toEqual([session.sessionId]);
+    expect(rsvp.rsvpBySession).toEqual({ [session.sessionId]: "yes" });
+    expect(rsvp.rsvpNotesBySession).toEqual({ [session.sessionId]: "Late" });
+    expect((await participants(repository, event.eventId)).get(user.userId)?.rsvps).toMatchObject({
+      [night]: "yes"
+    });
+
+    await service.putMyRsvp(speaker, event.eventId, {
+      rsvpNotesBySession: { [session.sessionId]: "" }
+    });
+    expect((await service.getMyRsvp(speaker, event.eventId)).rsvp.rsvpNotesBySession).toEqual({});
+  });
+
+  it("asks organizers about every session with RSVP on, the event night included", async () => {
     const organizer = makeUser();
     const event = makeEvent({ date: "2099-06-01T00:00:00.000Z" });
     const repository = createMemoryRepository({

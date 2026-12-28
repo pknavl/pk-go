@@ -90,5 +90,11 @@ export function toDateTimeInput(value: string | undefined): string {
 }
 
 export function fromDateTimeInput(value: string): string {
-  return value ? new Date(value).toISOString() : "";
+  if (!value) {
+    return "";
+  }
+
+  const stored = new Date(value).toISOString();
+  // A real time can land on one that marks a date without a time (7pm EST is midnight UTC).
+  return isDateOnly(stored) ? stored.replace(".000Z", ".001Z") : stored;
 }

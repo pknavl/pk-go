@@ -64,8 +64,6 @@ function initialForm(presenter: PresenterOnEventRecord, pronouns: string) {
     website: presenter.socialLinks?.website ?? "",
     presentationUploadUrl: presenter.presentationUploadUrl ?? "",
     externalPresentationUrl: presenter.externalPresentationUrl ?? "",
-    rsvpBySession: presenter.rsvpBySession ?? {},
-    rsvpNotes: presenter.rsvpNotes ?? "",
     mailingListGeneral: presenter.mailingListPreferences?.general === true,
     mailingListPresenterAlumni: presenter.mailingListPreferences?.presenterAlumni === true,
     videoProofApproved: Boolean(presenter.videoProofApprovedAt)
@@ -85,7 +83,6 @@ function PresentationForm({
   const { busy, run } = useAction();
   const [form, setForm] = useState<Form>(() => initialForm(presenter, me.user.pronouns ?? ""));
   const set = (change: Partial<Form>) => setForm((current) => ({ ...current, ...change }));
-  const sessions = rehearsals(event);
   const mailing = presenter.mailingListPreferences;
 
   const upload = (assetKind: "headshot" | "presentation", file: File) =>
@@ -207,44 +204,6 @@ function PresentationForm({
             onFile={(file) => upload("presentation", file)}
           />
         </FieldGroup>
-      </Panel>
-
-      <Panel title="Rehearsal RSVP">
-        {presenter.pipelineStatus !== "confirmed" ? (
-          <Text>RSVPs open once you are confirmed.</Text>
-        ) : sessions.length === 0 ? (
-          <Text>No rehearsal sessions have been scheduled yet.</Text>
-        ) : (
-          <FieldGroup>
-            {sessions.map((session) => (
-              <Field key={session.sessionId}>
-                <Label>
-                  {sessionLabel(session)}
-                  {session.presenterRsvpDeadline
-                    ? ` · RSVP by ${formatDate(session.presenterRsvpDeadline)}`
-                    : ""}
-                </Label>
-                <Select
-                  value={form.rsvpBySession[session.sessionId] ?? ""}
-                  onChange={(e) =>
-                    set({
-                      rsvpBySession: {
-                        ...form.rsvpBySession,
-                        [session.sessionId]: e.target.value
-                      }
-                    })
-                  }
-                >
-                  <option value="">Select RSVP</option>
-                  <option value="yes">Yes</option>
-                  <option value="no">No</option>
-                  <option value="maybe">Maybe</option>
-                </Select>
-              </Field>
-            ))}
-            {text("rsvpNotes", "RSVP notes")}
-          </FieldGroup>
-        )}
       </Panel>
 
       <Panel title="Mailing lists and approvals">

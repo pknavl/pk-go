@@ -330,6 +330,7 @@ const apiMock = {
   listSessions: vi.fn(async () => ({ ok: true, sessions: [] })),
   createSession: vi.fn(async () => ({ ok: true })),
   patchSession: vi.fn(async () => ({ ok: true })),
+  deleteSession: vi.fn(async () => ({ ok: true })),
   listAudit: vi.fn(async () => ({ ok: true, entries: [] })),
   claimTask: vi.fn(async () => ({ ok: true })),
   completeTask: vi.fn(async () => ({ ok: true })),
@@ -459,7 +460,9 @@ const apiMock = {
           date: "2026-08-20T18:00:00.000Z"
         }
       ],
-      rsvpBySession: {}
+      rsvpBySession: {},
+      rsvpNotesBySession: {},
+      event: { name: "Vol. 42" }
     }
   })),
   putMyRsvp: vi.fn(async () => ({ ok: true })),

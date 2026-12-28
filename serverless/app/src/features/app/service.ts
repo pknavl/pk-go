@@ -27,7 +27,7 @@ import {
   isTakingPart,
   rsvpTemplateId,
   syncRsvpTasks,
-  upcomingRsvpSessions,
+  datedRsvpSessions,
   rsvpSessions
 } from "./rsvp";
 import { grantIdFor, userPk } from "../domain/keys";
@@ -88,7 +88,8 @@ export interface MyRsvp {
   /** Rehearsals that have not started yet. */
   sessions: SessionRecord[];
   rsvpBySession: Record<string, string>;
-  rsvpNotes?: string;
+  rsvpNotesBySession: Record<string, string>;
+  event: Pick<EventRecord, "name" | "venueName">;
 }
 
 export interface ContactEntry {
@@ -456,6 +457,23 @@ function dietaryUpdate(current: User, value: unknown): string | undefined {
     : (optionalString(value, "dietaryRestrictions") ?? "");
 }
 
+/** Days are compared in Asheville, where an evening session is already tomorrow in UTC. */
+function assertRsvpDeadline(session: SessionRecord): void {
+  const { date, presenterRsvpDeadline, rsvpEnabled } = session;
+  if (rsvpEnabled === false || !presenterRsvpDeadline) {
+    return;
+  }
+
+  // A bare date is stored as midnight or noon UTC.
+  const sessionDay = /^\d{4}-\d{2}-\d{2}(T(00|12):00:00(\.000)?Z)?$/.test(date)
+    ? date.slice(0, 10)
+    : new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(date));
+
+  if (presenterRsvpDeadline.slice(0, 10) > sessionDay) {
+    throw badRequest("VALIDATION_FAILED", "The RSVP due date can't be after the session date");
+  }
+}
+
 function changedSessionIds(
   current: Record<string, string> | undefined,
   next: Record<string, string> | undefined
@@ -494,6 +512,31 @@ async function syncMailchimpPresenterPreferences(input: {
       lastError: result.error
     }
   };
+}
+
+const MAX_RSVP_NOTE = 500;
+
+function parseRsvpNotes(value: unknown): Record<string, string> | undefined {
+  const record = optionalRecord(value, "rsvpNotesBySession");
+  if (!record) {
+    return undefined;
+  }
+
+  const notes: Record<string, string> = {};
+  for (const [sessionId, entry] of Object.entries(record)) {
+    const note = optionalString(entry, "rsvpNotesBySession");
+    if (note && note.length > MAX_RSVP_NOTE) {
+      throw badRequest(
+        "VALIDATION_FAILED",
+        `RSVP notes must be ${MAX_RSVP_NOTE} characters or fewer`
+      );
+    }
+    if (note) {
+      notes[sessionId] = note;
+    }
+  }
+
+  return notes;
 }
 
 // General tasks have no event to hold a grant on; visibility is checked per task.
@@ -2175,6 +2218,7 @@ export function createAppService(
       if (session.kind === "event" && (await findMainSession(repository, eventId))) {
         throw conflict("MAIN_SESSION_EXISTS", "An event has only one session of kind 'event'");
       }
+      assertRsvpDeadline(session);
 
       await repository.saveSession(session);
       await buildAudit(
@@ -2207,8 +2251,14 @@ export function createAppService(
         kind:
           payload.kind != null ? assertEnumValue(payload.kind, "kind", sessionKinds) : current.kind,
         date: optionalString(payload.date, "date") ?? current.date,
-        startTime: optionalString(payload.startTime, "startTime") ?? current.startTime,
-        endTime: optionalString(payload.endTime, "endTime") ?? current.endTime,
+        startTime:
+          payload.startTime === undefined
+            ? current.startTime
+            : optionalString(payload.startTime, "startTime"),
+        endTime:
+          payload.endTime === undefined
+            ? current.endTime
+            : optionalString(payload.endTime, "endTime"),
         venueOverride:
           payload.venueOverride === undefined
             ? current.venueOverride
@@ -2216,8 +2266,9 @@ export function createAppService(
         isVirtual: optionalBoolean(payload.isVirtual, "isVirtual") ?? current.isVirtual,
         meetingUrl: optionalString(payload.meetingUrl, "meetingUrl") ?? current.meetingUrl,
         presenterRsvpDeadline:
-          optionalString(payload.presenterRsvpDeadline, "presenterRsvpDeadline") ??
-          current.presenterRsvpDeadline,
+          payload.presenterRsvpDeadline === undefined
+            ? current.presenterRsvpDeadline
+            : optionalString(payload.presenterRsvpDeadline, "presenterRsvpDeadline"),
         rsvpEnabled: optionalBoolean(payload.rsvpEnabled, "rsvpEnabled") ?? current.rsvpEnabled,
         googleCalendarEventId:
           optionalString(payload.googleCalendarEventId, "googleCalendarEventId") ??
@@ -2235,6 +2286,11 @@ export function createAppService(
         (await findMainSession(repository, eventId))
       ) {
         throw conflict("MAIN_SESSION_EXISTS", "An event has only one session of kind 'event'");
+      }
+
+      // Sessions saved before this rule can still have other things changed.
+      if (payload.date != null || payload.presenterRsvpDeadline != null) {
+        assertRsvpDeadline(updated);
       }
 
       await repository.saveSession(updated);
@@ -2572,11 +2628,14 @@ export function createAppService(
         await restorePresenterTasks(repository, context, eventId, userId);
       }
 
-      if (current.pipelineStatus === "confirmed" && nextStatus !== "confirmed") {
+      const rsvpSessionIds = changedSessionIds(current.rsvpBySession, synced.rsvpBySession);
+      const stoppedTakingPart =
+        current.pipelineStatus === "confirmed" && nextStatus !== "confirmed";
+      // An answer recorded for them completes their RSVP task, the same as their own would.
+      if (stoppedTakingPart || rsvpSessionIds.length > 0) {
         await syncRsvpTasks(repository, context.actor.userId, event);
       }
 
-      const rsvpSessionIds = changedSessionIds(current.rsvpBySession, synced.rsvpBySession);
       if (rsvpSessionIds.length > 0) {
         await notifications?.queueRehearsalSummaryNotifications(context, eventId, {
           sessionIds: rsvpSessionIds
@@ -3310,25 +3369,28 @@ export function createAppService(
     },
 
     async getMyRsvp(context, eventId) {
-      await requireEvent(repository, eventId);
+      const event = await requireEvent(repository, eventId);
       const userId = context.actor.userId;
       const presenter = await repository.findPresenterOnEvent(eventId, userId);
+      const asPresenter = presenter && isTakingPart(presenter) ? presenter : undefined;
       const source =
-        presenter && isTakingPart(presenter)
-          ? presenter
-          : isOrganizer(context)
-            ? (await repository.listEventRsvps(eventId)).find((entry) => entry.userId === userId)
-            : undefined;
-      if (!source && !isOrganizer(context)) {
+        asPresenter ??
+        (isOrganizer(context)
+          ? (await repository.listEventRsvps(eventId)).find((entry) => entry.userId === userId)
+          : undefined);
+      if (!asPresenter && !isOrganizer(context)) {
         throw forbidden("GRANT_REQUIRED", "You are not taking part in this event");
       }
 
+      const sessions = await datedRsvpSessions(repository, eventId);
       return {
         ok: true,
         rsvp: {
-          sessions: await upcomingRsvpSessions(repository, eventId),
+          // A presenter is expected at the event night, so is not asked about it.
+          sessions: asPresenter ? sessions.filter((session) => session.kind !== "event") : sessions,
           rsvpBySession: source?.rsvpBySession ?? {},
-          rsvpNotes: source?.rsvpNotes
+          rsvpNotesBySession: source?.rsvpNotesBySession ?? {},
+          event: { name: event.name, venueName: event.venueName }
         }
       };
     },
@@ -3346,16 +3408,42 @@ export function createAppService(
       const previous =
         asPresenter ??
         (await repository.listEventRsvps(eventId)).find((entry) => entry.userId === userId);
+      const night = asPresenter
+        ? (await findMainSession(repository, eventId))?.sessionId
+        : undefined;
+      // The event night is settled for presenters, and nothing that has started can be changed.
+      const closed = new Set(
+        (await datedRsvpSessions(repository, eventId))
+          .filter((session) => session.passed)
+          .map((session) => session.sessionId)
+      );
+      if (night) {
+        closed.add(night);
+      }
       const given = optionalRecord(payload.rsvpBySession, "rsvpBySession") ?? {};
       const rsvpBySession = { ...previous?.rsvpBySession };
       for (const [sessionId, answer] of Object.entries(given)) {
-        rsvpBySession[sessionId] = optionalString(answer, "rsvpBySession") ?? "";
+        if (!closed.has(sessionId)) {
+          rsvpBySession[sessionId] = optionalString(answer, "rsvpBySession") ?? "";
+        }
       }
-      const answers = {
-        rsvpBySession,
-        rsvpNotes: optionalString(payload.rsvpNotes, "rsvpNotes"),
-        updatedAt: nowIso()
-      };
+      // Only the sessions sent change, so that notes on past ones survive. A blank removes one.
+      const notes = parseRsvpNotes(payload.rsvpNotesBySession) ?? {};
+      const rsvpNotesBySession = { ...previous?.rsvpNotesBySession };
+      for (const sessionId of Object.keys(
+        optionalRecord(payload.rsvpNotesBySession, "rsvpNotesBySession") ?? {}
+      )) {
+        if (closed.has(sessionId)) {
+          continue;
+        }
+        const note = notes[sessionId];
+        if (note) {
+          rsvpNotesBySession[sessionId] = note;
+        } else {
+          delete rsvpNotesBySession[sessionId];
+        }
+      }
+      const answers = { rsvpBySession, rsvpNotesBySession, updatedAt: nowIso() };
 
       if (asPresenter) {
         await repository.savePresenterOnEvent({ ...asPresenter, ...answers }, event.date);
@@ -3392,6 +3480,7 @@ export function createAppService(
           | Record<string, string>
           | undefined) ?? presenter.rsvpBySession;
       const now = nowIso();
+      const rsvpNotes = parseRsvpNotes(payload.rsvpNotesBySession);
 
       const updatedUser: User = {
         ...currentUser,
@@ -3427,7 +3516,7 @@ export function createAppService(
         bioSubmittedAt: payload.bio != null ? now : presenter.bioSubmittedAt,
         photoSubmittedAt: payload.headshotUrl != null ? now : presenter.photoSubmittedAt,
         rsvpBySession: nextRsvpBySession,
-        rsvpNotes: optionalString(payload.rsvpNotes, "rsvpNotes") ?? presenter.rsvpNotes,
+        rsvpNotesBySession: rsvpNotes ?? presenter.rsvpNotesBySession,
         dietaryRestrictions:
           optionalString(payload.dietaryRestrictions, "dietaryRestrictions") ??
           presenter.dietaryRestrictions,

@@ -21,17 +21,15 @@ import {
 } from "../components/catalyst/dialog";
 import { Field, Label } from "../components/catalyst/fieldset";
 import { Subheading } from "../components/catalyst/heading";
-import { Link } from "../components/catalyst/link";
 import { Select } from "../components/catalyst/select";
 import { Text } from "../components/catalyst/text";
-import { RsvpDialog } from "../components/RsvpDialog";
 import { TaskActions } from "../components/TaskTable";
 import { ErrorNotice, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
 import { useResource } from "../hooks/useResource";
 import { useWorkspace, Workspace } from "../hooks/useWorkspace";
 import { monthDays, rollUpTasks, TaskRollup } from "../lib/calendar";
 import { getMyRsvp } from "../lib/api";
-import { dayKey, formatDate, localDayKey } from "../lib/dates";
+import { dayKey, formatDate, formatDateTime, formatTime, localDayKey } from "../lib/dates";
 import { label } from "../lib/format";
 import { isMine, shownStatus } from "../lib/tasks";
 
@@ -42,6 +40,8 @@ interface Entry {
   text: string;
   badge: string;
   eventId: string;
+  /** The date with its times of day, where there are any. */
+  when?: string;
   rollup?: TaskRollup;
   /** The user's own answer, in words. */
   rsvp?: string;
@@ -70,6 +70,9 @@ const colors: Record<Entry["kind"], string> = {
   task: "bg-zinc-600/10 text-zinc-800 dark:text-zinc-200"
 };
 
+const withEnd = (start: string, end: string | undefined) =>
+  end ? `${start} – ${formatTime(end)}` : start;
+
 function entriesFor(
   data: Workspace,
   filters: Filters,
@@ -87,6 +90,12 @@ function entriesFor(
         day: dayKey(event.date),
         kind: "event",
         text: event.name,
+        when: event.eventStartTime
+          ? withEnd(
+              `${formatDate(event.date)}, ${formatTime(event.eventStartTime)}`,
+              event.eventEndTime
+            )
+          : undefined,
         badge: "",
         eventId: event.eventId,
         // The answer belongs to the event's own session, where one has been added.
@@ -107,6 +116,7 @@ function entriesFor(
         key: session.sessionId,
         day: dayKey(session.date),
         kind: "session",
+        when: withEnd(formatDateTime(session.date), session.endTime),
         text: `${label(session.kind)} · ${eventName.get(session.eventId) ?? ""}`,
         badge: "",
         eventId: session.eventId,
@@ -249,7 +259,6 @@ function EntryDialog({
   onChanged: () => Promise<void>;
 }) {
   const { access } = useSignedIn();
-  const [answering, setAnswering] = useState(false);
   if (!entry) {
     return null;
   }
@@ -266,7 +275,7 @@ function EntryDialog({
     <Dialog open onClose={onClose} size="2xl">
       <DialogTitle>{[entry.text, entry.badge].filter(Boolean).join(" ")}</DialogTitle>
       <DialogDescription>
-        {formatDate(entry.day)}
+        {entry.when ?? formatDate(entry.day)}
         {event ? ` · ${event.name} · ${event.venueName}` : ""}
         {entry.rsvp ? ` · ${entry.rsvp}` : ""}
       </DialogDescription>
@@ -289,24 +298,19 @@ function EntryDialog({
       ) : null}
       <DialogActions>
         {access.isOrganizer && event ? (
-          <Link href={`/events/${event.eventId}${page}`} className="text-sm underline">
+          <Button outline href={`/events/${event.eventId}${page}`}>
             Open event
-          </Link>
+          </Button>
         ) : null}
         {canAnswer ? (
-          <Button outline onClick={() => setAnswering(true)}>
+          <Button outline href={`/presentations/${entry.eventId}/rsvp`}>
             RSVP
           </Button>
         ) : null}
-        <Button onClick={onClose}>Close</Button>
+        <Button outline onClick={onClose}>
+          Close
+        </Button>
       </DialogActions>
-      {answering ? (
-        <RsvpDialog
-          eventId={entry.eventId}
-          onClose={() => setAnswering(false)}
-          onSaved={onChanged}
-        />
-      ) : null}
     </Dialog>
   );
 }
