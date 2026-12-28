@@ -80,6 +80,10 @@ function createRepository(users: User[]): AppRepository {
     },
     async savePresenterOnEvent() {},
     async deletePresenterOnEvent() {},
+    async listEventRsvps() {
+      return [];
+    },
+    async saveEventRsvp() {},
     async listTasksForEvent() {
       return [] as TaskRecord[];
     },

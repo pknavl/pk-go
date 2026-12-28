@@ -124,6 +124,10 @@ function createStubRepository(state: {
     },
     async savePresenterOnEvent() {},
     async deletePresenterOnEvent() {},
+    async listEventRsvps() {
+      return [];
+    },
+    async saveEventRsvp() {},
     async listTasksForEvent() {
       return [];
     },

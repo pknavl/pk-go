@@ -13,6 +13,7 @@ import {
   eventMetaKey,
   expenseKey,
   eventPk,
+  eventRsvpKey,
   grantIdFor,
   grantKey,
   notificationKey,
@@ -29,6 +30,7 @@ import type {
   AuditEntry,
   CommentRecord,
   EventRecord,
+  EventRsvp,
   ExpenseRecord,
   Grant,
   NotificationDelivery,
@@ -175,6 +177,8 @@ export interface AppRepository {
   findPresenterOnEvent(eventId: string, userId: string): Promise<PresenterOnEvent | undefined>;
   savePresenterOnEvent(record: PresenterOnEvent, eventDate?: string): Promise<void>;
   deletePresenterOnEvent(eventId: string, userId: string): Promise<void>;
+  listEventRsvps(eventId: string): Promise<EventRsvp[]>;
+  saveEventRsvp(rsvp: EventRsvp): Promise<void>;
   listTasksForEvent(eventId: string): Promise<TaskRecord[]>;
   listTasksNeedingReminder(beforeIso: string): Promise<TaskRecord[]>;
   findTaskById(taskId: string): Promise<TaskRecord | undefined>;
@@ -418,6 +422,21 @@ class DynamoAppRepository implements AppRepository {
   async deletePresenterOnEvent(eventId: string, userId: string): Promise<void> {
     const key = presenterKey(eventId, userId);
     await deleteTableItem(key.PK, key.SK);
+  }
+
+  async listEventRsvps(eventId: string): Promise<EventRsvp[]> {
+    const items = await queryPartition(eventPk(eventId), "RSVP#");
+    return items.map((item) => item.data as EventRsvp);
+  }
+
+  async saveEventRsvp(rsvp: EventRsvp): Promise<void> {
+    await putTableItem({
+      ...eventRsvpKey(rsvp.eventId, rsvp.userId),
+      entityType: "EventRsvp",
+      data: rsvp,
+      eventId: rsvp.eventId,
+      userId: rsvp.userId
+    });
   }
 
   async listTasksForEvent(eventId: string): Promise<TaskRecord[]> {

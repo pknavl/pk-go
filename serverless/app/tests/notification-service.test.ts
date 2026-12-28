@@ -138,6 +138,10 @@ function createRepository(state: State): AppRepository {
     },
     async savePresenterOnEvent() {},
     async deletePresenterOnEvent() {},
+    async listEventRsvps() {
+      return [];
+    },
+    async saveEventRsvp() {},
     async listTasksForEvent(eventId) {
       return state.tasks.filter((task) => task.eventId === eventId);
     },
@@ -492,10 +496,15 @@ describe("notification service", () => {
     const service = createNotificationService(repository);
     const summaries = await service.previewRehearsalSummaries("event-1");
 
-    expect(summaries.map((summary) => summary.sessionId)).toEqual(["session-1", "session-2"]);
-    expect(summaries[0]?.counts).toEqual({ yes: 1, maybe: 0, no: 0, pending: 0 });
+    expect(summaries.map((summary) => summary.sessionId)).toEqual([
+      "session-1",
+      "session-2",
+      "session-main"
+    ]);
+    // The organizer is counted too, and has not answered.
+    expect(summaries[0]?.counts).toEqual({ yes: 1, maybe: 0, no: 0, pending: 1 });
     expect(summaries[0]?.message).toContain("Pat Presenter: Vegan");
-    expect(summaries[1]?.counts).toEqual({ yes: 0, maybe: 0, no: 0, pending: 1 });
+    expect(summaries[1]?.counts).toEqual({ yes: 0, maybe: 0, no: 0, pending: 2 });
   });
 
   it("queues rehearsal summaries for any date when includeAllDates is set", async () => {

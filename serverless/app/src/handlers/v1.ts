@@ -632,6 +632,20 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
     }
 
     if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "events" &&
+      segments[3] === "rsvp"
+    ) {
+      if (method === "GET") {
+        return ok(await service.getMyRsvp(context, segments[2]!));
+      }
+      if (method === "PUT") {
+        return ok(await service.putMyRsvp(context, segments[2]!, body));
+      }
+    }
+
+    if (
       segments.length === 5 &&
       segments[0] === "v1" &&
       segments[1] === "presenter" &&

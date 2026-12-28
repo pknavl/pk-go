@@ -97,3 +97,7 @@ export function auditPk(entityType: string, entityId: string): string {
 export function auditKey(entityType: string, entityId: string, timestamp: string, auditId: string) {
   return { PK: auditPk(entityType, entityId), SK: `${timestamp}#${auditId}` };
 }
+
+export function eventRsvpKey(eventId: string, userId: string) {
+  return { PK: eventPk(eventId), SK: `RSVP#${userId}` };
+}

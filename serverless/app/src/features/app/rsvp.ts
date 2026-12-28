@@ -1,0 +1,240 @@
+import type { AppRepository } from "../data/repository";
+import { ensureMainSession } from "./main-session";
+import { computeReminderSchedule } from "../domain/task-templates";
+import type {
+  EventRecord,
+  PresenterOnEvent,
+  SessionRecord,
+  TaskRecord,
+  TaskStatus
+} from "../domain/types";
+import { makeId } from "../../shared/ids";
+import { addDays, nowIso } from "../../shared/time";
+
+export const rsvpTemplateId = "presenter-rsvp-rehearsals";
+
+const openStatuses: TaskStatus[] = ["open", "claimed", "in_progress"];
+
+/** A session stored as a bare date, or at midnight or noon UTC, lasts until the end of that day. */
+export function sessionStart(session: SessionRecord): string {
+  return /^\d{4}-\d{2}-\d{2}(T(00|12):00:00(\.000)?Z)?$/.test(session.date)
+    ? addDays(`${session.date.slice(0, 10)}T00:00:00.000Z`, 1)
+    : new Date(session.date).toISOString();
+}
+
+/** The gatherings that ask for RSVPs, soonest first. */
+export function rsvpSessions(sessions: SessionRecord[]): SessionRecord[] {
+  return sessions
+    .filter((session) => session.rsvpEnabled !== false)
+    .sort((left, right) => sessionStart(left).localeCompare(sessionStart(right)));
+}
+
+export async function upcomingRsvpSessions(repository: AppRepository, eventId: string) {
+  const now = nowIso();
+  return rsvpSessions(await repository.listSessionsForEvent(eventId)).filter(
+    (session) => sessionStart(session) > now
+  );
+}
+
+/** Confirmed presenters and active organizers, with what each has answered. */
+export async function participants(repository: AppRepository, eventId: string) {
+  const [presenters, grants, users, responses] = await Promise.all([
+    repository.listPresentersForEvent(eventId),
+    repository.listAllGrants(),
+    repository.listUsers(),
+    repository.listEventRsvps(eventId)
+  ]);
+  const answers = new Map<
+    string,
+    { role: "presenter" | "organizer"; rsvps: object; dietaryRestrictions?: string }
+  >();
+  const profile = new Map(users.map((user) => [user.userId, user.dietaryRestrictions]));
+
+  const active = new Set(users.filter((u) => u.status === "active").map((u) => u.userId));
+  for (const grant of grants) {
+    const organizer = grant.role === "organizer" || grant.role === "admin";
+    if (grant.kind === "org" && organizer && active.has(grant.userId)) {
+      const response = responses.find((entry) => entry.userId === grant.userId);
+      answers.set(grant.userId, {
+        role: "organizer",
+        rsvps: response?.rsvpBySession ?? {},
+        dietaryRestrictions: profile.get(grant.userId) ?? response?.dietaryRestrictions
+      });
+    }
+  }
+
+  // An organizer who is also presenting answers once, as a presenter.
+  for (const presenter of presenters) {
+    if (isTakingPart(presenter)) {
+      answers.set(presenter.userId, {
+        role: "presenter",
+        rsvps: presenter.rsvpBySession ?? {},
+        dietaryRestrictions: profile.get(presenter.userId) ?? presenter.dietaryRestrictions
+      });
+    }
+  }
+
+  return answers;
+}
+
+export function isTakingPart(presenter: PresenterOnEvent): boolean {
+  return presenter.pipelineStatus === "confirmed";
+}
+
+async function save(
+  repository: AppRepository,
+  actorUserId: string,
+  task: TaskRecord,
+  before?: TaskRecord
+) {
+  await repository.saveTask(task);
+  await repository.saveAudit({
+    auditId: makeId("audit"),
+    actorUserId,
+    entityType: "Task",
+    entityId: task.taskId,
+    action: before ? "update" : "create",
+    before,
+    after: task,
+    timestamp: nowIso(),
+    requestContext: { source: "app" }
+  });
+}
+
+/**
+ * Keeps one RSVP task per person covering the sessions they have yet to answer. A session
+ * added after they have answered gets a new task. Safe to call repeatedly.
+ */
+export async function syncRsvpTasks(
+  repository: AppRepository,
+  actorUserId: string,
+  event: EventRecord
+): Promise<void> {
+  if (event.archivedAt || event.status === "cancelled") {
+    return;
+  }
+
+  await ensureMainSession(repository, actorUserId, event);
+  const sessions = rsvpSessions(await repository.listSessionsForEvent(event.eventId));
+  const upcoming = await upcomingRsvpSessions(repository, event.eventId);
+  const tasks = (await repository.listTasksForEvent(event.eventId)).filter(
+    (task) => task.templateId === rsvpTemplateId
+  );
+
+  const people = await participants(repository, event.eventId);
+  // Someone no longer taking part, a presenter who declined for instance, has nothing to answer.
+  for (const task of tasks) {
+    if (openStatuses.includes(task.status) && !people.has(task.subjectUserId ?? "")) {
+      await repository.deleteTask(task.taskId, event.eventId);
+    }
+  }
+
+  for (const [userId, { role, rsvps }] of people) {
+    const answered = (sessionId: string) => Boolean((rsvps as Record<string, string>)[sessionId]);
+    const mine = tasks.filter((task) => task.subjectUserId === userId);
+    const open = mine.find((task) => openStatuses.includes(task.status));
+    const dismissed = new Set(
+      mine.filter((task) => task.status === "dismissed").flatMap((task) => task.sessionIds ?? [])
+    );
+    const unanswered = upcoming
+      .map((session) => session.sessionId)
+      .filter((sessionId) => !answered(sessionId) && !dismissed.has(sessionId));
+    // A completed task comes back if one of its answers has since been cleared.
+    const reopened = open
+      ? undefined
+      : mine.find(
+          (task) =>
+            task.status === "completed" && task.sessionIds?.some((id) => unanswered.includes(id))
+        );
+    const current = open ?? reopened;
+
+    if (!current && unanswered.length === 0) {
+      continue;
+    }
+
+    const covered = new Set([...(current?.sessionIds ?? []), ...unanswered]);
+    // In date order, and without any session that has since been removed.
+    const sessionIds = sessions.map((session) => session.sessionId).filter((id) => covered.has(id));
+    const pending = upcoming.filter((session) => unanswered.includes(session.sessionId));
+    let status: TaskStatus = current && !reopened ? current.status : "open";
+
+    if (pending.length === 0) {
+      if (sessionIds.some(answered)) {
+        status = "completed";
+      } else if (sessionIds.length === 0 && current) {
+        // There is no session left for it to be about.
+        await repository.deleteTask(current.taskId, event.eventId);
+        continue;
+      } else {
+        // Its sessions have passed, so it has expired.
+        continue;
+      }
+    }
+
+    const deadline = pending
+      .map((session) => session.presenterRsvpDeadline ?? sessionStart(session))
+      .sort()[0];
+    const overridden = current?.calculatedDueDate === deadline && deadline !== undefined;
+    const dueDate = overridden ? current?.dueDate : (deadline ?? current?.dueDate);
+    const last = pending.at(-1);
+    const expiresAt = last ? sessionStart(last) : current?.expiresAt;
+    const completed = status === "completed";
+
+    const next: TaskRecord = {
+      ...(current ?? {
+        // Predictable, so that simultaneous runs cannot create two.
+        taskId: `task_rsvp_${event.eventId}_${userId}_${sessionIds[0]}`,
+        eventId: event.eventId,
+        title: "RSVP",
+        description: "Say which of this event's sessions you will attend.",
+        templateId: rsvpTemplateId,
+        generatorId: `generator:${rsvpTemplateId}`,
+        assigneeIds: [userId],
+        eligibleRoles: [role],
+        assignmentMode: "assigned",
+        reminderPolicy: "default",
+        subjectUserId: userId,
+        visibility: "subject_and_organizers",
+        verificationKind: "self_attest",
+        targetAnchor: "rsvp",
+        createdAt: nowIso(),
+        createdBy: actorUserId
+      }),
+      status,
+      sessionIds,
+      dueDate,
+      calculatedDueDate: overridden ? deadline : undefined,
+      expiresAt,
+      completedAt: completed ? (current?.completedAt ?? nowIso()) : undefined,
+      completedBy: completed ? (current?.completedBy ?? userId) : undefined,
+      completionEvidence: completed ? { kind: "self_attest" } : undefined,
+      updatedAt: current?.updatedAt ?? nowIso()
+    };
+
+    const needsSchedule =
+      status === "open" &&
+      (next.dueDate !== current?.dueDate ||
+        (!next.nextReminderAt && Boolean(computeReminderSchedule(dueDate).nextReminderAt)));
+    if (needsSchedule) {
+      Object.assign(next, computeReminderSchedule(dueDate));
+    }
+
+    if (current && JSON.stringify(current) === JSON.stringify(next)) {
+      continue;
+    }
+
+    await save(repository, actorUserId, { ...next, updatedAt: nowIso() }, current);
+  }
+}
+
+/** Run on a schedule: sessions pass, and organizers join, without anyone editing the event. */
+export async function refreshRsvpTasks(repository: AppRepository): Promise<void> {
+  for (const event of await repository.listEvents()) {
+    if (!event.archivedAt) {
+      await ensureMainSession(repository, "system", event);
+    }
+    if ((await upcomingRsvpSessions(repository, event.eventId)).length > 0) {
+      await syncRsvpTasks(repository, "system", event);
+    }
+  }
+}

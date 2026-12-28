@@ -101,6 +101,10 @@ function createRepository(state: State): AppRepository {
     },
     async savePresenterOnEvent() {},
     async deletePresenterOnEvent() {},
+    async listEventRsvps() {
+      return [];
+    },
+    async saveEventRsvp() {},
     async listTasksForEvent() {
       return [];
     },

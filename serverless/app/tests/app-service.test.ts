@@ -8,6 +8,7 @@ import type {
   AuditEntry,
   CommentRecord,
   EventRecord,
+  EventRsvp,
   ExpenseRecord,
   Grant,
   NotificationDelivery,
@@ -139,6 +140,8 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     sitePages: seed?.sitePages ?? new Map()
   };
 
+  let rsvps: EventRsvp[] = [];
+
   return {
     async findUserById(userId) {
       return state.users.get(userId);
@@ -255,6 +258,15 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
         eventId,
         (state.presenters.get(eventId) ?? []).filter((presenter) => presenter.userId !== userId)
       );
+    },
+    async listEventRsvps(eventId) {
+      return rsvps.filter((entry) => entry.eventId === eventId);
+    },
+    async saveEventRsvp(rsvp) {
+      rsvps = [
+        ...rsvps.filter((e) => e.eventId !== rsvp.eventId || e.userId !== rsvp.userId),
+        rsvp
+      ];
     },
     async listTasksForEvent(eventId) {
       return [...(state.tasks.get(eventId) ?? [])];
@@ -455,6 +467,215 @@ describe("app service MVP flows", () => {
     const presenterTasks = tasks.filter((task) => task.subjectUserId === result.user.userId);
     expect(presenterTasks.map((task) => task.templateId)).toContain("presenter-submit-bio");
     expect(presenterTasks.map((task) => task.templateId)).toContain("presenter-submit-photo");
+  });
+
+  it("keeps an overridden RSVP date until the rehearsal deadline changes", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    const { session } = await service.createSession(context, event.eventId, {
+      kind: "rehearsal_1",
+      date: "2099-05-20T18:00:00.000Z",
+      presenterRsvpDeadline: "2099-05-10T12:00:00.000Z"
+    });
+    await service.createPresenter(context, event.eventId, {
+      email: "speaker@example.org",
+      pipelineStatus: "confirmed"
+    });
+    const rsvp = async () =>
+      (await repository.listTasksForEvent(event.eventId)).find(
+        (task) => task.templateId === "presenter-rsvp-rehearsals"
+      )!;
+    const resync = (change: object) =>
+      service.patchSession(context, event.eventId, session.sessionId, change);
+
+    expect((await rsvp()).nextReminderAt).toBe("2099-05-03T12:00:00.000Z");
+
+    await service.patchTask(context, (await rsvp()).taskId, {
+      dueDate: "2099-05-15T12:00:00.000Z"
+    });
+    await resync({ notes: "Bring a laptop" });
+    expect(await rsvp()).toMatchObject({
+      dueDate: "2099-05-15T12:00:00.000Z",
+      nextReminderAt: "2099-05-08T12:00:00.000Z"
+    });
+
+    await resync({ presenterRsvpDeadline: "2099-05-12T12:00:00.000Z" });
+    expect(await rsvp()).toMatchObject({
+      dueDate: "2099-05-12T12:00:00.000Z",
+      nextReminderAt: "2099-05-05T12:00:00.000Z"
+    });
+    expect((await rsvp()).calculatedDueDate).toBeUndefined();
+  });
+
+  it("asks each person once, and again only for rehearsals added after they answer", async () => {
+    const organizer = makeUser();
+    const event = makeEvent({ date: "2099-06-01T00:00:00.000Z" });
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]]),
+      grants: new Map([[organizer.userId, [makeGrant({ userId: organizer.userId })]]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    const rehearse = async (date: string) =>
+      (await service.createSession(context, event.eventId, { kind: "rehearsal_1", date })).session;
+    const tasks = async () =>
+      (await repository.listTasksForEvent(event.eventId)).filter(
+        (task) => task.templateId === "presenter-rsvp-rehearsals"
+      );
+
+    const first = await rehearse("2099-05-01T18:00:00.000Z");
+    const second = await rehearse("2099-05-08T18:00:00.000Z");
+    // No presenters, yet the organizer has one task covering both.
+    expect(await tasks()).toMatchObject([
+      {
+        sessionIds: [first.sessionId, second.sessionId, `event:${event.eventId}`],
+        dueDate: "2099-05-01T18:00:00.000Z",
+        // The end of the event night.
+        expiresAt: "2099-06-02T00:00:00.000Z"
+      }
+    ]);
+
+    await service.putMyRsvp(context, event.eventId, {
+      rsvpBySession: {
+        [first.sessionId]: "yes",
+        [second.sessionId]: "no",
+        [`event:${event.eventId}`]: "yes"
+      },
+      rsvpNotes: "Running late"
+    });
+    expect(await tasks()).toMatchObject([{ status: "completed" }]);
+
+    const third = await rehearse("2099-05-15T18:00:00.000Z");
+    expect(await tasks()).toMatchObject([
+      { status: "completed" },
+      { status: "open", sessionIds: [third.sessionId] }
+    ]);
+    const { rsvp } = await service.getMyRsvp(context, event.eventId);
+    expect(rsvp.rsvpNotes).toBe("Running late");
+    expect(rsvp.rsvpBySession[first.sessionId]).toBe("yes");
+  });
+
+  it("keeps RSVPs per event, for confirmed presenters only", async () => {
+    const organizer = makeUser();
+    const events = ["event-1", "event-2"].map((eventId) =>
+      makeEvent({ eventId, date: "2099-06-01T00:00:00.000Z" })
+    );
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map(events.map((event) => [event.eventId, event]))
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    const rsvps = async (eventId: string) =>
+      (await repository.listTasksForEvent(eventId)).filter(
+        (task) => task.templateId === "presenter-rsvp-rehearsals"
+      );
+    const userIds: string[] = [];
+
+    for (const { eventId } of events) {
+      await service.createSession(context, eventId, {
+        kind: "rehearsal_1",
+        date: "2099-05-01T18:00:00.000Z"
+      });
+      const { user } = await service.createPresenter(context, eventId, {
+        email: "speaker@example.org",
+        pipelineStatus: "invited"
+      });
+      userIds.push(user.userId);
+      expect(await rsvps(eventId)).toHaveLength(0);
+      await service.patchPresenter(context, eventId, user.userId, {
+        pipelineStatus: "confirmed"
+      });
+    }
+
+    for (const { eventId } of events) {
+      expect(await rsvps(eventId)).toMatchObject([
+        { eventId, sessionIds: [expect.any(String), `event:${eventId}`] }
+      ]);
+    }
+
+    await service.patchPresenter(context, "event-1", userIds[0]!, {
+      pipelineStatus: "declined"
+    });
+    expect(await rsvps("event-1")).toHaveLength(0);
+    expect(await rsvps("event-2")).toHaveLength(1);
+  });
+
+  it("deactivates a withdrawn presenter's tasks, and restores them on return", async () => {
+    const organizer = makeUser();
+    const event = makeEvent({ date: "2099-06-01T00:00:00.000Z" });
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    const { user } = await service.createPresenter(context, event.eventId, {
+      email: "speaker@example.org",
+      pipelineStatus: "confirmed"
+    });
+    const open = async () =>
+      (await repository.listTasksForEvent(event.eventId)).filter(
+        (task) => task.subjectUserId === user.userId && task.status === "open"
+      );
+    const before = (await open()).length;
+
+    await service.patchPresenter(context, event.eventId, user.userId, {
+      pipelineStatus: "withdrew"
+    });
+    expect(await open()).toHaveLength(0);
+
+    await service.patchPresenter(context, event.eventId, user.userId, {
+      pipelineStatus: "confirmed"
+    });
+    expect(await open()).toHaveLength(before);
+  });
+
+  it("asks about every session with RSVP on, the event night included", async () => {
+    const organizer = makeUser();
+    const event = makeEvent({ date: "2099-06-01T00:00:00.000Z" });
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]]),
+      grants: new Map([[organizer.userId, [makeGrant({ userId: organizer.userId })]]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    const night = `event:${event.eventId}`;
+    const covered = async () =>
+      (await repository.listTasksForEvent(event.eventId)).flatMap((task) => task.sessionIds);
+
+    const { session } = await service.createSession(context, event.eventId, {
+      kind: "debrief",
+      date: "2099-06-08T18:00:00.000Z"
+    });
+    expect(await covered()).toEqual([night, session.sessionId]);
+
+    await service.patchSession(context, event.eventId, session.sessionId, { rsvpEnabled: false });
+    expect(await covered()).toEqual([night]);
+
+    // The night is a session like any other, but moving it moves the event.
+    await service.patchSession(context, event.eventId, night, {
+      date: "2099-06-02T23:00:00.000Z"
+    });
+    expect((await repository.findEventById(event.eventId))?.date).toBe("2099-06-02T23:00:00.000Z");
+    await service.patchEvent(context, event.eventId, { date: "2099-06-03T23:00:00.000Z" });
+    expect((await repository.findSession(event.eventId, night))?.date).toBe(
+      "2099-06-03T23:00:00.000Z"
+    );
+    await expect(service.deleteSession(context, event.eventId, night)).rejects.toThrow(
+      "cannot be deleted"
+    );
+    await expect(
+      service.createSession(context, event.eventId, { kind: "event", date: "2099-06-01" })
+    ).rejects.toThrow("only one");
   });
 
   it("requires a note to complete a verified poster task when no poster asset exists", async () => {
