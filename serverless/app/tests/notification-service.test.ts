@@ -597,4 +597,65 @@ describe("notification service", () => {
     await service.dispatchDueReminders("2099-03-08T12:06:00.000Z");
     expect(state.notifications).toHaveLength(sent);
   });
+
+  it("reminds people the day before, once, unless they are not going", async () => {
+    const state: State = {
+      users: [makeUser()],
+      grants: [makeGrant()],
+      tasks: [],
+      notifications: [],
+      events: [
+        {
+          eventId: "event-1",
+          slug: "v1",
+          name: "Night",
+          isVolume: false,
+          date: "2099-06-01T23:00:00.000Z",
+          venueName: "Hall",
+          status: "planned",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          createdBy: "system",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        }
+      ]
+    };
+    const repository = createRepository(state);
+    repository.listSessionsForEvent = async () => [
+      {
+        sessionId: "event:event-1",
+        eventId: "event-1",
+        kind: "event",
+        date: "2099-06-01T23:00:00.000Z",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        createdBy: "system",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      }
+    ];
+    let answer = "no";
+    repository.listEventRsvps = async () => [
+      {
+        eventId: "event-1",
+        userId: "user-1",
+        rsvpBySession: { "event:event-1": answer },
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      }
+    ];
+    const service = createNotificationService(repository);
+    const run = (now: string) => service.dispatchEventReminders(now);
+
+    await run("2099-06-01T12:00:00.000Z");
+    expect(state.notifications).toHaveLength(0);
+
+    answer = "yes";
+    await run("2099-05-30T12:00:00.000Z");
+    expect(state.notifications).toHaveLength(0);
+
+    await run("2099-06-01T12:00:00.000Z");
+    const sent = state.notifications.length;
+    expect(sent).toBeGreaterThan(0);
+    expect(state.notifications[0]?.message).toContain("Night, Monday, June 1, 2099");
+
+    await run("2099-06-01T12:05:00.000Z");
+    expect(state.notifications).toHaveLength(sent);
+  });
 });

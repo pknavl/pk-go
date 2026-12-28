@@ -1508,6 +1508,7 @@ describe("app service MVP flows", () => {
         processedTaskCount: 0,
         queuedNotificationCount: 0
       })),
+      dispatchEventReminders: vi.fn(async () => ({ queuedNotificationCount: 0 })),
       dispatchUpcomingRehearsalSummaries: vi.fn(async () => ({
         processedSessionCount: 0,
         queuedNotificationCount: 0
@@ -1569,6 +1570,7 @@ describe("app service MVP flows", () => {
         processedTaskCount: 0,
         queuedNotificationCount: 0
       })),
+      dispatchEventReminders: vi.fn(async () => ({ queuedNotificationCount: 0 })),
       dispatchUpcomingRehearsalSummaries: vi.fn(async () => ({
         processedSessionCount: 0,
         queuedNotificationCount: 0
