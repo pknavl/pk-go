@@ -499,6 +499,64 @@ async function notifyPresenterTemplateIfReady(input: {
   return updated;
 }
 
+/** A presenter who pulls out has nothing left to do for the event. */
+async function deactivatePresenterTasks(
+  repository: AppRepository,
+  context: AppRequestContext,
+  eventId: string,
+  userId: string
+): Promise<void> {
+  // An organizer keeps the work assigned to them as an organizer.
+  const organizer = (await repository.listGrantsForUser(userId)).some(
+    (grant) => grant.kind === "org" && (grant.role === "organizer" || grant.role === "admin")
+  );
+
+  for (const task of await repository.listTasksForEvent(eventId)) {
+    const theirs =
+      task.subjectUserId === userId || (!organizer && task.assigneeIds.includes(userId));
+    if (!theirs || task.status === "completed" || task.status === "dismissed") {
+      continue;
+    }
+
+    const others = task.assigneeIds.filter((id) => id !== userId);
+    const updated: TaskRecord =
+      task.subjectUserId !== userId && others.length > 0
+        ? { ...task, assigneeIds: others, updatedAt: nowIso() }
+        : {
+            ...task,
+            status: "dismissed",
+            deactivatedAt: nowIso(),
+            nextReminderAt: undefined,
+            updatedAt: nowIso()
+          };
+    await repository.saveTask(updated);
+    await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
+  }
+}
+
+async function restorePresenterTasks(
+  repository: AppRepository,
+  context: AppRequestContext,
+  eventId: string,
+  userId: string
+): Promise<void> {
+  for (const task of await repository.listTasksForEvent(eventId)) {
+    if (!task.deactivatedAt || !task.assigneeIds.includes(userId)) {
+      continue;
+    }
+
+    const updated: TaskRecord = {
+      ...task,
+      status: "open",
+      deactivatedAt: undefined,
+      ...computeReminderSchedule(task.dueDate),
+      updatedAt: nowIso()
+    };
+    await repository.saveTask(updated);
+    await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
+  }
+}
+
 async function syncPresenterRsvpTask(
   repository: AppRepository,
   context: AppRequestContext,
@@ -601,7 +659,7 @@ async function syncPresenterSubmissionTask(
     (entry) => entry.subjectUserId === userId && entry.templateId === templateId
   );
 
-  if (!task) {
+  if (!task || task.deactivatedAt) {
     return;
   }
 
@@ -2116,6 +2174,14 @@ export function createAppService(
         }
       }
 
+      const leaving = nextStatus === "declined" || nextStatus === "withdrew";
+      if (leaving && nextStatus !== current.pipelineStatus) {
+        await deactivatePresenterTasks(repository, context, eventId, userId);
+      }
+      if (confirmedTransition || invitedTransition) {
+        await restorePresenterTasks(repository, context, eventId, userId);
+      }
+
       const rsvpSessionIds = changedSessionIds(current.rsvpBySession, synced.rsvpBySession);
       if (rsvpSessionIds.length > 0) {
         await notifications?.queueRehearsalSummaryNotifications(context, eventId, {
@@ -2853,7 +2919,7 @@ export function createAppService(
         if (event && !event.archivedAt) {
           const sessions = await repository.listSessionsForEvent(event.eventId);
           const tasks = (await repository.listTasksForEvent(event.eventId)).filter(
-            (task) => task.subjectUserId === context.actor.userId
+            (task) => task.subjectUserId === context.actor.userId && !task.deactivatedAt
           );
           pairs.push({
             event: {

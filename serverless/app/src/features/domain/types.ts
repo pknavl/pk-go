@@ -221,6 +221,8 @@ export interface TaskRecord {
   dueDate?: string;
   /** When the task stops mattering. Unlike an overdue task, an expired one needs no action. */
   expiresAt?: string;
+  /** Set when a presenter's withdrawal dismissed the task, so that returning restores it. */
+  deactivatedAt?: string;
   reminderPolicy: string;
   status: TaskStatus;
   completedAt?: string;
