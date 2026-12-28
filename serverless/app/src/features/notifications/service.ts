@@ -1,3 +1,4 @@
+import { participants, rsvpSessions } from "../app/rsvp";
 import { computeReminderSchedule } from "../domain/task-templates";
 import { makeId } from "../../shared/ids";
 import { nowIso } from "../../shared/time";
@@ -146,13 +147,6 @@ function isoDay(value: string): string {
   return value.slice(0, 10);
 }
 
-function activePresenters(presenters: PresenterOnEvent[]): PresenterOnEvent[] {
-  return presenters.filter(
-    (presenter) =>
-      presenter.pipelineStatus === "invited" || presenter.pipelineStatus === "confirmed"
-  );
-}
-
 export interface RehearsalSessionSummary {
   sessionId: string;
   eventId: string;
@@ -168,10 +162,12 @@ export interface RehearsalSessionSummary {
   message: string;
 }
 
+type Attendees = Awaited<ReturnType<typeof participants>>;
+
 export function summarizeRehearsalSession(input: {
   event: EventRecord;
   session: SessionRecord;
-  presenters: PresenterOnEvent[];
+  attendees: Attendees;
   displayNames?: Record<string, string>;
 }): RehearsalSessionSummary {
   let yes = 0;
@@ -182,34 +178,27 @@ export function summarizeRehearsalSession(input: {
 
   const nameFor = (userId: string) => input.displayNames?.[userId] ?? userId;
 
-  for (const presenter of activePresenters(input.presenters)) {
-    const value = presenter.rsvpBySession?.[input.session.sessionId];
-    if (value === "yes") {
-      yes += 1;
-      if (presenter.dietaryRestrictions) {
-        dietary.push(`${nameFor(presenter.userId)}: ${presenter.dietaryRestrictions}`);
-      }
-      continue;
-    }
-
-    if (value === "maybe") {
-      maybe += 1;
-      if (presenter.dietaryRestrictions) {
-        dietary.push(`${nameFor(presenter.userId)}: ${presenter.dietaryRestrictions}`);
-      }
-      continue;
-    }
-
+  for (const [userId, { rsvps, dietaryRestrictions }] of input.attendees) {
+    const value = (rsvps as Record<string, string>)[input.session.sessionId];
     if (value === "no") {
       no += 1;
       continue;
     }
-
-    pending += 1;
+    if (value === "yes") {
+      yes += 1;
+    } else if (value === "maybe") {
+      maybe += 1;
+    } else {
+      pending += 1;
+      continue;
+    }
+    if (dietaryRestrictions) {
+      dietary.push(`${nameFor(userId)}: ${dietaryRestrictions}`);
+    }
   }
 
   const message = [
-    `Rehearsal summary: ${input.event.name} / ${input.session.kind}`,
+    `${input.session.kind.startsWith("rehearsal") ? "Rehearsal" : "RSVP"} summary: ${input.event.name} / ${input.session.kind}`,
     `When: ${input.session.date}`,
     `RSVP: yes ${yes}, maybe ${maybe}, no ${no}, pending ${pending}`,
     `Dietary: ${dietary.length > 0 ? dietary.join("; ") : "none reported"}`
@@ -229,7 +218,7 @@ export function summarizeRehearsalSession(input: {
 function buildRehearsalSummaryMessage(input: {
   event: EventRecord;
   session: SessionRecord;
-  presenters: PresenterOnEvent[];
+  attendees: Attendees;
   displayNames?: Record<string, string>;
 }): string {
   return summarizeRehearsalSession(input).message;
@@ -239,7 +228,7 @@ async function queueRehearsalSummary(input: {
   repository: AppRepository;
   event: EventRecord;
   session: SessionRecord;
-  presenters: PresenterOnEvent[];
+  attendees: Attendees;
   trigger: "daily" | "rsvp_update";
   context?: AppRequestContext;
 }): Promise<number> {
@@ -431,13 +420,12 @@ export function createNotificationService(repository: AppRepository): Notificati
         return { processedSessionCount: 0, queuedNotificationCount: 0 };
       }
 
-      const sessions = (await repository.listSessionsForEvent(eventId)).filter(
+      const sessions = rsvpSessions(await repository.listSessionsForEvent(eventId)).filter(
         (session) =>
-          session.kind.startsWith("rehearsal") &&
           (input.includeAllDates === true || isoDay(session.date) === isoDay(nowIso())) &&
           (input.sessionIds == null || input.sessionIds.includes(session.sessionId))
       );
-      const presenters = await repository.listPresentersForEvent(eventId);
+      const attendees = await participants(repository, eventId);
       let queuedNotificationCount = 0;
 
       for (const session of sessions) {
@@ -445,7 +433,7 @@ export function createNotificationService(repository: AppRepository): Notificati
           repository,
           event,
           session,
-          presenters,
+          attendees,
           trigger: "rsvp_update",
           context
         });
@@ -463,19 +451,17 @@ export function createNotificationService(repository: AppRepository): Notificati
         return [];
       }
 
-      const sessions = (await repository.listSessionsForEvent(eventId)).filter((session) =>
-        session.kind.startsWith("rehearsal")
-      );
+      const sessions = rsvpSessions(await repository.listSessionsForEvent(eventId));
       if (sessions.length === 0) {
         return [];
       }
 
-      const presenters = await repository.listPresentersForEvent(eventId);
+      const attendees = await participants(repository, eventId);
       const users = await repository.listUsers();
       const displayNames = Object.fromEntries(users.map((user) => [user.userId, user.displayName]));
 
       return sessions
-        .map((session) => summarizeRehearsalSession({ event, session, presenters, displayNames }))
+        .map((session) => summarizeRehearsalSession({ event, session, attendees, displayNames }))
         .sort((left, right) => left.date.localeCompare(right.date));
     },
 
@@ -552,21 +538,21 @@ export function createNotificationService(repository: AppRepository): Notificati
       let queuedNotificationCount = 0;
 
       for (const event of events) {
-        const sessions = (await repository.listSessionsForEvent(event.eventId)).filter(
-          (session) => session.kind.startsWith("rehearsal") && isoDay(session.date) === isoDay(now)
+        const sessions = rsvpSessions(await repository.listSessionsForEvent(event.eventId)).filter(
+          (session) => isoDay(session.date) === isoDay(now)
         );
         if (sessions.length === 0) {
           continue;
         }
 
-        const presenters = await repository.listPresentersForEvent(event.eventId);
+        const attendees = await participants(repository, event.eventId);
         for (const session of sessions) {
           processedSessionCount += 1;
           queuedNotificationCount += await queueRehearsalSummary({
             repository,
             event,
             session,
-            presenters,
+            attendees,
             trigger: "daily"
           });
         }

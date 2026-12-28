@@ -163,6 +163,8 @@ export interface SessionRecord {
   isVirtual?: boolean;
   meetingUrl?: string;
   presenterRsvpDeadline?: string;
+  /** Sessions ask for RSVPs unless this is false. */
+  rsvpEnabled?: boolean;
   googleCalendarEventId?: string;
   notes?: string;
   createdAt: string;
@@ -195,6 +197,7 @@ export interface PresenterOnEvent {
   internalNotes?: string;
   dietaryRestrictions?: string;
   rsvpBySession?: Record<string, string>;
+  rsvpNotes?: string;
   mailingListPreferences?: MailingListPreferences;
   videoProofApprovedAt?: string;
   includeInProgram: boolean;
@@ -208,6 +211,16 @@ export interface TaskCompletionEvidence {
   note?: string;
 }
 
+/** The rehearsal answers of an organizer, who has no presenter record to hold them. */
+export interface EventRsvp {
+  eventId: string;
+  userId: string;
+  rsvpBySession: Record<string, string>;
+  dietaryRestrictions?: string;
+  rsvpNotes?: string;
+  updatedAt: string;
+}
+
 export interface TaskRecord {
   taskId: string;
   eventId: string;
@@ -219,8 +232,15 @@ export interface TaskRecord {
   eligibleRoles: Role[];
   assignmentMode: TaskAssignmentMode;
   dueDate?: string;
+  /**
+   * Set while an organizer's due date overrides a calculated one: the calculated date at the time.
+   * The override lasts until the calculation gives something else.
+   */
+  calculatedDueDate?: string;
   /** When the task stops mattering. Unlike an overdue task, an expired one needs no action. */
   expiresAt?: string;
+  /** The rehearsals an RSVP task covers. */
+  sessionIds?: string[];
   /** Set when a presenter's withdrawal dismissed the task, so that returning restores it. */
   deactivatedAt?: string;
   reminderPolicy: string;

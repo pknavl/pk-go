@@ -23,6 +23,13 @@ import type { MailchimpService } from "../integrations/mailchimp-service";
 import type { OneDriveService } from "../integrations/onedrive-service";
 import type { NotificationService } from "../notifications/service";
 import { ensureMainSession, findMainSession, followEvent, followMainSession } from "./main-session";
+import {
+  isTakingPart,
+  rsvpTemplateId,
+  syncRsvpTasks,
+  upcomingRsvpSessions,
+  rsvpSessions
+} from "./rsvp";
 import { grantIdFor, userPk } from "../domain/keys";
 import {
   computeInitialReminderAt,
@@ -43,6 +50,7 @@ import type {
   CommentRecord,
   EventDashboard,
   EventRecord,
+  EventRsvp,
   ExpenseRecord,
   ExpenseTransferRecord,
   EventRole,
@@ -73,6 +81,13 @@ import {
   themes,
   verificationKinds
 } from "../domain/types";
+
+export interface MyRsvp {
+  /** Rehearsals that have not started yet. */
+  sessions: SessionRecord[];
+  rsvpBySession: Record<string, string>;
+  rsvpNotes?: string;
+}
 
 export interface AppService {
   getMe(context: AppRequestContext): Promise<{ ok: true; user: User; grants: Grant[] }>;
@@ -317,6 +332,8 @@ export interface AppService {
   listPresenterMeEvents(
     context: AppRequestContext
   ): Promise<{ ok: true; events: Array<{ event: EventRecord; presenter: PresenterOnEvent }> }>;
+  getMyRsvp(context: AppRequestContext, eventId: string): Promise<{ ok: true; rsvp: MyRsvp }>;
+  putMyRsvp(context: AppRequestContext, eventId: string, body: unknown): Promise<{ ok: true }>;
   patchPresenterMeEvent(
     context: AppRequestContext,
     eventId: string,
@@ -518,6 +535,9 @@ async function deactivatePresenterTasks(
     if (!theirs || task.status === "completed" || task.status === "dismissed") {
       continue;
     }
+    if (task.templateId === rsvpTemplateId) {
+      continue;
+    }
 
     const others = task.assigneeIds.filter((id) => id !== userId);
     const updated: TaskRecord =
@@ -558,95 +578,6 @@ async function restorePresenterTasks(
   }
 }
 
-async function syncPresenterRsvpTask(
-  repository: AppRepository,
-  context: AppRequestContext,
-  event: EventRecord,
-  presenter: PresenterOnEvent
-): Promise<void> {
-  const sessions = await repository.listSessionsForEvent(event.eventId);
-  const rsvpSessions = sessions.filter(
-    (session) => session.kind.startsWith("rehearsal") && session.presenterRsvpDeadline
-  );
-  const hasRsvpDates = rsvpSessions.length > 0;
-  const allAnswered =
-    hasRsvpDates &&
-    rsvpSessions.every((session) => Boolean(presenter.rsvpBySession?.[session.sessionId]));
-  const dueDate = rsvpSessions.map((session) => session.presenterRsvpDeadline).sort()[0];
-
-  const tasks = await repository.listTasksForEvent(event.eventId);
-  const rsvpTask = tasks.find(
-    (task) =>
-      task.subjectUserId === presenter.userId && task.templateId === "presenter-rsvp-rehearsals"
-  );
-
-  if (!hasRsvpDates) {
-    return;
-  }
-
-  if (rsvpTask) {
-    const desiredStatus = allAnswered ? "completed" : "open";
-    if (rsvpTask.status === desiredStatus && rsvpTask.dueDate === dueDate) {
-      return;
-    }
-
-    const updatedTask: TaskRecord = {
-      ...rsvpTask,
-      status: desiredStatus,
-      targetAnchor: "rsvp",
-      dueDate,
-      completedAt: desiredStatus === "completed" ? (rsvpTask.completedAt ?? nowIso()) : undefined,
-      completedBy:
-        desiredStatus === "completed" ? (rsvpTask.completedBy ?? presenter.userId) : undefined,
-      completionEvidence:
-        desiredStatus === "completed"
-          ? (rsvpTask.completionEvidence ?? { kind: "self_attest" })
-          : undefined,
-      updatedAt: nowIso()
-    };
-    await repository.saveTask(updatedTask);
-    await buildAudit(
-      repository,
-      context,
-      "Task",
-      updatedTask.taskId,
-      "update",
-      rsvpTask,
-      updatedTask
-    );
-    return;
-  }
-
-  const task: TaskRecord = {
-    taskId: makeId("task"),
-    eventId: event.eventId,
-    title: "RSVP to rehearsals",
-    description: "Update your rehearsal attendance status for this event.",
-    templateId: "presenter-rsvp-rehearsals",
-    generatorId: "generator:presenter-rsvp-rehearsals",
-    assigneeIds: [presenter.userId],
-    eligibleRoles: ["presenter"],
-    assignmentMode: "assigned",
-    dueDate,
-    reminderPolicy: "default",
-    status: allAnswered ? "completed" : "open",
-    completedAt: allAnswered ? nowIso() : undefined,
-    completedBy: allAnswered ? presenter.userId : undefined,
-    completionEvidence: allAnswered ? { kind: "self_attest" } : undefined,
-    subjectUserId: presenter.userId,
-    visibility: "subject_and_organizers",
-    verificationKind: "self_attest",
-    targetAnchor: "rsvp",
-    nextReminderAt: undefined,
-    reminderStepIndex: 0,
-    createdAt: nowIso(),
-    createdBy: context.actor.userId,
-    updatedAt: nowIso()
-  };
-  await repository.saveTask(task);
-  await buildAudit(repository, context, "Task", task.taskId, "create", undefined, task);
-}
-
 async function syncPresenterSubmissionTask(
   repository: AppRepository,
   context: AppRequestContext,
@@ -681,21 +612,6 @@ async function syncPresenterSubmissionTask(
   };
   await repository.saveTask(updated);
   await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
-}
-
-async function syncPresenterRsvpTasksForEvent(
-  repository: AppRepository,
-  context: AppRequestContext,
-  event: EventRecord
-): Promise<void> {
-  const presenters = (await repository.listPresentersForEvent(event.eventId)).filter(
-    (presenter) =>
-      presenter.pipelineStatus === "invited" || presenter.pipelineStatus === "confirmed"
-  );
-
-  for (const presenter of presenters) {
-    await syncPresenterRsvpTask(repository, context, event, presenter);
-  }
 }
 
 async function displayNameForNewUser(
@@ -1763,6 +1679,9 @@ export function createAppService(
 
       await repository.saveEvent(updated);
       await followEvent(repository, current, updated);
+      if (updated.date !== current.date) {
+        await syncRsvpTasks(repository, context.actor.userId, updated);
+      }
       await buildAudit(repository, context, "Event", eventId, "update", current, updated);
       return { ok: true, event: updated };
     },
@@ -1824,6 +1743,7 @@ export function createAppService(
           payload.presenterRsvpDeadline,
           "presenterRsvpDeadline"
         ),
+        rsvpEnabled: optionalBoolean(payload.rsvpEnabled, "rsvpEnabled"),
         googleCalendarEventId: optionalString(
           payload.googleCalendarEventId,
           "googleCalendarEventId"
@@ -1848,9 +1768,9 @@ export function createAppService(
         undefined,
         session
       );
-      await syncPresenterRsvpTasksForEvent(
+      await syncRsvpTasks(
         repository,
-        context,
+        context.actor.userId,
         await requireEvent(repository, eventId)
       );
       return { ok: true, session };
@@ -1878,6 +1798,7 @@ export function createAppService(
         presenterRsvpDeadline:
           optionalString(payload.presenterRsvpDeadline, "presenterRsvpDeadline") ??
           current.presenterRsvpDeadline,
+        rsvpEnabled: optionalBoolean(payload.rsvpEnabled, "rsvpEnabled") ?? current.rsvpEnabled,
         googleCalendarEventId:
           optionalString(payload.googleCalendarEventId, "googleCalendarEventId") ??
           current.googleCalendarEventId,
@@ -1901,9 +1822,9 @@ export function createAppService(
       if (updated.kind === "event") {
         await followMainSession(repository, await requireEvent(repository, eventId), updated);
       }
-      await syncPresenterRsvpTasksForEvent(
+      await syncRsvpTasks(
         repository,
-        context,
+        context.actor.userId,
         await requireEvent(repository, eventId)
       );
       return { ok: true, session: updated };
@@ -1922,9 +1843,9 @@ export function createAppService(
 
       await repository.deleteSession(eventId, sessionId);
       await buildAudit(repository, context, "Session", sessionId, "delete", current, undefined);
-      await syncPresenterRsvpTasksForEvent(
+      await syncRsvpTasks(
         repository,
-        context,
+        context.actor.userId,
         await requireEvent(repository, eventId)
       );
       return { ok: true };
@@ -2067,13 +1988,13 @@ export function createAppService(
       if (pipelineStatus === "invited") {
         await ensurePresenterGrant(repository, context, eventId, user.userId);
         await ensurePresenterTasks(repository, context, event, presenter);
-        await syncPresenterRsvpTask(repository, context, event, presenter);
+        await syncRsvpTasks(repository, context.actor.userId, event);
       }
 
       if (pipelineStatus === "confirmed") {
         await ensurePresenterGrant(repository, context, eventId, user.userId);
         await ensurePresenterTasks(repository, context, event, presenter);
-        await syncPresenterRsvpTask(repository, context, event, presenter);
+        await syncRsvpTasks(repository, context.actor.userId, event);
       }
 
       if (identity) {
@@ -2181,13 +2102,13 @@ export function createAppService(
       if (invitedTransition) {
         await ensurePresenterGrant(repository, context, eventId, userId);
         await ensurePresenterTasks(repository, context, event, synced);
-        await syncPresenterRsvpTask(repository, context, event, synced);
+        await syncRsvpTasks(repository, context.actor.userId, event);
       }
 
       if (confirmedTransition) {
         await ensurePresenterGrant(repository, context, eventId, userId);
         await ensurePresenterTasks(repository, context, event, synced);
-        await syncPresenterRsvpTask(repository, context, event, synced);
+        await syncRsvpTasks(repository, context.actor.userId, event);
       }
 
       if (identity) {
@@ -2205,6 +2126,10 @@ export function createAppService(
       }
       if (confirmedTransition || invitedTransition) {
         await restorePresenterTasks(repository, context, eventId, userId);
+      }
+
+      if (current.pipelineStatus === "confirmed" && nextStatus !== "confirmed") {
+        await syncRsvpTasks(repository, context.actor.userId, event);
       }
 
       const rsvpSessionIds = changedSessionIds(current.rsvpBySession, synced.rsvpBySession);
@@ -2662,6 +2587,11 @@ export function createAppService(
       };
       if (dueDate !== current.dueDate) {
         Object.assign(updated, computeReminderSchedule(dueDate), { snoozedUntil: undefined });
+        if (current.templateId === rsvpTemplateId) {
+          const calculated = current.calculatedDueDate ?? current.dueDate;
+          // Going back to the calculated date ends the override.
+          updated.calculatedDueDate = dueDate === calculated ? undefined : calculated;
+        }
       }
 
       await repository.saveTask(updated);
@@ -2772,6 +2702,9 @@ export function createAppService(
       const tasks = items
         .filter((item) => item.entityType === "Task")
         .map((item) => item.data as TaskRecord);
+      const organizerRsvps = items
+        .filter((item) => item.entityType === "EventRsvp")
+        .map((item) => item.data as EventRsvp);
 
       const presenterCounts = presenters.reduce<Record<string, number>>((counts, presenter) => {
         counts[presenter.pipelineStatus] = (counts[presenter.pipelineStatus] ?? 0) + 1;
@@ -2795,8 +2728,10 @@ export function createAppService(
         dashboard: {
           event,
           sessions,
+          rsvpSessions: rsvpSessions(sessions),
           presenters,
           tasks,
+          organizerRsvps,
           presenterCounts,
           taskCounts
         }
@@ -2960,6 +2895,78 @@ export function createAppService(
       return { ok: true, events: pairs };
     },
 
+    async getMyRsvp(context, eventId) {
+      await requireEvent(repository, eventId);
+      const userId = context.actor.userId;
+      const presenter = await repository.findPresenterOnEvent(eventId, userId);
+      const source =
+        presenter && isTakingPart(presenter)
+          ? presenter
+          : isOrganizer(context)
+            ? (await repository.listEventRsvps(eventId)).find((entry) => entry.userId === userId)
+            : undefined;
+      if (!source && !isOrganizer(context)) {
+        throw forbidden("GRANT_REQUIRED", "You are not taking part in this event");
+      }
+
+      return {
+        ok: true,
+        rsvp: {
+          sessions: await upcomingRsvpSessions(repository, eventId),
+          rsvpBySession: source?.rsvpBySession ?? {},
+          rsvpNotes: source?.rsvpNotes
+        }
+      };
+    },
+
+    async putMyRsvp(context, eventId, body) {
+      const event = await requireEvent(repository, eventId);
+      const userId = context.actor.userId;
+      const presenter = await repository.findPresenterOnEvent(eventId, userId);
+      const asPresenter = presenter && isTakingPart(presenter) ? presenter : undefined;
+      if (!asPresenter && !isOrganizer(context)) {
+        throw forbidden("GRANT_REQUIRED", "You are not taking part in this event");
+      }
+
+      const payload = optionalRecord(body, "body") ?? {};
+      const previous =
+        asPresenter ??
+        (await repository.listEventRsvps(eventId)).find((entry) => entry.userId === userId);
+      const given = optionalRecord(payload.rsvpBySession, "rsvpBySession") ?? {};
+      const rsvpBySession = { ...previous?.rsvpBySession };
+      for (const [sessionId, answer] of Object.entries(given)) {
+        rsvpBySession[sessionId] = optionalString(answer, "rsvpBySession") ?? "";
+      }
+      const answers = {
+        rsvpBySession,
+        rsvpNotes: optionalString(payload.rsvpNotes, "rsvpNotes"),
+        updatedAt: nowIso()
+      };
+
+      if (asPresenter) {
+        await repository.savePresenterOnEvent({ ...asPresenter, ...answers }, event.date);
+      } else {
+        await repository.saveEventRsvp({ eventId, userId, ...answers });
+      }
+      await buildAudit(
+        repository,
+        context,
+        "Rsvp",
+        `${eventId}:${userId}`,
+        "update",
+        previous,
+        answers
+      );
+      await syncRsvpTasks(repository, userId, event);
+
+      const sessionIds = changedSessionIds(previous?.rsvpBySession, rsvpBySession);
+      if (sessionIds.length > 0) {
+        await notifications?.queueRehearsalSummaryNotifications(context, eventId, { sessionIds });
+      }
+
+      return { ok: true };
+    },
+
     async patchPresenterMeEvent(context, eventId, body) {
       requireEventAccess(context, eventId, ["presenter"]);
       const event = await requireEvent(repository, eventId);
@@ -3006,6 +3013,7 @@ export function createAppService(
         bioSubmittedAt: payload.bio != null ? now : presenter.bioSubmittedAt,
         photoSubmittedAt: payload.headshotUrl != null ? now : presenter.photoSubmittedAt,
         rsvpBySession: nextRsvpBySession,
+        rsvpNotes: optionalString(payload.rsvpNotes, "rsvpNotes") ?? presenter.rsvpNotes,
         dietaryRestrictions:
           optionalString(payload.dietaryRestrictions, "dietaryRestrictions") ??
           presenter.dietaryRestrictions,
@@ -3067,7 +3075,7 @@ export function createAppService(
         Boolean(syncedPresenter.headshotUrl)
       );
 
-      await syncPresenterRsvpTask(repository, context, event, syncedPresenter);
+      await syncRsvpTasks(repository, context.actor.userId, event);
 
       const rsvpSessionIds = changedSessionIds(
         presenter.rsvpBySession,

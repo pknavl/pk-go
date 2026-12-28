@@ -92,7 +92,12 @@ export function eventTaskTemplates(): TaskTemplateDefinition[] {
 }
 
 export function presenterTaskTemplates(): TaskTemplateDefinition[] {
-  return taskTemplateDefinitions.filter((template) => template.appliesTo === "presenter_on_event");
+  return taskTemplateDefinitions.filter(
+    (template) =>
+      template.appliesTo === "presenter_on_event" &&
+      // RSVP tasks are created by their own sync, once there is a rehearsal to answer.
+      template.templateId !== "presenter-rsvp-rehearsals"
+  );
 }
 
 /** Templated tasks prepare for an event, so they expire once its day is over. */
