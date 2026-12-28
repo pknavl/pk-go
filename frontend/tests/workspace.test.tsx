@@ -26,6 +26,16 @@ async function eightBioTasks() {
   });
 }
 
+/** The mock's task is undated; this gives it a due date. */
+async function datedTask() {
+  const response = await apiMock.getEventDashboard();
+  const task = { ...response.dashboard.tasks[0]!, dueDate: "2026-02-20T12:00:00.000Z" };
+  apiMock.getEventDashboard.mockResolvedValue({
+    ...response,
+    dashboard: { ...response.dashboard, tasks: [task] as any }
+  });
+}
+
 describe("home, tasks and calendar", () => {
   beforeEach(async () => {
     resetMocks();
@@ -101,6 +111,56 @@ describe("home, tasks and calendar", () => {
     expect(apiMock.dismissTask).toHaveBeenCalled();
   });
 
+  it("edits a task, sending only what changed", async () => {
+    await datedTask();
+    renderApp("/tasks?scope=all");
+    fireEvent.click(await screen.findByRole("button", { name: "Set rehearsal dates" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Edit task" }));
+    fireEvent.change(dialog.getByLabelText("Due date (optional)"), { target: { value: "" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+    await screen.findByText("Task updated");
+    expect(apiMock.patchTask).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: "task-1", body: { dueDate: "" } })
+    );
+  });
+
+  it("edits an undated task without giving it a date, or adds one", async () => {
+    renderApp("/tasks?scope=all");
+    const save = async (label: string, value: string) => {
+      fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "Edit task" }));
+      fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+      fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    };
+
+    await save("Title", "Pick dates");
+    expect(apiMock.patchTask).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: { title: "Pick dates" } })
+    );
+
+    await save("Due date (optional)", "2026-04-02");
+    expect(apiMock.patchTask).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: { dueDate: "2026-04-02T12:00:00.000Z" } })
+    );
+  });
+
+  it("creates a task without a due date", async () => {
+    renderApp("/tasks");
+    const button = await screen.findByRole("button", { name: "New task" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    const dialog = within(await screen.findByRole("dialog", { name: "New task" }));
+    fireEvent.change(dialog.getByLabelText("Title"), { target: { value: "Book food truck" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create Task" }));
+
+    await waitFor(() => expect(apiMock.createEventTask).toHaveBeenCalled());
+    expect(apiMock.createEventTask).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.objectContaining({ dueDate: undefined }) })
+    );
+  });
+
   it("files a task past its expiry under Expired, with nothing left to do", async () => {
     const response = await apiMock.getEventDashboard();
     const task = { ...response.dashboard.tasks[0]!, expiresAt: "2026-02-01T00:00:00.000Z" };
@@ -154,7 +214,7 @@ describe("home, tasks and calendar", () => {
     const set = (label: string, value: string) =>
       fireEvent.change(dialog.getByLabelText(label), { target: { value } });
     set("Title", "Book food truck");
-    set("Due date", "2026-08-18");
+    set("Due date (optional)", "2026-08-18");
     set("Assignee", "user-1");
     fireEvent.click(dialog.getByRole("button", { name: "Create Task" }));
 

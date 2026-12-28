@@ -29,7 +29,7 @@ function Counts({ title, counts }: { title: string; counts: Record<string, numbe
 }
 
 export default function OverviewTab() {
-  const { eventId, dashboard, nameFor, reload } = useEventContext();
+  const { eventId, dashboard, organizerIds, nameFor, reload } = useEventContext();
   const attending = dashboard.presenters.filter((presenter) =>
     Object.values(presenter.rsvpBySession ?? {}).includes("yes")
   ).length;
@@ -55,6 +55,7 @@ export default function OverviewTab() {
         <TaskTable
           tasks={sortByDueDate(dashboard.tasks.filter(isOpen)).slice(0, 5)}
           nameFor={nameFor}
+          organizerIds={organizerIds}
           onChanged={reload}
           empty="No open tasks."
         />
