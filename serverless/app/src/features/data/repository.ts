@@ -169,6 +169,7 @@ export interface AppRepository {
   findVenueById(venueId: string): Promise<VenueRecord | undefined>;
   saveVenue(venue: VenueRecord): Promise<void>;
   deleteVenue(venueId: string): Promise<void>;
+  listAllPresenters(): Promise<PresenterOnEvent[]>;
   saveEvent(event: EventRecord): Promise<void>;
   findExpenseById(expenseId: string): Promise<ExpenseRecord | undefined>;
   listExpenses(): Promise<ExpenseRecord[]>;
@@ -579,6 +580,13 @@ class DynamoAppRepository implements AppRepository {
   async deleteVenue(venueId: string): Promise<void> {
     const key = venueKey(venueId);
     await deleteTableItem(key.PK, key.SK);
+  }
+
+  async listAllPresenters(): Promise<PresenterOnEvent[]> {
+    const items = await scanAll();
+    return items
+      .filter((item) => item.entityType === "PresenterOnEvent")
+      .map((item) => item.data as PresenterOnEvent);
   }
 
   async listSponsors(): Promise<SponsorRecord[]> {

@@ -55,6 +55,9 @@ function createRepository(users: User[]): AppRepository {
     },
     async saveVenue() {},
     async deleteVenue() {},
+    async listAllPresenters() {
+      return [];
+    },
     async listEvents() {
       return [] as EventRecord[];
     },

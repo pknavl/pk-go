@@ -91,6 +91,15 @@ export interface MyRsvp {
   rsvpNotes?: string;
 }
 
+export interface ContactEntry {
+  userId: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  status: string;
+  history: Array<{ eventId: string; eventName: string; pipelineStatus: string }>;
+}
+
 export interface AppService {
   getMe(context: AppRequestContext): Promise<{ ok: true; user: User; grants: Grant[] }>;
   checkMyEmail(context: AppRequestContext, body: unknown): Promise<{ ok: true }>;
@@ -189,6 +198,7 @@ export interface AppService {
     body: unknown
   ): Promise<{ ok: true; venue: VenueRecord }>;
   deleteVenue(context: AppRequestContext, venueId: string): Promise<{ ok: true }>;
+  listContacts(context: AppRequestContext): Promise<{ ok: true; contacts: ContactEntry[] }>;
   listEvents(
     context: AppRequestContext,
     query: Record<string, string | undefined>
@@ -508,6 +518,29 @@ async function requireVenueNameFree(
   }
 }
 
+/** Turns a contact into a user, ahead of giving them a role and an account. */
+async function activateContact(
+  repository: AppRepository,
+  context: AppRequestContext,
+  user: User
+): Promise<User> {
+  if (user.status !== "contact") {
+    return user;
+  }
+
+  requireAccountEmail(user);
+  const updated: User = { ...user, status: "active", updatedAt: nowIso() };
+  await repository.saveUser(updated);
+  await buildAudit(repository, context, "User", user.userId, "activate", user, updated);
+  return updated;
+}
+
+function requireAccountEmail(user: User): void {
+  if (!user.email) {
+    throw badRequest("VALIDATION_FAILED", "Add an email address before inviting this contact");
+  }
+}
+
 async function renameVenueOnEvents(
   repository: AppRepository,
   context: AppRequestContext,
@@ -599,7 +632,7 @@ async function moveEventDates(
 }
 
 function isOnboardedPresenter(presenter: PresenterOnEvent): boolean {
-  return presenter.pipelineStatus === "invited" || presenter.pipelineStatus === "confirmed";
+  return presenter.pipelineStatus === "confirmed";
 }
 
 /**
@@ -1079,6 +1112,140 @@ async function ensurePresenterTasks(
   }
 }
 
+const ADD_EMAIL = "presenter-add-email";
+
+async function findEmailTask(
+  repository: AppRepository,
+  eventId: string,
+  userId: string
+): Promise<TaskRecord | undefined> {
+  const tasks = await repository.listTasksForEvent(eventId);
+  return tasks.find((task) => task.generatorId === `${ADD_EMAIL}:${userId}`);
+}
+
+async function closeEmailTask(
+  repository: AppRepository,
+  context: AppRequestContext,
+  eventId: string,
+  userId: string,
+  status: "completed" | "dismissed"
+): Promise<void> {
+  const task = await findEmailTask(repository, eventId, userId);
+  if (!task || ["completed", "dismissed"].includes(task.status)) {
+    return;
+  }
+
+  const updated: TaskRecord = {
+    ...task,
+    status,
+    completedAt: status === "completed" ? nowIso() : undefined,
+    completedBy: status === "completed" ? context.actor.userId : undefined,
+    updatedAt: nowIso()
+  };
+  await repository.saveTask(updated);
+  await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
+}
+
+/** Asks an organizer for the address that a confirmed presenter's invitation needs. */
+async function requestEmail(
+  repository: AppRepository,
+  context: AppRequestContext,
+  eventId: string,
+  user: User
+): Promise<void> {
+  const existing = await findEmailTask(repository, eventId, user.userId);
+  if (existing && !["completed", "dismissed"].includes(existing.status)) {
+    return;
+  }
+
+  const task: TaskRecord = {
+    taskId: makeId("task"),
+    eventId,
+    title: `Add an email address for ${user.displayName}`,
+    description: "They are confirmed. Their invitation is sent once the address is added.",
+    templateId: ADD_EMAIL,
+    generatorId: `${ADD_EMAIL}:${user.userId}`,
+    assigneeIds: [],
+    eligibleRoles: ["organizer"],
+    assignmentMode: "claimable",
+    reminderPolicy: "default",
+    status: "open",
+    visibility: "eligible_and_organizers",
+    verificationKind: "self_attest",
+    targetAnchor: "email",
+    createdAt: nowIso(),
+    createdBy: context.actor.userId,
+    updatedAt: nowIso()
+  };
+  await repository.saveTask(task);
+  await buildAudit(repository, context, "Task", task.taskId, "create", undefined, task);
+}
+
+/**
+ * Makes a confirmed presenter a user: role, tasks, account and invitation. Without an email
+ * address there can be no account, so it is asked for instead.
+ */
+async function onboardPresenter(input: {
+  repository: AppRepository;
+  identity?: IdentityService;
+  notifications?: NotificationService;
+  context: AppRequestContext;
+  event: EventRecord;
+  presenter: PresenterOnEvent;
+  user: User;
+  /** False when the same person has just been invited for another event. */
+  invite?: boolean;
+}): Promise<{ user: User; presenter: PresenterOnEvent; invitationSent: boolean }> {
+  const { repository, identity, context, event, presenter } = input;
+  const { userId, eventId } = presenter;
+
+  if (!input.user.email) {
+    await requestEmail(repository, context, eventId, input.user);
+    return { user: input.user, presenter, invitationSent: false };
+  }
+
+  const user = await activateContact(repository, context, input.user);
+  await ensurePresenterGrant(repository, context, eventId, userId);
+  await ensurePresenterTasks(repository, context, event, presenter);
+  await syncRsvpTasks(repository, context.actor.userId, event);
+  await closeEmailTask(repository, context, eventId, userId, "completed");
+  const invited =
+    identity && input.invite !== false
+      ? await identity.inviteUser(user, await repository.listGrantsForUser(userId))
+      : undefined;
+  const notified = await notifyPresenterTemplateIfReady({
+    repository,
+    notifications: input.notifications,
+    context,
+    event,
+    presenter,
+    user
+  });
+
+  return { user, presenter: notified, invitationSent: invited?.invitationSent ?? false };
+}
+
+/** Sends the invitations that were waiting for someone's first email address. */
+async function onboardAfterEmailAdded(input: {
+  repository: AppRepository;
+  identity?: IdentityService;
+  notifications?: NotificationService;
+  context: AppRequestContext;
+  user: User;
+}): Promise<void> {
+  let user = input.user;
+  let invite = true;
+  for (const presenter of await input.repository.listPresentationsForUser(user.userId)) {
+    const event = await input.repository.findEventById(presenter.eventId);
+    if (presenter.pipelineStatus !== "confirmed" || !event || event.archivedAt) {
+      continue;
+    }
+
+    ({ user } = await onboardPresenter({ ...input, event, presenter, user, invite }));
+    invite = false;
+  }
+}
+
 function verificationSatisfied(task: TaskRecord, event: EventRecord): boolean {
   if (task.verificationKind !== "verified") {
     return true;
@@ -1228,6 +1395,9 @@ export function createAppService(
       const email = optionalString(payload.email, "email");
       if (email) {
         const existing = await repository.findUserByEmail(email);
+        if (existing?.status === "contact") {
+          return { ok: true, user: await activateContact(repository, context, existing) };
+        }
         if (existing) {
           throw conflict("USER_ALREADY_EXISTS", `A user already exists for email '${email}'`);
         }
@@ -1267,10 +1437,11 @@ export function createAppService(
         throw new Error("Identity service is required for invitations");
       }
 
-      const user = await requireUser(repository, userId);
+      let user = await requireUser(repository, userId);
       if (!user.email) {
         throw badRequest("VALIDATION_FAILED", "Invited users must have an email address");
       }
+      user = await activateContact(repository, context, user);
 
       const grants = await repository.listGrantsForUser(user.userId);
       const result = await identity.inviteUser(user, grants);
@@ -1439,7 +1610,8 @@ export function createAppService(
         if (context.actor.userId === userId) {
           throw forbidden("EMAIL_LOCKED", "Change your own email address from your Profile");
         }
-        if (!hasOrgRole(context, ["admin"])) {
+        // Someone with no address yet has none to protect.
+        if (current.email && !hasOrgRole(context, ["admin"])) {
           await assertEmailUnlocked(repository, identity, current);
         }
         await assertEmailFree(repository, nextEmail!, userId);
@@ -1476,6 +1648,18 @@ export function createAppService(
         await closeConnections?.(userId);
       }
 
+      // A first address releases the invitations that were waiting for one.
+      if (!current.email && updated.email) {
+        await onboardAfterEmailAdded({
+          repository,
+          identity,
+          notifications,
+          context,
+          user: updated
+        });
+        return { ok: true, user: await requireUser(repository, userId) };
+      }
+
       if (!emailChanged) {
         return { ok: true, user: updated };
       }
@@ -1501,7 +1685,7 @@ export function createAppService(
 
     async issueGrant(context, userId, body) {
       requireOrganizer(context);
-      await requireUser(repository, userId);
+      const grantee = await requireUser(repository, userId);
       const payload = optionalRecord(body, "body") ?? {};
       const kind = assertEnumValue(payload.kind, "kind", grantKinds);
       const role = assertEnumValue(payload.role, "role", allRoles);
@@ -1545,6 +1729,7 @@ export function createAppService(
         grantedBy: context.actor.userId
       };
 
+      await activateContact(repository, context, grantee);
       await repository.saveGrant(grant);
       await buildAudit(repository, context, "Grant", grant.grantId, "create", undefined, grant);
       if (identity) {
@@ -1701,6 +1886,42 @@ export function createAppService(
       await repository.deleteVenue(venueId);
       await buildAudit(repository, context, "Venue", venueId, "delete", current, undefined);
       return { ok: true };
+    },
+
+    async listContacts(context) {
+      requireOrganizer(context);
+      const [records, users, events] = await Promise.all([
+        repository.listAllPresenters(),
+        repository.listUsers(),
+        repository.listEvents()
+      ]);
+      const eventsById = new Map(events.map((event) => [event.eventId, event]));
+      const contacts = users
+        .filter((user) => user.status !== "archived")
+        .map(
+          (user): ContactEntry => ({
+            userId: user.userId,
+            name: user.displayName,
+            email: user.email,
+            phone: user.phone,
+            status: user.status,
+            history: records.flatMap((record) => {
+              const event = eventsById.get(record.eventId);
+              return record.userId === user.userId && event && !event.archivedAt
+                ? [
+                    {
+                      eventId: event.eventId,
+                      eventName: event.name,
+                      pipelineStatus: record.pipelineStatus
+                    }
+                  ]
+                : [];
+            })
+          })
+        )
+        .sort((left, right) => left.name.localeCompare(right.name));
+
+      return { ok: true, contacts };
     },
 
     async listEvents(context, query) {
@@ -2093,15 +2314,28 @@ export function createAppService(
       const existingUserId = optionalString(payload.userId, "userId");
       const email = optionalString(payload.email, "email");
 
-      if (!existingUserId && !email) {
-        throw badRequest("VALIDATION_FAILED", "Either 'userId' or 'email' is required");
+      const requestedName = optionalString(payload.displayName, "displayName");
+
+      if (!existingUserId && !email && !requestedName) {
+        throw badRequest(
+          "VALIDATION_FAILED",
+          "One of 'userId', 'email' or 'displayName' is required"
+        );
       }
 
+      const requestedPhone = optionalString(payload.phone, "phone");
+      const phone = requestedPhone ? requirePhone(requestedPhone) : undefined;
       let user = existingUserId ? await requireUser(repository, existingUserId) : undefined;
       if (!user && email) {
         user = await repository.findUserByEmail(email);
       }
 
+      const isNew = !user;
+      const status = assertEnumValue(
+        payload.pipelineStatus ?? "prospective",
+        "pipelineStatus",
+        presenterPipelineStatuses
+      );
       if (!user) {
         const now = nowIso();
         user = {
@@ -2113,7 +2347,8 @@ export function createAppService(
           ),
           email,
           phone: optionalPhone(payload.phone),
-          status: "active",
+          // Someone new is only a contact until they are invited or confirmed.
+          status: "contact",
           createdAt: now,
           createdBy: context.actor.userId,
           updatedAt: now
@@ -2131,12 +2366,25 @@ export function createAppService(
         );
       }
 
+      // Fills in missing details only; existing ones are edited on the user's page.
+      const missingEmail = !user.email && email ? requireEmail(email) : undefined;
+      if (missingEmail) {
+        await assertEmailFree(repository, missingEmail, user.userId);
+      }
+      if (!isNew && ((phone && !user.phone) || missingEmail)) {
+        const before = user;
+        user = {
+          ...user,
+          email: user.email ?? missingEmail,
+          phone: user.phone ?? phone,
+          updatedAt: nowIso()
+        };
+        await repository.saveUser(user);
+        await buildAudit(repository, context, "User", user.userId, "update", before, user);
+      }
+
       const now = nowIso();
-      const pipelineStatus = assertEnumValue(
-        payload.pipelineStatus ?? "prospective",
-        "pipelineStatus",
-        presenterPipelineStatuses
-      );
+      const pipelineStatus = status;
 
       const presenter: PresenterOnEvent = {
         eventId,
@@ -2184,25 +2432,24 @@ export function createAppService(
         presenter
       );
 
-      if (pipelineStatus === "invited") {
-        await ensurePresenterGrant(repository, context, eventId, user.userId);
-        await ensurePresenterTasks(repository, context, event, presenter);
-        await syncRsvpTasks(repository, context.actor.userId, event);
+      // An address first given here also releases invitations waiting on other events.
+      if (missingEmail) {
+        await onboardAfterEmailAdded({ repository, identity, notifications, context, user });
+        user = await requireUser(repository, user.userId);
       }
 
+      // Nobody gets an account or an email until they are confirmed.
       if (pipelineStatus === "confirmed") {
-        await ensurePresenterGrant(repository, context, eventId, user.userId);
-        await ensurePresenterTasks(repository, context, event, presenter);
-        await syncRsvpTasks(repository, context.actor.userId, event);
-      }
-
-      if (identity) {
-        const grants = await repository.listGrantsForUser(user.userId);
-        if (pipelineStatus === "invited") {
-          await identity.inviteUser(user, grants);
-        } else {
-          await identity.syncUser(user, grants);
-        }
+        ({ user } = await onboardPresenter({
+          repository,
+          identity,
+          notifications,
+          context,
+          event,
+          presenter,
+          user,
+          invite: !missingEmail
+        }));
       }
 
       return { ok: true, presenter, user };
@@ -2298,24 +2545,22 @@ export function createAppService(
         synced
       );
 
-      if (invitedTransition) {
-        await ensurePresenterGrant(repository, context, eventId, userId);
-        await ensurePresenterTasks(repository, context, event, synced);
-        await syncRsvpTasks(repository, context.actor.userId, event);
-      }
-
       if (confirmedTransition) {
-        await ensurePresenterGrant(repository, context, eventId, userId);
-        await ensurePresenterTasks(repository, context, event, synced);
-        await syncRsvpTasks(repository, context.actor.userId, event);
-      }
-
-      if (identity) {
-        const grants = await repository.listGrantsForUser(userId);
-        if (invitedTransition) {
-          await identity.inviteUser(user, grants);
-        } else {
-          await identity.syncUser(user, grants);
+        await onboardPresenter({
+          repository,
+          identity,
+          notifications,
+          context,
+          event,
+          presenter: synced,
+          user
+        });
+      } else {
+        if (nextStatus !== "confirmed") {
+          await closeEmailTask(repository, context, eventId, userId, "dismissed");
+        }
+        if (identity) {
+          await identity.syncUser(user, await repository.listGrantsForUser(userId));
         }
       }
 
@@ -2323,7 +2568,7 @@ export function createAppService(
       if (leaving && nextStatus !== current.pipelineStatus) {
         await deactivatePresenterTasks(repository, context, eventId, userId);
       }
-      if (confirmedTransition || invitedTransition) {
+      if (confirmedTransition) {
         await restorePresenterTasks(repository, context, eventId, userId);
       }
 
@@ -2338,21 +2583,7 @@ export function createAppService(
         });
       }
 
-      // Fast-follow the OneDrive template link once the presenter becomes
-      // invited/confirmed and communication is flowing.
-      const templateNotified =
-        invitedTransition || confirmedTransition
-          ? await notifyPresenterTemplateIfReady({
-              repository,
-              notifications,
-              context,
-              event,
-              presenter: synced,
-              user
-            })
-          : synced;
-
-      return { ok: true, presenter: templateNotified };
+      return { ok: true, presenter: await requirePresenter(repository, eventId, userId) };
     },
 
     async reorderPresenters(context, eventId, body) {
@@ -2560,6 +2791,7 @@ export function createAppService(
 
       const grantId = grantIdFor({ kind: "event", eventId, role: "presenter" });
       await repository.deleteGrant(userId, grantId);
+      await closeEmailTask(repository, context, eventId, userId, "dismissed");
 
       const tasks = await repository.listTasksForEvent(eventId);
       for (const task of tasks.filter((entry) => entry.subjectUserId === userId)) {
@@ -2579,19 +2811,23 @@ export function createAppService(
 
     async invitePresenter(context, eventId, userId) {
       requireOrganizer(context);
+      const event = await requireEvent(repository, eventId);
       const current = await requirePresenter(repository, eventId, userId);
-      const updated: PresenterOnEvent = {
-        ...current,
-        pipelineStatus:
-          current.pipelineStatus === "prospective" ? "invited" : current.pipelineStatus,
-        invitedAt: current.invitedAt ?? nowIso(),
-        updatedAt: nowIso()
-      };
+      if (current.pipelineStatus !== "confirmed") {
+        throw conflict("PRESENTER_NOT_CONFIRMED", "Only confirmed presenters are sent invitations");
+      }
+      const user = await requireUser(repository, userId);
+      requireAccountEmail(user);
 
-      await repository.savePresenterOnEvent(
-        updated,
-        (await requireEvent(repository, eventId)).date
-      );
+      const result = await onboardPresenter({
+        repository,
+        identity,
+        notifications,
+        context,
+        event,
+        presenter: current,
+        user
+      });
       await buildAudit(
         repository,
         context,
@@ -2599,40 +2835,15 @@ export function createAppService(
         `${eventId}:${userId}`,
         "invite",
         current,
-        updated
+        result.presenter
       );
-      await ensurePresenterGrant(repository, context, eventId, userId);
-      await ensurePresenterTasks(
-        repository,
-        context,
-        await requireEvent(repository, eventId),
-        updated
-      );
-
-      const user = await requireUser(repository, userId);
-      const grants = await repository.listGrantsForUser(userId);
-      const identityResult = identity
-        ? await identity.inviteUser(user, grants)
-        : { invitationSent: false, groups: [], accountExists: false };
-
-      // Fast-follow: if a OneDrive template was provisioned before the
-      // presenter was onboarded, send the collaboration link now that
-      // communication has started.
-      const notified = await notifyPresenterTemplateIfReady({
-        repository,
-        notifications,
-        context,
-        event: await requireEvent(repository, eventId),
-        presenter: updated,
-        user
-      });
 
       return {
         ok: true,
-        presenter: notified,
+        presenter: result.presenter,
         invitationRecorded: true,
-        invitationSent: identityResult.invitationSent,
-        groups: identityResult.groups
+        invitationSent: result.invitationSent,
+        groups: (await repository.listGrantsForUser(userId)).map((grant) => grant.role)
       };
     },
 
@@ -3074,10 +3285,7 @@ export function createAppService(
     async listPresenterMeEvents(context) {
       const presentations = (
         await repository.listPresentationsForUser(context.actor.userId)
-      ).filter(
-        (presentation) =>
-          presentation.pipelineStatus === "invited" || presentation.pipelineStatus === "confirmed"
-      );
+      ).filter((presentation) => presentation.pipelineStatus === "confirmed");
 
       const pairs: Array<{ event: EventRecord; presenter: PresenterOnEvent }> = [];
       for (const presenter of presentations) {

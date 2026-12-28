@@ -76,6 +76,9 @@ function createRepository(state: State): AppRepository {
     },
     async saveVenue() {},
     async deleteVenue() {},
+    async listAllPresenters() {
+      return [];
+    },
     async listEvents() {
       return [];
     },

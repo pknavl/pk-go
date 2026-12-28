@@ -36,6 +36,7 @@ import { Button } from "./catalyst/button";
 import { Dropdown, DropdownButton, DropdownItem, DropdownMenu } from "./catalyst/dropdown";
 import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
+import { Link } from "./catalyst/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./catalyst/table";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { RsvpDialog } from "./RsvpDialog";
@@ -186,6 +187,24 @@ export function TaskActions({
   );
 }
 
+/** Where a task is carried out, for the ones that have a page of their own. */
+function TaskLink({ task }: { task: TaskRecord }) {
+  const { access } = useSignedIn();
+  const emailFor = task.generatorId?.startsWith("presenter-add-email:")
+    ? task.generatorId.split(":")[1]
+    : undefined;
+  const target =
+    emailFor && access.isOrganizer && isOpen(task)
+      ? { href: `/users/${emailFor}`, text: "Add email" }
+      : undefined;
+
+  return target ? (
+    <Link href={target.href} className="text-sm underline">
+      {target.text}
+    </Link>
+  ) : null;
+}
+
 export function TaskTable({
   tasks,
   nameFor,
@@ -285,6 +304,7 @@ export function TaskTable({
                     <p className="font-medium">{task.title}</p>
                   )}
                   {task.description ? <p className="text-zinc-500">{task.description}</p> : null}
+                  <TaskLink task={task} />
                 </div>
               </TableCell>
               {eventName ? <TableCell>{eventName(task.eventId)}</TableCell> : null}

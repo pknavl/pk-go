@@ -34,7 +34,7 @@ export interface UserRecord {
   slackUserId?: string;
   slackVerifiedAt?: string;
   slackEnabled?: boolean;
-  status: "active" | "deactivated" | "archived";
+  status: "active" | "contact" | "deactivated" | "archived";
   createdAt: string;
   createdBy: string;
   updatedAt: string;
@@ -61,6 +61,15 @@ export interface VenueRecord {
   createdAt: string;
   createdBy: string;
   updatedAt: string;
+}
+
+export interface ContactEntry {
+  userId: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  status: string;
+  history: Array<{ eventId: string; eventName: string; pipelineStatus: string }>;
 }
 
 export interface EventRecord {
@@ -1209,4 +1218,8 @@ export function deleteVenue(input: { baseUrl: string; token: string; venueId: st
     path: `/v1/venues/${input.venueId}`,
     method: "DELETE"
   });
+}
+
+export function listContacts(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; contacts: ContactEntry[] }>({ ...input, path: "/v1/contacts" });
 }

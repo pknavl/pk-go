@@ -142,7 +142,7 @@ export default function TasksPage() {
                     >
                       <option value="">Anyone</option>
                       {data.users
-                        .filter((user) => user.status !== "archived")
+                        .filter((user) => !["archived", "contact"].includes(user.status))
                         .map((user) => (
                           <option key={user.userId} value={user.userId}>
                             {user.displayName}

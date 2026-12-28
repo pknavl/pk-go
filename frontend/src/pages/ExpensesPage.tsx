@@ -79,7 +79,7 @@ export default function ExpensesPage() {
   const events = resource.data?.events ?? [];
   const latest = [...events].sort((a, b) => b.date.localeCompare(a.date))[0];
   const eventId = form.eventId ?? latest?.eventId ?? "";
-  const payable = directory.users.filter((user) => user.status !== "archived");
+  const payable = directory.users.filter((user) => !["archived", "contact"].includes(user.status));
   const userOptions = payable.map((user) => (
     <option key={user.userId} value={user.userId}>
       {user.displayName}

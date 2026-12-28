@@ -81,6 +81,8 @@ export default function UsersPage() {
           const shown = users.filter(
             (user) =>
               user.status !== "archived" &&
+              // Contacts are listed on their own page until they become users.
+              user.status !== "contact" &&
               (!query ||
                 user.displayName.toLowerCase().includes(query) ||
                 user.email?.toLowerCase().includes(query))

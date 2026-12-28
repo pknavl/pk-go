@@ -33,11 +33,15 @@ import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
 import { EmptyState, FormDialog, Icon, Panel, StatusBadge } from "../../components/ui";
 import { gravatarFor, UserAvatar } from "../../components/UserAvatar";
+import { ConfirmPresenterDialog } from "./ConfirmPresenterDialog";
 import { useAction } from "../../hooks/useAction";
+import { useResource } from "../../hooks/useResource";
 import {
   createPresenter,
   invitePresenter,
+  listContacts,
   patchPresenter,
+  ContactEntry,
   PresenterOnEventRecord,
   provisionPresenterTemplate,
   reorderPresenters,
@@ -48,18 +52,78 @@ import { label } from "../../lib/format";
 import { sanitizeBioHtml } from "../../lib/sanitize";
 import { useEventContext } from "./context";
 
-const emptyPresenter = { email: "", displayName: "", pipelineStatus: "prospective" };
+const emptyPresenter = {
+  userId: "",
+  /** Whether the picked person already has an address, which typing another would not change. */
+  hasEmail: false,
+  displayName: "",
+  email: "",
+  phone: "",
+  pipelineStatus: "prospective"
+};
+const SUGGESTIONS = 5;
 const laterStatuses = ["invited", "confirmed", "declined", "withdrew"];
-
-function canInvite(presenter: PresenterOnEventRecord): boolean {
-  return presenter.pipelineStatus !== "confirmed" && presenter.pipelineStatus !== "declined";
-}
 
 export function rosterOrder(presenters: PresenterOnEventRecord[]): PresenterOnEventRecord[] {
   return [...presenters].sort(
     (left, right) =>
       (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999") ||
       left.userId.localeCompare(right.userId)
+  );
+}
+
+/** Anyone already on record who matches what has been typed. */
+function Suggestions({
+  query,
+  exclude,
+  onPick
+}: {
+  query: string;
+  exclude: string[];
+  onPick: (entry: ContactEntry) => void;
+}) {
+  const { api } = useSignedIn();
+  const resource = useResource(() => listContacts(api));
+  const search = query.trim().toLowerCase();
+  const matches = search
+    ? (resource.data?.contacts ?? [])
+        .filter(
+          (entry) =>
+            !exclude.includes(entry.userId) &&
+            `${entry.name} ${entry.email ?? ""}`.toLowerCase().includes(search)
+        )
+        .slice(0, SUGGESTIONS)
+    : [];
+
+  if (resource.error) {
+    return <Text>Suggestions are unavailable: {resource.error}</Text>;
+  }
+
+  return matches.length === 0 ? null : (
+    <ul
+      aria-label="Existing contacts"
+      className="!mt-2 divide-y divide-zinc-950/5 rounded-lg border border-zinc-950/10 dark:divide-white/5 dark:border-white/10"
+    >
+      {matches.map((entry) => (
+        <li key={entry.userId}>
+          <button
+            type="button"
+            className="w-full cursor-pointer px-3 py-2 text-left text-sm hover:bg-zinc-950/5 dark:hover:bg-white/5"
+            onClick={() => onPick(entry)}
+          >
+            <span className="block font-medium">{entry.name}</span>
+            <span className="block text-zinc-500">
+              {[
+                entry.email,
+                ...entry.history.map((item) => `${label(item.pipelineStatus)} · ${item.eventName}`)
+              ]
+                .filter(Boolean)
+                .join(" — ")}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -78,6 +142,14 @@ export default function PresentersTab() {
     includeInProgram: boolean;
   } | null>(null);
   const roster = rosterOrder(dashboard.presenters);
+  /** A confirmation waiting for the organizer to agree to it. */
+  const [confirming, setConfirming] = useState<{
+    name: string;
+    email?: string;
+    userId?: string;
+    proceed: () => void;
+  } | null>(null);
+  const emailOf = (userId: string) => users.find((user) => user.userId === userId)?.email;
 
   const change = (action: () => Promise<string>) =>
     run(async () => {
@@ -100,6 +172,42 @@ export default function PresentersTab() {
       return "Presenter order updated";
     });
   }
+
+  const setStatus = (userId: string, pipelineStatus: string) =>
+    void change(async () => {
+      await patchPresenter({ ...api, eventId, userId, body: { pipelineStatus } });
+      return `Presenter updated: ${nameFor(userId)}`;
+    });
+
+  const attach = () =>
+    void change(async () => {
+      const result = await createPresenter({
+        ...api,
+        eventId,
+        body: {
+          userId: form.userId || undefined,
+          email: form.email || undefined,
+          phone: form.phone || undefined,
+          displayName: form.displayName || undefined,
+          pipelineStatus: form.pipelineStatus
+        }
+      });
+      setForm(emptyPresenter);
+      setAdding(false);
+      const verb = result.presenter.pipelineStatus === "confirmed" ? "confirmed" : "attached";
+      return `Presenter ${verb}: ${result.user.displayName}`;
+    });
+
+  const confirmation = confirming ? (
+    <ConfirmPresenterDialog
+      {...confirming}
+      onClose={() => setConfirming(null)}
+      onConfirm={() => {
+        setConfirming(null);
+        confirming.proceed();
+      }}
+    />
+  ) : null;
 
   return (
     <Panel
@@ -190,16 +298,17 @@ export default function PresentersTab() {
                       value={presenter.pipelineStatus}
                       disabled={busy}
                       onChange={(e) => {
-                        const pipelineStatus = e.target.value;
-                        void change(async () => {
-                          await patchPresenter({
-                            ...api,
-                            eventId,
+                        const status = e.target.value;
+                        if (status === "confirmed") {
+                          setConfirming({
+                            name,
+                            email: emailOf(userId),
                             userId,
-                            body: { pipelineStatus }
+                            proceed: () => setStatus(userId, status)
                           });
-                          return `Presenter updated: ${name}`;
-                        });
+                        } else {
+                          setStatus(userId, status);
+                        }
                       }}
                     >
                       {[...new Set([presenter.pipelineStatus, ...laterStatuses])].map((status) => (
@@ -262,7 +371,7 @@ export default function PresentersTab() {
                         >
                           <DropdownLabel>Details</DropdownLabel>
                         </DropdownItem>
-                        {canInvite(presenter) ? (
+                        {presenter.pipelineStatus === "confirmed" && emailOf(userId) ? (
                           <DropdownItem
                             disabled={busy}
                             onClick={() =>
@@ -270,15 +379,11 @@ export default function PresentersTab() {
                                 const result = await invitePresenter({ ...api, eventId, userId });
                                 return result.invitationSent
                                   ? `Presenter invited: ${name}`
-                                  : `Presenter invitation recorded: ${name}`;
+                                  : `${name} already has an account; no email sent`;
                               })
                             }
                           >
-                            <DropdownLabel>
-                              {presenter.pipelineStatus === "invited"
-                                ? "Resend Invite"
-                                : "Send Invite"}
-                            </DropdownLabel>
+                            <DropdownLabel>Resend Invite</DropdownLabel>
                           </DropdownItem>
                         ) : null}
                         <DropdownItem
@@ -352,43 +457,70 @@ export default function PresentersTab() {
         title="Add presenter"
         submitLabel="Attach Presenter"
         busy={busy}
-        onSubmit={() =>
-          void change(async () => {
-            const result = await createPresenter({
-              ...api,
-              eventId,
-              body: {
-                email: form.email,
-                displayName: form.displayName || undefined,
-                pipelineStatus: form.pipelineStatus
-              }
+        onSubmit={() => {
+          if (form.pipelineStatus === "confirmed") {
+            setConfirming({
+              name: form.displayName,
+              email: form.email || undefined,
+              userId: form.userId || undefined,
+              proceed: attach
             });
-            setForm(emptyPresenter);
-            setAdding(false);
-            return result.presenter.pipelineStatus === "invited"
-              ? `Presenter invited: ${result.user.email ?? result.user.displayName}`
-              : `Presenter attached: ${result.user.displayName}`;
-          })
-        }
+          } else {
+            attach();
+          }
+        }}
       >
+        {adding ? confirmation : null}
+        <Field>
+          <Label>Name</Label>
+          <Input
+            required
+            autoComplete="off"
+            value={form.displayName}
+            onChange={(e) => setForm({ ...form, userId: "", displayName: e.target.value })}
+          />
+        </Field>
+        {adding && !form.userId ? (
+          <Suggestions
+            query={form.displayName}
+            exclude={roster.map((presenter) => presenter.userId)}
+            onPick={(entry) =>
+              setForm({
+                ...form,
+                userId: entry.userId,
+                hasEmail: Boolean(entry.email),
+                displayName: entry.name,
+                email: entry.email ?? "",
+                phone: entry.phone ?? ""
+              })
+            }
+          />
+        ) : null}
         <Field>
           <Label>Email</Label>
           <Input
             type="email"
-            required
             value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            onChange={(e) =>
+              // A different address means someone else; a first one belongs to the person picked.
+              setForm({
+                ...form,
+                userId: form.hasEmail ? "" : form.userId,
+                email: e.target.value
+              })
+            }
           />
         </Field>
         <Field>
-          <Label>Display Name</Label>
+          <Label>Phone number</Label>
           <Input
-            value={form.displayName}
-            onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+            type="tel"
+            value={form.phone}
+            onChange={(e) => setForm({ ...form, phone: e.target.value })}
           />
         </Field>
         <Field>
-          <Label>Pipeline status</Label>
+          <Label>Status</Label>
           <Select
             value={form.pipelineStatus}
             onChange={(e) => setForm({ ...form, pipelineStatus: e.target.value })}
@@ -399,6 +531,8 @@ export default function PresentersTab() {
           </Select>
         </Field>
       </FormDialog>
+
+      {adding ? null : confirmation}
 
       <FormDialog
         open={details !== null}

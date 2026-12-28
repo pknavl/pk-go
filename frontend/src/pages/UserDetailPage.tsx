@@ -163,7 +163,7 @@ function UserDetail({ userId }: { userId: string }) {
                   </Button>
                   {mayChangeEmail ? (
                     <Button outline disabled={busy} onClick={() => setNewEmail("")}>
-                      Change Email
+                      {user.email ? "Change Email" : "Add Email"}
                     </Button>
                   ) : null}
                 </div>
@@ -172,7 +172,7 @@ function UserDetail({ userId }: { userId: string }) {
               <FormDialog
                 open={newEmail !== null}
                 onClose={() => setNewEmail(null)}
-                title="Change email"
+                title={user.email ? "Change email" : "Add email"}
                 submitLabel="Save Email"
                 busy={busy || !isEmail(newEmail ?? "")}
                 onSubmit={() => {
@@ -185,7 +185,7 @@ function UserDetail({ userId }: { userId: string }) {
                     const result = await changeUserEmail({ ...api, userId, email });
                     setNewEmail(null);
                     if (!result.signInUpdated) {
-                      return `Email changed to ${email}`;
+                      return `Email ${user.email ? "changed to" : "added:"} ${email}`;
                     }
                     return `${user.displayName} now signs in with ${email}. ${
                       result.previousAddressNotified
@@ -199,8 +199,13 @@ function UserDetail({ userId }: { userId: string }) {
                   This is the address {user.displayName} signs in with. Check that it is theirs:
                   whoever reads that mailbox can get into the account.
                 </Text>
+                {user.email ? null : (
+                  <Text>
+                    If they are a confirmed presenter, saving this emails them their invitation.
+                  </Text>
+                )}
                 <Field>
-                  <Label>New email</Label>
+                  <Label>{user.email ? "New email" : "Email"}</Label>
                   <Input
                     type="email"
                     required
