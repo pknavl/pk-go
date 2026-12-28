@@ -533,6 +533,63 @@ async function renameVenueOnEvents(
   }
 }
 
+async function dismissOpenTasks(
+  repository: AppRepository,
+  context: AppRequestContext,
+  eventId: string
+): Promise<number> {
+  let dismissed = 0;
+  for (const task of await repository.listTasksForEvent(eventId)) {
+    if (["completed", "dismissed"].includes(task.status)) {
+      continue;
+    }
+
+    const next: TaskRecord = { ...task, status: "dismissed", updatedAt: nowIso() };
+    await repository.saveTask(next);
+    await buildAudit(repository, context, "Task", task.taskId, "dismiss", task, next);
+    dismissed += 1;
+  }
+
+  return dismissed;
+}
+
+/** Moves due dates that still follow the event date; ones changed by hand stay put. */
+async function moveEventDates(
+  repository: AppRepository,
+  context: AppRequestContext,
+  before: EventRecord,
+  after: EventRecord
+): Promise<void> {
+  const templates = [...eventTaskTemplates(), ...presenterTaskTemplates()];
+
+  for (const task of await repository.listTasksForEvent(after.eventId)) {
+    const template = templates.find((entry) => entry.templateId === task.templateId);
+    if (
+      !template ||
+      ["completed", "dismissed"].includes(task.status) ||
+      task.dueDate !== computeTaskDueDate(before, template.dueOffsetDays)
+    ) {
+      continue;
+    }
+
+    const dueDate = computeTaskDueDate(after, template.dueOffsetDays);
+    const next: TaskRecord = {
+      ...task,
+      dueDate,
+      nextReminderAt: computeInitialReminderAt(dueDate),
+      reminderStepIndex: 0,
+      updatedAt: nowIso()
+    };
+    await repository.saveTask(next);
+    await buildAudit(repository, context, "Task", task.taskId, "update", task, next);
+  }
+
+  // Presentation records are indexed by the event date.
+  for (const presenter of await repository.listPresentersForEvent(after.eventId)) {
+    await repository.savePresenterOnEvent(presenter, after.date);
+  }
+}
+
 function isOnboardedPresenter(presenter: PresenterOnEvent): boolean {
   return presenter.pipelineStatus === "invited" || presenter.pipelineStatus === "confirmed";
 }
@@ -1664,9 +1721,9 @@ export function createAppService(
         throw conflict("EVENT_SLUG_EXISTS", `Event slug '${slug}' already exists`);
       }
 
-      const isVolume = optionalBoolean(payload.isVolume, "isVolume") ?? false;
       const volumeNumberValue = payload.volumeNumber;
       const volumeNumber = typeof volumeNumberValue === "number" ? volumeNumberValue : undefined;
+      const isVolume = optionalBoolean(payload.isVolume, "isVolume") ?? volumeNumber !== undefined;
       const date = requireString(payload.date, "date");
       const name =
         optionalString(payload.name, "name") ??
@@ -1753,24 +1810,37 @@ export function createAppService(
       requireOrganizer(context);
       const current = await requireEvent(repository, eventId);
       const payload = optionalRecord(body, "body") ?? {};
+      const slug = optionalString(payload.slug, "slug") ?? current.slug;
+      if (
+        slug !== current.slug &&
+        (await repository.listEvents()).some(
+          (event) => event.eventId !== eventId && event.slug === slug && !event.archivedAt
+        )
+      ) {
+        throw conflict("EVENT_SLUG_EXISTS", `Event slug '${slug}' already exists`);
+      }
+      // Absent keeps a value; blank or null clears it.
+      const clearable = (field: "foodTruckInfo" | "accessibilityNotesOverride") =>
+        payload[field] === undefined ? current[field] : optionalString(payload[field], field);
       const updated: EventRecord = {
         ...current,
-        slug: optionalString(payload.slug, "slug") ?? current.slug,
+        slug,
         name: optionalString(payload.name, "name") ?? current.name,
         isVolume: optionalBoolean(payload.isVolume, "isVolume") ?? current.isVolume,
         volumeNumber:
-          typeof payload.volumeNumber === "number" ? payload.volumeNumber : current.volumeNumber,
+          payload.volumeNumber === null
+            ? undefined
+            : typeof payload.volumeNumber === "number"
+              ? payload.volumeNumber
+              : current.volumeNumber,
         date: optionalString(payload.date, "date") ?? current.date,
         venueName: optionalString(payload.venueName, "venueName") ?? current.venueName,
         doorsTime: optionalString(payload.doorsTime, "doorsTime") ?? current.doorsTime,
         eventStartTime:
           optionalString(payload.eventStartTime, "eventStartTime") ?? current.eventStartTime,
         eventEndTime: optionalString(payload.eventEndTime, "eventEndTime") ?? current.eventEndTime,
-        foodTruckInfo:
-          optionalString(payload.foodTruckInfo, "foodTruckInfo") ?? current.foodTruckInfo,
-        accessibilityNotesOverride:
-          optionalString(payload.accessibilityNotesOverride, "accessibilityNotesOverride") ??
-          current.accessibilityNotesOverride,
+        foodTruckInfo: clearable("foodTruckInfo"),
+        accessibilityNotesOverride: clearable("accessibilityNotesOverride"),
         universeEventId:
           optionalString(payload.universeEventId, "universeEventId") ?? current.universeEventId,
         facebookEventId:
@@ -1807,6 +1877,12 @@ export function createAppService(
         await syncRsvpTasks(repository, context.actor.userId, updated);
       }
       await buildAudit(repository, context, "Event", eventId, "update", current, updated);
+      if (updated.date !== current.date) {
+        await moveEventDates(repository, context, current, updated);
+      }
+      if (updated.status === "cancelled" && current.status !== "cancelled") {
+        await dismissOpenTasks(repository, context, eventId);
+      }
       return { ok: true, event: updated };
     },
 
@@ -1817,18 +1893,7 @@ export function createAppService(
       await repository.saveEvent(updated);
       await buildAudit(repository, context, "Event", eventId, "cancel", current, updated);
 
-      const tasks = await repository.listTasksForEvent(eventId);
-      let dismissedTaskCount = 0;
-      for (const task of tasks) {
-        if (["completed", "dismissed"].includes(task.status)) {
-          continue;
-        }
-
-        const nextTask: TaskRecord = { ...task, status: "dismissed", updatedAt: nowIso() };
-        await repository.saveTask(nextTask);
-        await buildAudit(repository, context, "Task", task.taskId, "dismiss", task, nextTask);
-        dismissedTaskCount += 1;
-      }
+      const dismissedTaskCount = await dismissOpenTasks(repository, context, eventId);
 
       return { ok: true, event: updated, dismissedTaskCount };
     },

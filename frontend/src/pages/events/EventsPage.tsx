@@ -1,34 +1,52 @@
 import { faLocationDot, faPlus, faTicket } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
 import { Field, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
+import { Table, TableBody, TableCell, TableHead, TableRow } from "../../components/catalyst/table";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from "../../components/catalyst/table";
-import { EmptyState, FormDialog, Icon, Loaded, PageHeader, StatusBadge } from "../../components/ui";
+  EmptyState,
+  FormDialog,
+  Icon,
+  Loaded,
+  PageHeader,
+  Sort,
+  SortHeader,
+  StatusBadge
+} from "../../components/ui";
+import { SlugHelp } from "../../components/SlugHelp";
 import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
 import { useResource } from "../../hooks/useResource";
-import { createEvent, listEvents } from "../../lib/api";
-import { formatDate, fromDateInput } from "../../lib/dates";
+import { createEvent, EventRecord, listEvents } from "../../lib/api";
+import { dayKey, formatDate, fromDateInput, localDayKey } from "../../lib/dates";
+import { label } from "../../lib/format";
 
-const emptyEvent = {
-  slug: "",
-  name: "",
-  date: "",
-  venueName: "",
-  isVolume: true,
-  volumeNumber: ""
-};
+const emptyEvent = { volumeNumber: "", slug: "", name: "", date: "", venueName: "" };
+
+const slugFor = (volume: string) => (volume ? `pkn-v${volume.padStart(2, "0")}` : "");
+const nameFor = (volume: string) => (volume ? `PechaKucha Night Asheville vol ${volume}` : "");
+
+const columns = [
+  { key: "name", title: "Name" },
+  { key: "date", title: "Date" },
+  { key: "venueName", title: "Venue" },
+  { key: "slug", title: "Slug" },
+  { key: "status", title: "Status" }
+] as const;
+
+type Column = (typeof columns)[number]["key"];
+
+function sortEvents(events: EventRecord[], { key, direction }: Sort<Column>): EventRecord[] {
+  const text = (event: EventRecord) => (key === "status" ? label(event.status) : event[key]);
+  const sign = direction === "asc" ? 1 : -1;
+  return [...events].sort(
+    (left, right) => sign * text(left).localeCompare(text(right), undefined, { numeric: true })
+  );
+}
 
 export default function EventsPage() {
   const { api } = useSignedIn();
@@ -37,8 +55,42 @@ export default function EventsPage() {
   const { busy, run } = useAction();
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState(emptyEvent);
+  // Kept in the address, so that the view survives opening an event and going back.
+  const [params, setParams] = useSearchParams();
+  const showPast = params.get("past") === "1";
+  const sort: Sort<Column> = {
+    key: columns.find((column) => column.key === params.get("sort"))?.key ?? "date",
+    direction: params.get("dir") === "asc" ? "asc" : "desc"
+  };
   const set = (change: Partial<typeof emptyEvent>) =>
     setForm((current) => ({ ...current, ...change }));
+
+  function setView(change: Record<string, string>) {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [name, value] of Object.entries(change)) {
+          if (value) {
+            next.set(name, value);
+          } else {
+            next.delete(name);
+          }
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  }
+
+  // Slug and name follow the volume number until they are typed over.
+  function setVolume(volumeNumber: string) {
+    setForm((current) => ({
+      ...current,
+      volumeNumber,
+      slug: current.slug === slugFor(current.volumeNumber) ? slugFor(volumeNumber) : current.slug,
+      name: current.name === nameFor(current.volumeNumber) ? nameFor(volumeNumber) : current.name
+    }));
+  }
 
   async function submit() {
     let eventId = "";
@@ -50,7 +102,7 @@ export default function EventsPage() {
           name: form.name || undefined,
           date: fromDateInput(form.date),
           venueName: form.venueName || "TBD",
-          isVolume: form.isVolume,
+          isVolume: form.volumeNumber !== "",
           volumeNumber: form.volumeNumber ? Number(form.volumeNumber) : undefined,
           status: "planned"
         }
@@ -84,42 +136,67 @@ export default function EventsPage() {
       </PageHeader>
 
       <Loaded resource={resource}>
-        {({ events }) =>
-          events.length === 0 ? (
-            <EmptyState icon={faTicket}>No events yet. Create the first one.</EmptyState>
-          ) : (
-            <Table>
-              <TableHead>
-                <TableRow>
-                  <TableHeader>Name</TableHeader>
-                  <TableHeader>Date</TableHeader>
-                  <TableHeader>Venue</TableHeader>
-                  <TableHeader>Slug</TableHeader>
-                  <TableHeader>Status</TableHeader>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {[...events]
-                  .sort((left, right) => right.date.localeCompare(left.date))
-                  .map((event) => (
-                    <TableRow
-                      key={event.eventId}
-                      href={`/events/${event.eventId}`}
-                      title={event.name}
-                    >
-                      <TableCell className="font-medium">{event.name}</TableCell>
-                      <TableCell>{formatDate(event.date)}</TableCell>
-                      <TableCell>{event.venueName}</TableCell>
-                      <TableCell className="text-zinc-500">{event.slug}</TableCell>
-                      <TableCell>
-                        <StatusBadge status={event.status} />
-                      </TableCell>
+        {({ events }) => {
+          if (events.length === 0) {
+            return <EmptyState icon={faTicket}>No events yet. Create the first one.</EmptyState>;
+          }
+
+          const today = localDayKey(new Date());
+          const shown = sortEvents(
+            showPast ? events : events.filter((event) => dayKey(event.date) >= today),
+            sort
+          );
+
+          return (
+            <>
+              <CheckboxField className="mb-4">
+                <Checkbox
+                  checked={showPast}
+                  onChange={(checked) => setView({ past: checked ? "1" : "" })}
+                />
+                <Label>Include past events</Label>
+              </CheckboxField>
+              {shown.length === 0 ? (
+                <EmptyState icon={faTicket}>No upcoming events.</EmptyState>
+              ) : (
+                <Table>
+                  <TableHead>
+                    <TableRow>
+                      {columns.map((column) => (
+                        <SortHeader
+                          key={column.key}
+                          column={column.key}
+                          sort={sort}
+                          onSort={(next) => setView({ sort: next.key, dir: next.direction })}
+                          after={column.key === "slug" ? <SlugHelp /> : undefined}
+                        >
+                          {column.title}
+                        </SortHeader>
+                      ))}
                     </TableRow>
-                  ))}
-              </TableBody>
-            </Table>
-          )
-        }
+                  </TableHead>
+                  <TableBody>
+                    {shown.map((event) => (
+                      <TableRow
+                        key={event.eventId}
+                        href={`/events/${event.eventId}`}
+                        title={event.name}
+                      >
+                        <TableCell className="font-medium">{event.name}</TableCell>
+                        <TableCell>{formatDate(event.date)}</TableCell>
+                        <TableCell>{event.venueName}</TableCell>
+                        <TableCell className="text-zinc-500">{event.slug}</TableCell>
+                        <TableCell>
+                          <StatusBadge status={event.status} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </>
+          );
+        }}
       </Loaded>
 
       <FormDialog
@@ -131,7 +208,19 @@ export default function EventsPage() {
         onSubmit={() => void submit()}
       >
         <Field>
-          <Label>Slug</Label>
+          <Label>Volume number</Label>
+          <Input
+            type="number"
+            min={1}
+            value={form.volumeNumber}
+            onChange={(e) => setVolume(e.target.value)}
+          />
+        </Field>
+        <Field>
+          <div data-slot="label" className="flex items-center gap-2">
+            <Label>Slug</Label>
+            <SlugHelp />
+          </div>
           <Input required value={form.slug} onChange={(e) => set({ slug: e.target.value })} />
         </Field>
         <Field>
@@ -152,19 +241,6 @@ export default function EventsPage() {
           value={form.venueName}
           onChange={(venueName) => set({ venueName })}
         />
-        <Field>
-          <Label>Volume number</Label>
-          <Input
-            type="number"
-            min={1}
-            value={form.volumeNumber}
-            onChange={(e) => set({ volumeNumber: e.target.value })}
-          />
-        </Field>
-        <CheckboxField>
-          <Checkbox checked={form.isVolume} onChange={(isVolume) => set({ isVolume })} />
-          <Label>Numbered volume</Label>
-        </CheckboxField>
       </FormDialog>
     </>
   );

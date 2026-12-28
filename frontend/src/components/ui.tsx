@@ -1,9 +1,18 @@
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
-import { faCircleExclamation, faRotateRight, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import {
+  faCircleExclamation,
+  faCircleQuestion,
+  faRotateRight,
+  faSort,
+  faSortDown,
+  faSortUp,
+  faSpinner
+} from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon, FontAwesomeIconProps } from "@fortawesome/react-fontawesome";
 import * as Headless from "@headlessui/react";
 import clsx from "clsx";
-import { ComponentProps, ReactNode, useId } from "react";
+import { ComponentProps, ReactNode, useId, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Resource } from "../hooks/useResource";
 import { label } from "../lib/format";
 import { Badge } from "./catalyst/badge";
@@ -12,6 +21,7 @@ import { Dialog, DialogActions, DialogBody, DialogTitle } from "./catalyst/dialo
 import { Field, Label } from "./catalyst/fieldset";
 import { Subheading } from "./catalyst/heading";
 import { Link } from "./catalyst/link";
+import { TableHeader } from "./catalyst/table";
 import { Text } from "./catalyst/text";
 
 /** A Font Awesome icon that Catalyst components size and color like their own. */
@@ -264,5 +274,87 @@ export function Tabs({
         ))}
       </ul>
     </nav>
+  );
+}
+
+/** A question mark that explains something on hover, focus or tap. */
+export function InfoTip({ label: name, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const show = (element: HTMLElement) => {
+    const { bottom, left } = element.getBoundingClientRect();
+    setAt({ top: bottom + 6, left: Math.max(8, Math.min(left, window.innerWidth - 272)) });
+  };
+  const hide = () => setAt(null);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={name}
+        aria-describedby={at ? id : undefined}
+        className="cursor-help text-zinc-400"
+        onMouseEnter={(event) => show(event.currentTarget)}
+        onMouseLeave={hide}
+        onFocus={(event) => show(event.currentTarget)}
+        onBlur={hide}
+        onClick={(event) => show(event.currentTarget)}
+      >
+        <FontAwesomeIcon icon={faCircleQuestion} />
+      </button>
+      {at
+        ? // In the body, so that a scrolling table or dialog cannot clip it.
+          createPortal(
+            <span
+              id={id}
+              role="tooltip"
+              style={at}
+              className="pointer-events-none fixed z-100 w-64 rounded-lg bg-zinc-900 px-3 py-2 text-left text-xs/5 font-normal whitespace-normal text-white shadow-lg dark:bg-zinc-700"
+            >
+              {children}
+            </span>,
+            document.body
+          )
+        : null}
+    </>
+  );
+}
+
+export interface Sort<K extends string> {
+  key: K;
+  direction: "asc" | "desc";
+}
+
+/** A column header that sorts ascending, then descending on the next click. */
+export function SortHeader<K extends string>({
+  column,
+  sort,
+  onSort,
+  children,
+  after
+}: {
+  column: K;
+  sort: Sort<K>;
+  onSort: (sort: Sort<K>) => void;
+  children: ReactNode;
+  after?: ReactNode;
+}) {
+  const active = sort.key === column;
+  const ascending = sort.direction === "asc";
+
+  return (
+    <TableHeader aria-sort={active ? (ascending ? "ascending" : "descending") : undefined}>
+      <span className="inline-flex items-center gap-2">
+        <button
+          type="button"
+          className="inline-flex cursor-pointer items-center gap-2"
+          onClick={() => onSort({ key: column, direction: active && ascending ? "desc" : "asc" })}
+        >
+          {children}
+          <FontAwesomeIcon icon={active ? (ascending ? faSortUp : faSortDown) : faSort} />
+        </button>
+        {after}
+      </span>
+    </TableHeader>
   );
 }
