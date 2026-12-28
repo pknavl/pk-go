@@ -124,6 +124,16 @@ export interface Grant {
   expiresAt?: string;
 }
 
+export interface VenueRecord {
+  venueId: string;
+  name: string;
+  address?: string;
+  notes?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
 export interface EventRecord {
   eventId: string;
   slug: string;

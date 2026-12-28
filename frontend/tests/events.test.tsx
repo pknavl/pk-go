@@ -39,6 +39,7 @@ describe("event management", () => {
     const form = await dialog("New event");
     type(form, "Slug", "v43");
     type(form, "Date", "2026-10-01");
+    await form.findByRole("option", { name: "Eulogy" });
     type(form, "Venue", "Eulogy");
     fireEvent.click(form.getByRole("button", { name: "Create Event" }));
 
@@ -53,6 +54,19 @@ describe("event management", () => {
         })
       )
     );
+  });
+
+  it("adds a venue from the new event dialog", async () => {
+    renderApp("/events");
+    fireEvent.click(await screen.findByRole("button", { name: "New event" }));
+    const form = await dialog("New event");
+    type(form, "Venue", "__add__");
+    const venue = await dialog("New venue");
+    type(venue, "Venue name", "The Mule");
+    fireEvent.click(venue.getByRole("button", { name: "Save Venue" }));
+
+    await waitFor(() => expect(form.getByLabelText("Venue")).toHaveValue("The Mule"));
+    expect(apiMock.createEvent).not.toHaveBeenCalled();
   });
 
   it("opens an event from the list and switches sections", async () => {

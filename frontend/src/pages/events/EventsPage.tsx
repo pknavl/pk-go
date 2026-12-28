@@ -1,4 +1,4 @@
-import { faPlus, faTicket } from "@fortawesome/free-solid-svg-icons";
+import { faLocationDot, faPlus, faTicket } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { useSignedIn } from "../../auth/AuthContext";
@@ -15,6 +15,7 @@ import {
   TableRow
 } from "../../components/catalyst/table";
 import { EmptyState, FormDialog, Icon, Loaded, PageHeader, StatusBadge } from "../../components/ui";
+import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
 import { useResource } from "../../hooks/useResource";
 import { createEvent, listEvents } from "../../lib/api";
@@ -72,6 +73,10 @@ export default function EventsPage() {
   return (
     <>
       <PageHeader title="Events">
+        <Button outline href="/events/venues">
+          <Icon icon={faLocationDot} />
+          Venues
+        </Button>
         <Button onClick={() => setCreating(true)}>
           <Icon icon={faPlus} />
           New event
@@ -142,10 +147,11 @@ export default function EventsPage() {
             onChange={(e) => set({ date: e.target.value })}
           />
         </Field>
-        <Field>
-          <Label>Venue</Label>
-          <Input value={form.venueName} onChange={(e) => set({ venueName: e.target.value })} />
-        </Field>
+        <VenueField
+          emptyLabel="To be decided"
+          value={form.venueName}
+          onChange={(venueName) => set({ venueName })}
+        />
         <Field>
           <Label>Volume number</Label>
           <Input

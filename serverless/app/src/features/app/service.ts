@@ -62,7 +62,8 @@ import type {
   SitePageRecord,
   SponsorRecord,
   TaskRecord,
-  User
+  User,
+  VenueRecord
 } from "../domain/types";
 import {
   allRoles,
@@ -179,6 +180,14 @@ export interface AppService {
     userId: string,
     body: unknown
   ): Promise<{ ok: true; comment: CommentRecord }>;
+  listVenues(context: AppRequestContext): Promise<{ ok: true; venues: VenueRecord[] }>;
+  createVenue(context: AppRequestContext, body: unknown): Promise<{ ok: true; venue: VenueRecord }>;
+  patchVenue(
+    context: AppRequestContext,
+    venueId: string,
+    body: unknown
+  ): Promise<{ ok: true; venue: VenueRecord }>;
+  deleteVenue(context: AppRequestContext, venueId: string): Promise<{ ok: true }>;
   listEvents(
     context: AppRequestContext,
     query: Record<string, string | undefined>
@@ -474,6 +483,54 @@ async function syncMailchimpPresenterPreferences(input: {
       lastError: result.error
     }
   };
+}
+
+async function requireVenueNameFree(
+  repository: AppRepository,
+  name: string,
+  venueId?: string
+): Promise<void> {
+  const venues = await repository.listVenues();
+  if (
+    venues.some(
+      (venue) => venue.venueId !== venueId && venue.name.toLowerCase() === name.toLowerCase()
+    )
+  ) {
+    throw conflict("VENUE_EXISTS", `A venue named '${name}' already exists`);
+  }
+}
+
+async function renameVenueOnEvents(
+  repository: AppRepository,
+  context: AppRequestContext,
+  from: string,
+  to: string
+): Promise<void> {
+  const matches = (name: string | undefined) => name?.toLowerCase() === from.toLowerCase();
+
+  for (const event of await repository.listEvents()) {
+    if (matches(event.venueName)) {
+      const updated: EventRecord = { ...event, venueName: to, updatedAt: nowIso() };
+      await repository.saveEvent(updated);
+      await buildAudit(repository, context, "Event", event.eventId, "update", event, updated);
+    }
+
+    for (const session of await repository.listSessionsForEvent(event.eventId)) {
+      if (matches(session.venueOverride)) {
+        const updated: SessionRecord = { ...session, venueOverride: to, updatedAt: nowIso() };
+        await repository.saveSession(updated);
+        await buildAudit(
+          repository,
+          context,
+          "Session",
+          session.sessionId,
+          "update",
+          session,
+          updated
+        );
+      }
+    }
+  }
 }
 
 function isOnboardedPresenter(presenter: PresenterOnEvent): boolean {
@@ -1514,6 +1571,73 @@ export function createAppService(
       return { ok: true, comment };
     },
 
+    async listVenues(context) {
+      requireOrganizer(context);
+      return { ok: true, venues: await repository.listVenues() };
+    },
+
+    async createVenue(context, body) {
+      requireOrganizer(context);
+      const payload = optionalRecord(body, "body") ?? {};
+      const name = requireString(payload.name, "name");
+      await requireVenueNameFree(repository, name);
+      const now = nowIso();
+      const venue: VenueRecord = {
+        venueId: makeId("venue"),
+        name,
+        address: optionalString(payload.address, "address"),
+        notes: optionalString(payload.notes, "notes"),
+        createdAt: now,
+        createdBy: context.actor.userId,
+        updatedAt: now
+      };
+
+      await repository.saveVenue(venue);
+      await buildAudit(repository, context, "Venue", venue.venueId, "create", undefined, venue);
+      return { ok: true, venue };
+    },
+
+    async patchVenue(context, venueId, body) {
+      requireOrganizer(context);
+      const current = await repository.findVenueById(venueId);
+      if (!current) {
+        throw notFound("VENUE_NOT_FOUND", `Venue '${venueId}' was not found`);
+      }
+
+      const payload = optionalRecord(body, "body") ?? {};
+      const name = optionalString(payload.name, "name") ?? current.name;
+      await requireVenueNameFree(repository, name, venueId);
+      const updated: VenueRecord = {
+        ...current,
+        name,
+        address:
+          payload.address === undefined
+            ? current.address
+            : optionalString(payload.address, "address"),
+        notes: payload.notes === undefined ? current.notes : optionalString(payload.notes, "notes"),
+        updatedAt: nowIso()
+      };
+
+      await repository.saveVenue(updated);
+      await buildAudit(repository, context, "Venue", venueId, "update", current, updated);
+      if (updated.name !== current.name) {
+        await renameVenueOnEvents(repository, context, current.name, updated.name);
+      }
+      return { ok: true, venue: updated };
+    },
+
+    async deleteVenue(context, venueId) {
+      requireOrganizer(context);
+      const current = await repository.findVenueById(venueId);
+      if (!current) {
+        throw notFound("VENUE_NOT_FOUND", `Venue '${venueId}' was not found`);
+      }
+
+      await repository.deleteVenue(venueId);
+      await buildAudit(repository, context, "Venue", venueId, "delete", current, undefined);
+      return { ok: true };
+    },
+
     async listEvents(context, query) {
       requireOrganizer(context);
       const includeArchived = query.includeArchived === "true";
@@ -1792,7 +1916,9 @@ export function createAppService(
         startTime: optionalString(payload.startTime, "startTime") ?? current.startTime,
         endTime: optionalString(payload.endTime, "endTime") ?? current.endTime,
         venueOverride:
-          optionalString(payload.venueOverride, "venueOverride") ?? current.venueOverride,
+          payload.venueOverride === undefined
+            ? current.venueOverride
+            : optionalString(payload.venueOverride, "venueOverride"),
         isVirtual: optionalBoolean(payload.isVirtual, "isVirtual") ?? current.isVirtual,
         meetingUrl: optionalString(payload.meetingUrl, "meetingUrl") ?? current.meetingUrl,
         presenterRsvpDeadline:

@@ -1,0 +1,68 @@
+import { useState } from "react";
+import { useSignedIn } from "../auth/AuthContext";
+import { useAction } from "../hooks/useAction";
+import { createVenue, patchVenue, VenueRecord } from "../lib/api";
+import { Field, Label } from "./catalyst/fieldset";
+import { Text } from "./catalyst/text";
+import { Input } from "./catalyst/input";
+import { Textarea } from "./catalyst/textarea";
+import { FormDialog } from "./ui";
+
+/** Adds a venue, or edits the one given. Mount it to open it. */
+export function VenueDialog({
+  venue,
+  onClose,
+  onSaved
+}: {
+  venue?: VenueRecord;
+  onClose: () => void;
+  onSaved: (venue: VenueRecord) => void | Promise<void>;
+}) {
+  const { api } = useSignedIn();
+  const { busy, run } = useAction();
+  const [form, setForm] = useState({
+    name: venue?.name ?? "",
+    address: venue?.address ?? "",
+    notes: venue?.notes ?? ""
+  });
+  const set = (change: Partial<typeof form>) => setForm((current) => ({ ...current, ...change }));
+
+  async function submit() {
+    const saved = await run(async () => {
+      const response = venue
+        ? await patchVenue({ ...api, venueId: venue.venueId, body: form })
+        : await createVenue({ ...api, body: form });
+      await onSaved(response.venue);
+      return venue ? "Venue saved" : "Venue added";
+    });
+
+    if (saved) {
+      onClose();
+    }
+  }
+
+  return (
+    <FormDialog
+      open
+      onClose={onClose}
+      title={venue ? "Edit venue" : "New venue"}
+      submitLabel="Save Venue"
+      busy={busy}
+      onSubmit={() => void submit()}
+    >
+      {venue ? <Text>A new name shows on every event held here, past ones too.</Text> : null}
+      <Field>
+        <Label>Venue name</Label>
+        <Input required value={form.name} onChange={(e) => set({ name: e.target.value })} />
+      </Field>
+      <Field>
+        <Label>Address</Label>
+        <Input value={form.address} onChange={(e) => set({ address: e.target.value })} />
+      </Field>
+      <Field>
+        <Label>Notes</Label>
+        <Textarea value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
+      </Field>
+    </FormDialog>
+  );
+}

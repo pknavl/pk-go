@@ -17,7 +17,8 @@ import type {
   SitePageRecord,
   SponsorRecord,
   TaskRecord,
-  User
+  User,
+  VenueRecord
 } from "../src/features/domain/types";
 
 interface MemoryState {
@@ -141,6 +142,7 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
   };
 
   let rsvps: EventRsvp[] = [];
+  const venues = new Map<string, VenueRecord>();
 
   return {
     async findUserById(userId) {
@@ -178,6 +180,18 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     },
     async findEventById(eventId) {
       return state.events.get(eventId);
+    },
+    async listVenues() {
+      return Array.from(venues.values());
+    },
+    async findVenueById(venueId) {
+      return venues.get(venueId);
+    },
+    async saveVenue(venue) {
+      venues.set(venue.venueId, venue);
+    },
+    async deleteVenue(venueId) {
+      venues.delete(venueId);
     },
     async listEvents() {
       return Array.from(state.events.values());
@@ -1694,5 +1708,28 @@ describe("app service MVP flows", () => {
 
     expect(result.configured).toBe(false);
     expect(result.skippedReason).toContain("not configured");
+  });
+});
+
+describe("events feature", () => {
+  it("rejects a second venue with the same name", async () => {
+    const service = createAppService(createMemoryRepository());
+    await service.createVenue(makeContext(), { name: "The Mule" });
+
+    await expect(service.createVenue(makeContext(), { name: "the mule" })).rejects.toMatchObject({
+      code: "VENUE_EXISTS"
+    });
+  });
+
+  it("renames a venue on every event that uses it", async () => {
+    const repository = createMemoryRepository({
+      events: new Map([["event-1", makeEvent({ venueName: "The Mule" })]])
+    });
+    const service = createAppService(repository);
+    const { venue } = await service.createVenue(makeContext(), { name: "The Mule" });
+
+    await service.patchVenue(makeContext(), venue.venueId, { name: "Devil's Foot" });
+
+    expect((await repository.findEventById("event-1"))?.venueName).toBe("Devil's Foot");
   });
 });

@@ -47,6 +47,14 @@ function createRepository(users: User[]): AppRepository {
     async findEventById() {
       return undefined as EventRecord | undefined;
     },
+    async listVenues() {
+      return [];
+    },
+    async findVenueById() {
+      return undefined;
+    },
+    async saveVenue() {},
+    async deleteVenue() {},
     async listEvents() {
       return [] as EventRecord[];
     },

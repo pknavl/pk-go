@@ -231,6 +231,24 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "venues") {
+      if (method === "GET") {
+        return ok(await service.listVenues(context));
+      }
+      if (method === "POST") {
+        return created(await service.createVenue(context, body));
+      }
+    }
+
+    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "venues") {
+      if (method === "PATCH") {
+        return ok(await service.patchVenue(context, segments[2]!, body));
+      }
+      if (method === "DELETE") {
+        return ok(await service.deleteVenue(context, segments[2]!));
+      }
+    }
+
     if (segments.length === 2 && segments[0] === "v1" && segments[1] === "events") {
       if (method === "GET") {
         return ok(await service.listEvents(context, queryFor(event)));

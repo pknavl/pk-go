@@ -82,6 +82,10 @@ export function sponsorKey(sponsorId: string) {
   return { PK: `SPONSOR#${sponsorId}`, SK: "META" };
 }
 
+export function venueKey(venueId: string) {
+  return { PK: `VENUE#${venueId}`, SK: "META" };
+}
+
 export function sitePageKey(pageId: string) {
   return { PK: `SITEPAGE#${pageId}`, SK: "META" };
 }
