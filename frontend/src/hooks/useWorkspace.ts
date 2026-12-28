@@ -10,7 +10,8 @@ import {
   listSessions,
   listUsers,
   SessionRecord,
-  TaskRecord
+  TaskRecord,
+  UserRecord
 } from "../lib/api";
 import { GENERAL_EVENT_ID } from "../lib/tasks";
 import { buildDirectory, Directory } from "./useDirectory";
@@ -62,7 +63,7 @@ async function loadForOrganizer(api: Api): Promise<Workspace> {
   return { ...workspace, tasks: [...workspace.tasks, ...general.tasks] };
 }
 
-async function loadForParticipant(api: Api, access: Access, displayName: string) {
+async function loadForParticipant(api: Api, access: Access, me: UserRecord) {
   const [presentations, general] = await Promise.all([
     listPresenterMeEvents(api),
     listEventTasks({ ...api, eventId: GENERAL_EVENT_ID })
@@ -80,11 +81,10 @@ async function loadForParticipant(api: Api, access: Access, displayName: string)
       return { event, sessions, tasks };
     })
   );
-  const self = buildDirectory([], []);
-
+  // Only organizers may read the user list, so theirs is the one record they can be shown.
   const workspace = combine(results, {
-    ...self,
-    nameFor: (userId) => (userId === access.userId ? displayName : "Someone else")
+    ...buildDirectory([me], []),
+    nameFor: (userId) => (userId === access.userId ? me.displayName : "Someone else")
   });
   return { ...workspace, tasks: [...workspace.tasks, ...general.tasks] };
 }
@@ -94,8 +94,6 @@ export function useWorkspace() {
   const { api, access, me } = useSignedIn();
 
   return useResource(() =>
-    access.isOrganizer
-      ? loadForOrganizer(api)
-      : loadForParticipant(api, access, me.user.displayName)
+    access.isOrganizer ? loadForOrganizer(api) : loadForParticipant(api, access, me.user)
   );
 }

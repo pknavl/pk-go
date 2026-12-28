@@ -21,6 +21,29 @@ type SlackStatus = Awaited<ReturnType<typeof getSlackStatus>>;
 /** Where Slack sends people back to; it must be registered with the Slack app. */
 const redirectUri = () => `${window.location.origin}/settings`;
 
+const setupGuide = "https://github.com/pknavl/pk-go/blob/main/docs/deployment.md#slack";
+
+/** Setting Slack up takes a deploy, so this only says how. Shown to admins. */
+function SetupSteps() {
+  return (
+    <div className="space-y-4">
+      <ol className="list-decimal space-y-1 pl-5 text-sm/6 text-zinc-500 dark:text-zinc-400">
+        <li>Create a Slack app in your workspace.</li>
+        <li>
+          Give its bot the scopes chat:write, users:read, users:read.email and im:write, and users
+          the scope openid.
+        </li>
+        <li className="break-words">Add the redirect URL {redirectUri()}.</li>
+        <li>Install it, then save its keys as the SLACK_* secrets in GitHub.</li>
+        <li>Deploy.</li>
+      </ol>
+      <Button outline href={setupGuide} target="_blank" rel="noreferrer">
+        Setup Instructions
+      </Button>
+    </div>
+  );
+}
+
 export function SlackPanel({ status }: { status: Resource<SlackStatus | undefined> }) {
   const { me, api } = useSignedIn();
   const { refreshMe } = useAuth();
@@ -66,11 +89,18 @@ export function SlackPanel({ status }: { status: Resource<SlackStatus | undefine
   };
 
   return (
-    <Panel title="Slack" description="Connect your account to receive reminders.">
+    <Panel
+      title="Slack"
+      description={
+        status.data?.workspaceConfigured === false
+          ? "Not set up yet, so nobody can get reminders there."
+          : "Connect your account to receive reminders."
+      }
+    >
       <Loaded resource={status}>
         {(slack) => {
           if (!slack?.workspaceConfigured) {
-            return <Text>Slack isn't set up for this site yet.</Text>;
+            return <SetupSteps />;
           }
 
           if (slackUserId && slackVerifiedAt) {

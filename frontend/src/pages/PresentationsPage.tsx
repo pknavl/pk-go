@@ -1,10 +1,8 @@
 import { faArrowUpRightFromSquare, faPersonChalkboard } from "@fortawesome/free-solid-svg-icons";
-import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { useEffect, useState } from "react";
+import { useLocation, useSearchParams } from "react-router";
 import { useSignedIn } from "../auth/AuthContext";
-import { BioEditor } from "../components/BioEditor";
 import { Button } from "../components/catalyst/button";
-import { Checkbox, CheckboxField, CheckboxGroup } from "../components/catalyst/checkbox";
 import { Field, FieldGroup, Label } from "../components/catalyst/fieldset";
 import { Input } from "../components/catalyst/input";
 import { Link } from "../components/catalyst/link";
@@ -30,6 +28,7 @@ import {
 } from "../components/ui";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
+import { useGravatar } from "../hooks/useGravatar";
 import { useResource } from "../hooks/useResource";
 import {
   EventRecord,
@@ -42,6 +41,7 @@ import {
 } from "../lib/api";
 import { formatDate, formatDateTime, formatTime } from "../lib/dates";
 import { label } from "../lib/format";
+import { sanitizeBioHtml } from "../lib/sanitize";
 import { uploadPresenterAsset } from "../lib/uploads";
 
 type Presentation = { event: EventRecord; presenter: PresenterOnEventRecord };
@@ -52,21 +52,11 @@ const rehearsals = (event: EventRecord) =>
 const sessionLabel = (session: SessionRecord) =>
   `${label(session.kind)} · ${formatDateTime(session.date)}`;
 
-function initialForm(presenter: PresenterOnEventRecord, pronouns: string) {
+function initialForm(presenter: PresenterOnEventRecord, displayName: string) {
   return {
-    programDisplayName: presenter.programDisplayName ?? "",
-    preferredPronouns: presenter.preferredPronouns ?? pronouns,
-    bio: presenter.bio ?? "",
-    headshotUrl: presenter.headshotUrl ?? "",
-    instagram: presenter.socialLinks?.instagram ?? "",
-    bluesky: presenter.socialLinks?.bluesky ?? "",
-    linkedin: presenter.socialLinks?.linkedin ?? "",
-    website: presenter.socialLinks?.website ?? "",
+    programDisplayName: presenter.programDisplayName ?? displayName,
     presentationUploadUrl: presenter.presentationUploadUrl ?? "",
-    externalPresentationUrl: presenter.externalPresentationUrl ?? "",
-    mailingListGeneral: presenter.mailingListPreferences?.general === true,
-    mailingListPresenterAlumni: presenter.mailingListPreferences?.presenterAlumni === true,
-    videoProofApproved: Boolean(presenter.videoProofApprovedAt)
+    externalPresentationUrl: presenter.externalPresentationUrl ?? ""
   };
 }
 
@@ -81,9 +71,14 @@ function PresentationForm({
 }) {
   const { api, me } = useSignedIn();
   const { busy, run } = useAction();
-  const [form, setForm] = useState<Form>(() => initialForm(presenter, me.user.pronouns ?? ""));
+  const [form, setForm] = useState<Form>(() => initialForm(presenter, me.user.displayName));
   const set = (change: Partial<Form>) => setForm((current) => ({ ...current, ...change }));
-  const mailing = presenter.mailingListPreferences;
+
+  const saveHeadshot = async (body: Record<string, unknown>, message: string) => {
+    await patchPresenterMeEvent({ ...api, eventId: event.eventId, body });
+    await onSaved();
+    return message;
+  };
 
   const upload = (assetKind: "headshot" | "presentation", file: File) =>
     void run(async () => {
@@ -93,13 +88,12 @@ function PresentationForm({
         assetKind,
         file
       });
-      set(
-        assetKind === "headshot"
-          ? { headshotUrl: uploaded.assetUrl }
-          : { presentationUploadUrl: uploaded.assetUrl }
-      );
-      const what = assetKind === "headshot" ? "Headshot" : "Presentation";
-      return `${what} uploaded; save your updates to keep it`;
+      // A headshot is kept as soon as it is chosen, which completes its task.
+      if (assetKind === "headshot") {
+        return saveHeadshot({ headshotUrl: uploaded.assetUrl }, "Headshot saved");
+      }
+      set({ presentationUploadUrl: uploaded.assetUrl });
+      return "Presentation uploaded; save your updates to keep it";
     });
 
   const openPrivate = (value: string) =>
@@ -108,16 +102,20 @@ function PresentationForm({
       window.open(url, "_blank", "noopener,noreferrer");
     });
 
-  const text = (key: keyof Form, name: string, placeholder?: string) => (
-    <Field>
-      <Label>{name}</Label>
-      <Input
-        value={form[key] as string}
-        placeholder={placeholder}
-        onChange={(e) => set({ [key]: e.target.value })}
-      />
-    </Field>
-  );
+  const gravatar = useGravatar(me.user.photoRemoved ? undefined : me.user.email);
+  const [foundGravatar, setFoundGravatar] = useState("");
+  const hasProfilePhoto = Boolean(me.user.photoUrl || (gravatar && foundGravatar === gravatar));
+  const eventHeadshot = presenter.headshotUrl ?? "";
+  const usingProfilePhoto = !eventHeadshot && Boolean(presenter.photoSubmittedAt);
+  const instagram = me.user.socialLinks?.instagram;
+  const { hash } = useLocation();
+
+  // The headshot task points straight at its panel.
+  useEffect(() => {
+    if (hash) {
+      document.getElementById(hash.slice(1))?.scrollIntoView?.();
+    }
+  }, [hash]);
 
   return (
     <form
@@ -125,18 +123,16 @@ function PresentationForm({
       onSubmit={(submitted) => {
         submitted.preventDefault();
         void run(async () => {
-          const { instagram, bluesky, linkedin, website, ...rest } = form;
-          const { mailingListGeneral, mailingListPresenterAlumni, ...fields } = rest;
           await patchPresenterMeEvent({
             ...api,
             eventId: event.eventId,
             body: {
-              ...fields,
-              socialLinks: { instagram, bluesky, linkedin, website },
-              mailingListPreferences: {
-                general: mailingListGeneral,
-                presenterAlumni: mailingListPresenterAlumni
-              }
+              ...form,
+              // Left as their own name, it follows their profile.
+              programDisplayName:
+                form.programDisplayName.trim() === me.user.displayName
+                  ? ""
+                  : form.programDisplayName
             }
           });
           await onSaved();
@@ -146,44 +142,80 @@ function PresentationForm({
     >
       <Panel title="Presenter profile">
         <FieldGroup>
-          <div className="grid gap-6 sm:grid-cols-2">
-            {text("programDisplayName", "Display Name for Event Materials", me.user.displayName)}
-            {text("preferredPronouns", "Preferred Pronouns")}
+          <Field>
+            <Label>Display Name for Event Materials</Label>
+            <Input
+              value={form.programDisplayName}
+              onChange={(e) => set({ programDisplayName: e.target.value })}
+            />
+          </Field>
+          <div className="space-y-2">
+            <Text>
+              Pronouns: {me.user.pronouns || "none given"} · Instagram: {instagram || "none given"}
+            </Text>
+            {me.user.bio ? (
+              <div
+                className="rich-text text-sm"
+                dangerouslySetInnerHTML={{ __html: sanitizeBioHtml(me.user.bio) }}
+              />
+            ) : (
+              <Text>You haven't written a bio yet.</Text>
+            )}
+            <Button outline href="/profile">
+              Edit in Profile
+            </Button>
           </div>
-          <BioEditor
-            label="Bio (900 characters max; links, lists, bold and italic are fine)"
-            value={form.bio}
-            onChange={(bio) => set({ bio })}
-          />
+        </FieldGroup>
+      </Panel>
+
+      <div id="headshot">
+        <Panel title="Headshot">
           <div className="flex items-start gap-4">
             <UserAvatar
-              src={form.headshotUrl || me.user.photoUrl}
+              person={me.user}
+              src={eventHeadshot || me.user.photoUrl}
               gravatar={gravatarFor(me.user)}
               className="size-20 text-3xl"
             />
+            {gravatar ? (
+              <img src={gravatar} alt="" hidden onLoad={() => setFoundGravatar(gravatar)} />
+            ) : null}
             <div className="min-w-0 flex-1 space-y-4">
-              {text("headshotUrl", "Headshot URL")}
+              <Text>
+                {usingProfilePhoto
+                  ? "Using your profile photo."
+                  : eventHeadshot
+                    ? "Using a photo uploaded for this event."
+                    : "Choose the photo for this event."}
+              </Text>
+              {hasProfilePhoto && !usingProfilePhoto ? (
+                <Button
+                  outline
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() =>
+                      saveHeadshot({ useProfilePhoto: true }, "Using your profile photo")
+                    )
+                  }
+                >
+                  Use my profile photo
+                </Button>
+              ) : null}
               <FileField
                 label="Upload Headshot"
                 accept="image/*"
                 disabled={busy}
                 onFile={(file) => upload("headshot", file)}
               />
-              {isPrivateAssetValue(form.headshotUrl) ? (
-                <Button plain disabled={busy} onClick={() => openPrivate(form.headshotUrl)}>
+              {isPrivateAssetValue(eventHeadshot) ? (
+                <Button plain disabled={busy} onClick={() => openPrivate(eventHeadshot)}>
                   Open uploaded headshot
                 </Button>
               ) : null}
             </div>
           </div>
-          <div className="grid gap-6 sm:grid-cols-2">
-            {text("instagram", "Instagram")}
-            {text("bluesky", "Bluesky")}
-            {text("linkedin", "LinkedIn")}
-            {text("website", "Website")}
-          </div>
-        </FieldGroup>
-      </Panel>
+        </Panel>
+      </div>
 
       <Panel title="Presentation">
         <FieldGroup>
@@ -196,7 +228,13 @@ function PresentationForm({
               Open uploaded presentation
             </Button>
           ) : null}
-          {text("externalPresentationUrl", "Alternate Presentation Upload URL")}
+          <Field>
+            <Label>Alternate Presentation Upload URL</Label>
+            <Input
+              value={form.externalPresentationUrl}
+              onChange={(e) => set({ externalPresentationUrl: e.target.value })}
+            />
+          </Field>
           <FileField
             label="Upload Presentation File"
             accept=".pdf,.ppt,.pptx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -204,38 +242,6 @@ function PresentationForm({
             onFile={(file) => upload("presentation", file)}
           />
         </FieldGroup>
-      </Panel>
-
-      <Panel title="Mailing lists and approvals">
-        <CheckboxGroup>
-          <CheckboxField>
-            <Checkbox
-              checked={form.mailingListGeneral}
-              onChange={(value) => set({ mailingListGeneral: value })}
-            />
-            <Label>Join the general mailing list</Label>
-          </CheckboxField>
-          <CheckboxField>
-            <Checkbox
-              checked={form.mailingListPresenterAlumni}
-              onChange={(value) => set({ mailingListPresenterAlumni: value })}
-            />
-            <Label>Join the presenter alumni list</Label>
-          </CheckboxField>
-          <CheckboxField>
-            <Checkbox
-              checked={form.videoProofApproved}
-              onChange={(value) => set({ videoProofApproved: value })}
-            />
-            <Label>Approve video proof</Label>
-          </CheckboxField>
-        </CheckboxGroup>
-        {mailing?.syncedAt ? (
-          <Text className="mt-4">Last synced: {formatDateTime(mailing.syncedAt)}</Text>
-        ) : null}
-        {mailing?.lastError ? (
-          <p className="mt-2 text-sm text-red-600">Mailchimp sync issue: {mailing.lastError}</p>
-        ) : null}
       </Panel>
 
       <Button type="submit" disabled={busy}>
@@ -292,9 +298,7 @@ export default function PresentationsPage() {
                         <TableCell>
                           <StatusBadge status={item.presenter.pipelineStatus} />
                         </TableCell>
-                        <TableCell>
-                          {item.presenter.bioSubmittedAt ? "Submitted" : "Pending"}
-                        </TableCell>
+                        <TableCell>{item.presenter.bio ? "Submitted" : "Pending"}</TableCell>
                         <TableCell>
                           {item.presenter.photoSubmittedAt ? "Submitted" : "Pending"}
                         </TableCell>
@@ -357,6 +361,7 @@ export default function PresentationsPage() {
                 <TaskTable
                   tasks={event.tasks ?? []}
                   nameFor={(id) => (id === me.user.userId ? me.user.displayName : "Someone else")}
+                  users={[me.user]}
                   onChanged={resource.reload}
                   empty="No presenter tasks are currently assigned."
                 />

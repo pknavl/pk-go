@@ -26,6 +26,7 @@ import {
   StatusBadge
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import { People } from "../components/People";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
 import {
@@ -79,7 +80,7 @@ export default function ExpensesPage() {
   const events = resource.data?.events ?? [];
   const latest = [...events].sort((a, b) => b.date.localeCompare(a.date))[0];
   const eventId = form.eventId ?? latest?.eventId ?? "";
-  const payable = directory.users.filter((user) => !["archived", "contact"].includes(user.status));
+  const payable = directory.users.filter((user) => !user.archivedAt && user.status !== "contact");
   const userOptions = payable.map((user) => (
     <option key={user.userId} value={user.userId}>
       {user.displayName}
@@ -286,7 +287,11 @@ export default function ExpensesPage() {
                         {formatAmount(expense.amountCents)} {expense.currency}
                       </TableCell>
                       <TableCell>
-                        {expense.paidByUserId ? directory.nameFor(expense.paidByUserId) : "—"}
+                        {expense.paidByUserId ? (
+                          <People userIds={[expense.paidByUserId]} users={directory.users} />
+                        ) : (
+                          "—"
+                        )}
                       </TableCell>
                       <TableCell>
                         <StatusBadge status={expense.status} />

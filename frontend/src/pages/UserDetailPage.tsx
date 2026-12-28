@@ -23,17 +23,19 @@ import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
 import {
   addUserComment,
+  archiveUser,
   changeUserEmail,
-  disableUserAccount,
-  enableUserAccount,
+  deactivateUser,
   getUser,
   getUserAccount,
   inviteUser,
   issueGrant,
   listEvents,
   listUserComments,
+  reactivateUser,
   resetUserPassword,
-  revokeGrant
+  revokeGrant,
+  unarchiveUser
 } from "../lib/api";
 import { SlackAccessPanel } from "./users/SlackAccessPanel";
 import { formatDate, formatDateTime, fromExpiryInput } from "../lib/dates";
@@ -54,6 +56,7 @@ function newGrant(kind: GrantKind = "org") {
 
 function UserDetail({ userId }: { userId: string }) {
   const { api, access } = useSignedIn();
+  const [deactivating, setDeactivating] = useState(false);
   const directory = useDirectory();
   const { busy, run } = useAction();
   const [grant, setGrant] = useState(newGrant);
@@ -89,7 +92,8 @@ function UserDetail({ userId }: { userId: string }) {
         const who = user.email ?? user.displayName;
         const eventName = (id: string) => events.find((e) => e.eventId === id)?.name ?? id;
         const eventId = grant.eventId || events[0]?.eventId || "";
-        const disabled = account.enabled === false;
+        const deactivated = user.status === "deactivated";
+        const self = user.userId === access.userId;
         const active =
           Boolean(user.authSubject) ||
           (account.accountExists && account.userStatus !== "FORCE_CHANGE_PASSWORD");
@@ -100,17 +104,70 @@ function UserDetail({ userId }: { userId: string }) {
           <>
             <PageHeader title={user.displayName} description={user.email ?? "No email"}>
               <StatusBadge status={user.status} />
+              {user.archivedAt ? <StatusBadge status="archived" /> : null}
               <Button outline href={`/audit?entityType=User&entityId=${user.userId}`}>
                 View audit log
               </Button>
+              {access.isAdmin && deactivated ? (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    void change(async () => {
+                      await reactivateUser({ ...api, userId });
+                      return `Reactivated: ${user.displayName}`;
+                    })
+                  }
+                >
+                  Reactivate
+                </Button>
+              ) : null}
+              {access.isAdmin && user.status === "active" && !self ? (
+                <Button outline disabled={busy} onClick={() => setDeactivating(true)}>
+                  Deactivate
+                </Button>
+              ) : null}
+              {access.isOrganizer && (user.archivedAt || user.status !== "active") ? (
+                <Button
+                  outline
+                  disabled={busy}
+                  onClick={() =>
+                    void change(async () => {
+                      const archived = Boolean(user.archivedAt);
+                      await (archived ? unarchiveUser : archiveUser)({ ...api, userId });
+                      return `${archived ? "Unarchived" : "Archived"}: ${user.displayName}`;
+                    })
+                  }
+                >
+                  {user.archivedAt ? "Unarchive" : "Archive"}
+                </Button>
+              ) : null}
             </PageHeader>
+
+            <FormDialog
+              open={deactivating}
+              onClose={() => setDeactivating(false)}
+              title={`Deactivate ${user.displayName}?`}
+              submitLabel="Deactivate User"
+              busy={busy}
+              onSubmit={() =>
+                void change(async () => {
+                  await deactivateUser({ ...api, userId });
+                  setDeactivating(false);
+                  return `Deactivated: ${user.displayName}`;
+                })
+              }
+            >
+              <Text>
+                They will no longer be able to sign in to PK GO until an admin reactivates them.
+              </Text>
+            </FormDialog>
 
             <div className="space-y-6">
               <Panel title="Account">
                 <Text>
                   Account status:{" "}
                   {account.accountExists
-                    ? `${account.userStatus ?? "unknown"}${disabled ? " (disabled)" : ""}`
+                    ? `${account.userStatus ?? "unknown"}${account.enabled === false ? " (disabled)" : ""}`
                     : "no Cognito account yet"}
                   . Email-code and password sign-in are both supported. A password reset email also
                   creates a password for users who haven't set one.
@@ -120,7 +177,7 @@ function UserDetail({ userId }: { userId: string }) {
                 </Text>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button
-                    disabled={busy || !user.email}
+                    disabled={busy || !user.email || deactivated}
                     onClick={() =>
                       void change(async () => {
                         const result = await inviteUser({ ...api, userId });
@@ -134,7 +191,7 @@ function UserDetail({ userId }: { userId: string }) {
                   </Button>
                   <Button
                     outline
-                    disabled={busy || !user.email}
+                    disabled={busy || !user.email || deactivated}
                     onClick={() =>
                       void change(async () => {
                         const result = await resetUserPassword({ ...api, userId });
@@ -145,21 +202,6 @@ function UserDetail({ userId }: { userId: string }) {
                     }
                   >
                     Send Password Reset
-                  </Button>
-                  <Button
-                    outline
-                    disabled={busy || !user.email}
-                    onClick={() =>
-                      void change(async () => {
-                        const toggle = disabled ? enableUserAccount : disableUserAccount;
-                        const result = await toggle({ ...api, userId });
-                        return result.accountUpdated
-                          ? `${disabled ? "Enabled" : "Disabled"} sign-in for ${who}`
-                          : `No Cognito account exists yet for ${user.displayName}`;
-                      })
-                    }
-                  >
-                    {disabled ? "Enable Sign-In" : "Disable Sign-In"}
                   </Button>
                   {mayChangeEmail ? (
                     <Button outline disabled={busy} onClick={() => setNewEmail("")}>

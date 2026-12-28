@@ -142,7 +142,7 @@ export default function TasksPage() {
                     >
                       <option value="">Anyone</option>
                       {data.users
-                        .filter((user) => !["archived", "contact"].includes(user.status))
+                        .filter((user) => !user.archivedAt && user.status !== "contact")
                         .map((user) => (
                           <option key={user.userId} value={user.userId}>
                             {user.displayName}
@@ -167,6 +167,7 @@ export default function TasksPage() {
               <TaskTable
                 tasks={tasks}
                 nameFor={data.nameFor}
+                users={data.users}
                 eventName={eventName}
                 organizerIds={data.organizerIds}
                 sort={sort}

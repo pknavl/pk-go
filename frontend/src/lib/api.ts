@@ -32,10 +32,17 @@ export interface UserRecord {
     accentColor?: string;
     timeFormat?: "12h" | "24h";
   };
+  mailingListPreferences?: {
+    general?: boolean;
+    presenterAlumni?: boolean;
+    syncedAt?: string;
+    lastError?: string;
+  };
   slackUserId?: string;
   slackVerifiedAt?: string;
   slackEnabled?: boolean;
-  status: "active" | "contact" | "deactivated" | "archived";
+  status: "active" | "contact" | "deactivated";
+  archivedAt?: string;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
@@ -82,7 +89,8 @@ export interface ContactEntry {
   email?: string;
   phone?: string;
   status: string;
-  history: Array<{ eventId: string; eventName: string; pipelineStatus: string }>;
+  archivedAt?: string;
+  history: Array<{ eventId: string; eventName: string; eventDate: string; outcome: string }>;
 }
 
 export interface EventRecord {
@@ -117,6 +125,7 @@ export interface PresenterOnEventRecord {
   eventId: string;
   userId: string;
   pipelineStatus: "prospective" | "invited" | "confirmed" | "declined" | "withdrew";
+  organizerIds?: string[];
   invitedAt?: string;
   confirmedAt?: string;
   programDisplayName?: string;
@@ -139,12 +148,6 @@ export interface PresenterOnEventRecord {
   dietaryRestrictions?: string;
   rsvpBySession?: Record<string, string>;
   rsvpNotesBySession?: Record<string, string>;
-  mailingListPreferences?: {
-    general?: boolean;
-    presenterAlumni?: boolean;
-    syncedAt?: string;
-    lastError?: string;
-  };
   videoProofApprovedAt?: string;
   includeInProgram: boolean;
   createdAt: string;
@@ -174,7 +177,6 @@ export interface TaskRecord {
   targetAnchor?: string;
   nextReminderAt?: string;
   reminderStepIndex?: number;
-  snoozedUntil?: string;
   expiresAt?: string;
   createdAt: string;
   createdBy: string;
@@ -202,6 +204,8 @@ export interface CurrentMeResponse {
   ok: true;
   user: UserRecord;
   grants: GrantRecord[];
+  /** Whether they have presented at a night that is over. */
+  hasPresented?: boolean;
 }
 
 export interface SessionRecord {
@@ -450,37 +454,19 @@ export function resetUserPassword(input: { baseUrl: string; token: string; userI
   });
 }
 
-export function disableUserAccount(input: { baseUrl: string; token: string; userId: string }) {
-  return request<{
-    ok: true;
-    user: UserRecord;
-    accountUpdated: boolean;
-    accountExists: boolean;
-    enabled?: boolean;
-    userStatus?: string;
-    groups: string[];
-  }>({
-    ...input,
-    path: `/v1/users/${input.userId}/account/disable`,
-    method: "POST"
-  });
+function userAction(action: string) {
+  return (input: { baseUrl: string; token: string; userId: string }) =>
+    request<{ ok: true; user: UserRecord }>({
+      ...input,
+      path: `/v1/users/${input.userId}/${action}`,
+      method: "POST"
+    });
 }
 
-export function enableUserAccount(input: { baseUrl: string; token: string; userId: string }) {
-  return request<{
-    ok: true;
-    user: UserRecord;
-    accountUpdated: boolean;
-    accountExists: boolean;
-    enabled?: boolean;
-    userStatus?: string;
-    groups: string[];
-  }>({
-    ...input,
-    path: `/v1/users/${input.userId}/account/enable`,
-    method: "POST"
-  });
-}
+export const deactivateUser = userAction("deactivate");
+export const reactivateUser = userAction("reactivate");
+export const archiveUser = userAction("archive");
+export const unarchiveUser = userAction("unarchive");
 
 export function listUserComments(input: { baseUrl: string; token: string; userId: string }) {
   return request<{ ok: true; comments: CommentRecord[] }>({
@@ -743,6 +729,19 @@ export function deleteSession(input: {
   return request<{ ok: true }>({
     ...input,
     path: `/v1/events/${input.eventId}/sessions/${input.sessionId}`,
+    method: "DELETE"
+  });
+}
+
+export function removePresenter(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  userId: string;
+}) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/presenters/${input.userId}`,
     method: "DELETE"
   });
 }
@@ -1011,24 +1010,6 @@ export function provisionPresenterTemplate(input: {
   }>({
     ...input,
     path: `/v1/events/${input.eventId}/presenters/${input.userId}/onedrive-template`,
-    method: "POST"
-  });
-}
-
-export function syncPresenterMailchimp(input: {
-  baseUrl: string;
-  token: string;
-  eventId: string;
-  userId: string;
-}) {
-  return request<{
-    ok: true;
-    presenter: PresenterOnEventRecord;
-    configured: boolean;
-    skippedReason?: string;
-  }>({
-    ...input,
-    path: `/v1/events/${input.eventId}/presenters/${input.userId}/mailchimp-sync`,
     method: "POST"
   });
 }

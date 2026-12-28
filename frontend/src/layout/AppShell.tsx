@@ -189,6 +189,7 @@ function SidebarContent({
           <DropdownButton as={SidebarItem} aria-label="Account menu">
             <span className="flex min-w-0 items-center gap-3">
               <UserAvatar
+                person={me.user}
                 src={me.user.photoUrl}
                 gravatar={gravatarFor(me.user)}
                 className={collapsed ? "size-8" : undefined}

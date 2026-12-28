@@ -20,3 +20,8 @@ export function errorMessage(value: unknown): string {
 export function isWebUrl(value: string | undefined): value is string {
   return /^https?:\/\//i.test(value ?? "");
 }
+
+/** "PechaKucha Night Asheville vol 1" as "PKN V1", for narrow places. Other names are kept. */
+export function shortEventName(name: string): string {
+  return name.replace(/^pecha ?kucha night(?: asheville)?,? vol(?:ume|\.)? *(\d+)$/i, "PKN V$1");
+}

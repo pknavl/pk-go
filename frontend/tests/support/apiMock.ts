@@ -226,6 +226,7 @@ const apiMock = {
               visibility: "subject_and_organizers",
               verificationKind: "self_attest",
               targetAnchor: "rsvp",
+              templateId: "presenter-rsvp-rehearsals",
               createdAt: "2026-01-01T00:00:00.000Z",
               createdBy: "user-1",
               updatedAt: "2026-01-01T00:00:00.000Z"
@@ -246,10 +247,6 @@ const apiMock = {
           presentationUploadUrl: "https://example.org/upload",
           dietaryRestrictions: "Vegetarian",
           rsvpBySession: { "session-1": "yes" },
-          mailingListPreferences: {
-            general: false,
-            presenterAlumni: false
-          },
           bioSubmittedAt: "2026-08-01T00:00:00.000Z",
           photoSubmittedAt: "2026-08-02T00:00:00.000Z",
           createdAt: "2026-01-01T00:00:00.000Z",
@@ -311,20 +308,10 @@ const apiMock = {
     accountExists: true,
     groups: []
   })),
-  disableUserAccount: vi.fn(async () => ({
-    ok: true,
-    accountUpdated: true,
-    accountExists: true,
-    enabled: false,
-    groups: []
-  })),
-  enableUserAccount: vi.fn(async () => ({
-    ok: true,
-    accountUpdated: true,
-    accountExists: true,
-    enabled: true,
-    groups: []
-  })),
+  deactivateUser: vi.fn(async () => ({ ok: true })),
+  reactivateUser: vi.fn(async () => ({ ok: true })),
+  archiveUser: vi.fn(async () => ({ ok: true })),
+  unarchiveUser: vi.fn(async () => ({ ok: true })),
   listUserComments: vi.fn(async () => ({ ok: true, comments: [] })),
   addUserComment: vi.fn(async () => ({ ok: true })),
   listSessions: vi.fn(async () => ({ ok: true, sessions: [] })),
@@ -335,6 +322,7 @@ const apiMock = {
   claimTask: vi.fn(async () => ({ ok: true })),
   completeTask: vi.fn(async () => ({ ok: true })),
   dismissTask: vi.fn(async () => ({ ok: true })),
+  removePresenter: vi.fn(async () => ({ ok: true })),
   reorderPresenters: vi.fn(async () => ({ ok: true, presenters: [] })),
   provisionPresenterTemplate: vi.fn(async () => ({
     ok: true,
@@ -386,20 +374,6 @@ const apiMock = {
     ]
   })),
   putSitePage: vi.fn(async () => ({ ok: true, page: { pageId: "attend" } })),
-  syncPresenterMailchimp: vi.fn(async () => ({
-    ok: true,
-    configured: true,
-    presenter: {
-      eventId: "event-1",
-      userId: "presenter-1",
-      pipelineStatus: "confirmed",
-      includeInProgram: true,
-      mailingListPreferences: { general: true, syncedAt: "2026-07-11T00:00:00.000Z" },
-      createdAt: "2026-01-01T00:00:00.000Z",
-      createdBy: "system",
-      updatedAt: "2026-01-01T00:00:00.000Z"
-    }
-  })),
   getRehearsalSummaries: vi.fn(async () => ({
     ok: true,
     summaries: [
@@ -488,7 +462,14 @@ const apiMock = {
         email: "robin@example.org",
         phone: "+18285550123",
         status: "contact",
-        history: [{ eventId: "event-0", eventName: "Vol. 41", pipelineStatus: "confirmed" }]
+        history: [
+          {
+            eventId: "event-0",
+            eventName: "Vol. 41",
+            eventDate: "2025-05-01",
+            outcome: "presented"
+          }
+        ]
       }
     ]
   }))

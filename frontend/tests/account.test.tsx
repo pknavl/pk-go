@@ -58,7 +58,10 @@ describe("profile and settings", () => {
             lastName: "",
             displayName: "Alex O",
             phone: "828-555-0123",
-            dietaryRestrictions: ""
+            dietaryRestrictions: "",
+            pronouns: "they/them",
+            socialLinks: { instagram: "" },
+            bio: ""
           }
         })
       )
@@ -212,7 +215,7 @@ describe("profile and settings", () => {
     );
   });
 
-  it("saves notification preferences", async () => {
+  it("saves a notification preference as soon as it changes", async () => {
     await signInAs([grant("organizer")], {
       phoneConfirmedAt: "2026-01-01T00:00:00.000Z",
       slackVerifiedAt: "2026-01-01T00:00:00.000Z"
@@ -220,34 +223,75 @@ describe("profile and settings", () => {
     await openSettings();
     await screen.findByText("Connected");
     fireEvent.click(screen.getByRole("checkbox", { name: "SMS reminders" }));
-    await press("Save Notification Preferences");
+
+    expect(await screen.findByText("Notification preferences saved")).toBeInTheDocument();
+    expect(apiMock.patchMe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { notificationPreferences: { channels: { email: true, sms: false, slack: true } } }
+      })
+    );
+  });
+
+  it("asks before turning off the last reminder", async () => {
+    await openSettings();
+    const email = () => screen.getByRole("checkbox", { name: "Email reminders" });
+    fireEvent.click(email());
+    const dialog = () => screen.findByRole("dialog", { name: "Turn off all reminders?" });
+    fireEvent.click(within(await dialog()).getByRole("button", { name: "Keep Reminders" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(apiMock.patchMe).not.toHaveBeenCalled();
+    expect(email()).toBeChecked();
+
+    fireEvent.click(email());
+    fireEvent.click(within(await dialog()).getByRole("button", { name: "Turn Off Reminders" }));
+    await waitFor(() => expect(apiMock.patchMe).toHaveBeenCalled());
+  });
+
+  it("offers no Slack options to non-organizers and omits the channel on save", async () => {
+    await signInAs([grant("presenter")], { phoneConfirmedAt: "2026-01-01T00:00:00.000Z" });
+    await openSettings();
+
+    expect(screen.queryByRole("checkbox", { name: "Slack reminders" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Slack" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "SMS reminders" }));
 
     await waitFor(() =>
       expect(apiMock.patchMe).toHaveBeenCalledWith(
         expect.objectContaining({
-          body: {
-            notificationPreferences: { channels: { email: true, sms: false, slack: true } }
-          }
+          body: { notificationPreferences: { channels: { email: true, sms: false } } }
         })
       )
     );
   });
 
-  it("offers no Slack options to non-organizers and omits the channel on save", async () => {
-    await signInAs([grant("presenter")]);
+  it("tells an admin how to set Slack up where the workspace has none", async () => {
+    apiMock.getSlackStatus.mockResolvedValue({
+      ok: true,
+      workspaceConfigured: false,
+      signInConfigured: false
+    });
+    await signInAs([grant("admin")]);
     await openSettings();
 
-    expect(screen.queryByRole("checkbox", { name: "Slack reminders" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Slack" })).not.toBeInTheDocument();
-    await press("Save Notification Preferences");
-
-    await waitFor(() =>
-      expect(apiMock.patchMe).toHaveBeenCalledWith(
-        expect.objectContaining({
-          body: { notificationPreferences: { channels: { email: true, sms: true } } }
-        })
-      )
+    expect(await screen.findByRole("link", { name: "Setup Instructions" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("docs/deployment.md#slack")
     );
+    expect(screen.queryByRole("checkbox", { name: "Slack reminders" })).not.toBeInTheDocument();
+  });
+
+  it("says nothing about Slack where the workspace has none", async () => {
+    apiMock.getSlackStatus.mockResolvedValue({
+      ok: true,
+      workspaceConfigured: false,
+      signInConfigured: false
+    });
+    await openSettings();
+    await waitFor(() => expect(apiMock.getSlackStatus).toHaveBeenCalled());
+
+    expect(screen.queryByRole("heading", { name: "Slack" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Slack reminders" })).not.toBeInTheDocument();
   });
 
   it("keeps Slack reminders off until Slack is confirmed", async () => {
@@ -413,10 +457,7 @@ describe("presenter self-service", () => {
     renderApp("/presentations");
     await heading("Presenter profile");
     type("Display Name for Event Materials", "Alex on Stage");
-    type("Preferred Pronouns", "she/they");
-    type("Headshot URL", "https://example.org/new-headshot.jpg");
     type("Alternate Presentation Upload URL", "https://example.org/deck.pdf");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Join the general mailing list" }));
     await press("Save Presenter Updates");
 
     await waitFor(() =>
@@ -425,18 +466,25 @@ describe("presenter self-service", () => {
           eventId: "event-1",
           body: {
             programDisplayName: "Alex on Stage",
-            preferredPronouns: "she/they",
-            bio: "Existing presenter bio",
-            headshotUrl: "https://example.org/new-headshot.jpg",
-            socialLinks: { instagram: "alexpkn", bluesky: "", linkedin: "", website: "" },
             presentationUploadUrl: "https://example.org/upload",
-            externalPresentationUrl: "https://example.org/deck.pdf",
-            mailingListPreferences: { general: true, presenterAlumni: false },
-            videoProofApproved: false
+            externalPresentationUrl: "https://example.org/deck.pdf"
           }
         })
       )
     );
+  });
+
+  it("takes a new user on to Settings after their first save", async () => {
+    const answered = await apiMock.getMe();
+    await signInAs([grant("presenter")], { dietaryRestrictions: undefined });
+    renderApp("/");
+    await heading("Profile");
+    fireEvent.click(screen.getByRole("checkbox", { name: "None" }));
+    apiMock.getMe.mockResolvedValue(answered);
+    await press("Save Profile");
+
+    await heading("Settings");
+    expect(screen.getByText(/Nothing here is required/)).toBeInTheDocument();
   });
 
   it("opens the RSVP page from its task and saves the answers", async () => {
@@ -460,16 +508,18 @@ describe("presenter self-service", () => {
     );
   });
 
-  it("uploads a headshot into the form", async () => {
+  it("saves an uploaded headshot at once", async () => {
     renderApp("/presentations");
     const file = new File(["photo"], "me.jpg", { type: "image/jpeg" });
     fireEvent.change(await screen.findByLabelText("Upload Headshot"), {
       target: { files: [file] }
     });
 
-    expect(await screen.findByText(/Headshot uploaded/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Headshot URL")).toHaveValue(
-      "https://uploads.example.org/headshot.jpg"
+    expect(await screen.findByText("Headshot saved")).toBeInTheDocument();
+    expect(apiMock.patchPresenterMeEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { headshotUrl: "https://uploads.example.org/headshot.jpg" }
+      })
     );
   });
 

@@ -1,14 +1,35 @@
 import { faBold, faItalic, faLink, faLinkSlash } from "@fortawesome/free-solid-svg-icons";
 import Link from "@tiptap/extension-link";
+import { Markdown } from "@tiptap/markdown";
+import { InputRule } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { sanitizeBioHtml } from "../lib/sanitize";
 import { Button } from "./catalyst/button";
 import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
 import { Text } from "./catalyst/text";
 import { FormDialog, Icon } from "./ui";
+
+/** Turns a typed [text](https://address) into a link. */
+const MarkdownLink = Link.extend({
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/,
+        handler: ({ state, range, match }) => {
+          const [, text, href] = match;
+          state.tr.replaceWith(
+            range.from,
+            range.to,
+            state.schema.text(text!, [this.type.create({ href })])
+          );
+        }
+      })
+    ];
+  }
+});
 
 interface BioEditorProps {
   label: string;
@@ -18,6 +39,7 @@ interface BioEditorProps {
 
 export function BioEditor({ label, value, onChange }: BioEditorProps) {
   const [href, setHref] = useState<string | null>(null);
+  const pasteMarkdown = useRef<(text: string) => void>(undefined);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -28,18 +50,34 @@ export function BioEditor({ label, value, onChange }: BioEditorProps) {
         horizontalRule: false,
         link: false
       }),
-      Link.configure({
+      Markdown,
+      MarkdownLink.configure({
         openOnClick: false,
         HTMLAttributes: { rel: "noreferrer noopener", target: "_blank" }
       })
     ],
     content: value,
-    editorProps: { attributes: { "aria-label": label, role: "textbox" } },
+    editorProps: {
+      attributes: { "aria-label": label, role: "textbox" },
+      // Plain text is read as Markdown; anything with formatting of its own is left alone.
+      handlePaste: (_view, event) => {
+        const data = event.clipboardData;
+        const text = data?.getData("text/plain");
+        if (!text || data?.types.includes("text/html")) {
+          return false;
+        }
+        pasteMarkdown.current?.(text);
+        return true;
+      }
+    },
     immediatelyRender: false,
     onUpdate({ editor: currentEditor }) {
       onChange(currentEditor.getHTML());
     }
   });
+
+  pasteMarkdown.current = (text) =>
+    editor?.commands.insertContent(text, { contentType: "markdown" });
 
   function applyLink() {
     if (href) {
@@ -80,6 +118,10 @@ export function BioEditor({ label, value, onChange }: BioEditorProps) {
         </div>
         <EditorContent editor={editor} className="rich-text p-3 text-sm/6" />
       </div>
+      <Text className="mt-2">
+        Markdown is supported: **bold**, *italic*, [text](https://…), and lists starting with - or
+        1.
+      </Text>
       <Text className="mt-4">Preview</Text>
       <div
         className="rich-text rounded-lg bg-zinc-950/2.5 p-3 text-sm/6 dark:bg-white/5"

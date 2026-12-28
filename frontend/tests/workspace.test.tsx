@@ -79,7 +79,59 @@ describe("home, tasks and calendar", () => {
     expect(screen.getByText("1 task(s)")).toBeInTheDocument();
   });
 
-  it("completes, claims, snoozes and dismisses a task", async () => {
+  it("offers to undo a completed task", async () => {
+    renderApp("/tasks?scope=all");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Complete" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    await screen.findByText("Task restored");
+    expect(apiMock.patchTask).toHaveBeenCalledWith(
+      expect.objectContaining({ taskId: "task-1", body: { status: "open" } })
+    );
+  });
+
+  it("offers the action, not a checkbox, for a task that needs one", async () => {
+    const response = await apiMock.getEventDashboard();
+    const task = {
+      ...response.dashboard.tasks[0]!,
+      templateId: "presenter-submit-bio",
+      subjectUserId: "user-1",
+      assigneeIds: ["user-1"]
+    };
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: { ...response.dashboard, tasks: [task] as any }
+    });
+    renderApp("/tasks?scope=all");
+
+    expect(await screen.findByRole("link", { name: "Add bio" })).toHaveAttribute(
+      "href",
+      "/profile"
+    );
+    expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
+  });
+
+  it("shows a presenter their own picture, and cuts a long description short", async () => {
+    await signInAs([grant("presenter")]);
+    const response = await apiMock.getEventDashboard();
+    const description = "Upload or confirm the headshot. ".repeat(5).trim();
+    const task = { ...response.dashboard.tasks[0]!, assigneeIds: ["user-1"], description };
+    apiMock.listEventTasks.mockImplementation(async (input) => ({
+      ok: true,
+      tasks: input?.eventId === "general" ? [] : [task]
+    }));
+    renderApp("/tasks");
+
+    const short = await screen.findByRole("button", { name: description });
+    expect(short.textContent).toMatch(/…$/);
+    expect(short.textContent!.length).toBeLessThanOrEqual(91);
+    const row = short.closest("tr")!;
+    expect(within(row).queryByText("user-1")).not.toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Alex Organizer" })).toBeInTheDocument();
+  });
+
+  it("completes, claims and dismisses a task", async () => {
     const response = await apiMock.getEventDashboard();
     const task = {
       ...response.dashboard.tasks[0]!,
@@ -102,17 +154,11 @@ describe("home, tasks and calendar", () => {
     await screen.findByText("Task claimed");
     await press("Complete");
     await screen.findByText("Task completed");
-    await press("Snooze");
-    fireEvent.click(await screen.findByRole("menuitem", { name: "3 days" }));
-    await screen.findByText(/Due date moved to/);
     await press("Dismiss");
     await screen.findByText("Task dismissed");
 
     expect(apiMock.claimTask).toHaveBeenCalledWith(expect.objectContaining({ taskId: "task-1" }));
     expect(apiMock.completeTask).toHaveBeenCalled();
-    expect(apiMock.patchTask).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { dueDate: "2026-03-04T12:00:00.000Z" } })
-    );
     expect(apiMock.dismissTask).toHaveBeenCalled();
   });
 
@@ -127,45 +173,6 @@ describe("home, tasks and calendar", () => {
     await screen.findByText("Task updated");
     expect(apiMock.patchTask).toHaveBeenCalledWith(
       expect.objectContaining({ taskId: "task-1", body: { dueDate: "" } })
-    );
-  });
-
-  it("sets a new due date from the snooze menu", async () => {
-    await datedTask();
-    renderApp("/tasks?scope=all");
-    fireEvent.click(await screen.findByRole("button", { name: "Snooze" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "New due date…" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "New due date" }));
-    fireEvent.change(dialog.getByLabelText("Due date"), { target: { value: "2026-04-02" } });
-    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
-
-    await screen.findByText("Due date changed");
-    expect(apiMock.patchTask).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { dueDate: "2026-04-02T12:00:00.000Z" } })
-    );
-  });
-
-  it("only delays reminders when an assignee who is not an organizer snoozes", async () => {
-    await signInAs([grant("volunteer", "event-1")]);
-    const response = await apiMock.getEventDashboard();
-    const task = {
-      ...response.dashboard.tasks[0]!,
-      assigneeIds: ["user-1"],
-      dueDate: "2026-02-20T12:00:00.000Z"
-    };
-    apiMock.listEventTasks.mockImplementation(async (input) => ({
-      ok: true,
-      tasks: input?.eventId === "general" ? [] : [task]
-    }));
-    renderApp("/tasks");
-
-    fireEvent.click(await screen.findByRole("button", { name: "Snooze" }));
-    expect(screen.queryByRole("menuitem", { name: "New due date…" })).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("menuitem", { name: "1 week" }));
-
-    await screen.findByText("Reminders snoozed for 1 week");
-    expect(apiMock.patchTask).toHaveBeenCalledWith(
-      expect.objectContaining({ body: { snoozeDays: 7 } })
     );
   });
 

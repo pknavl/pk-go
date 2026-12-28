@@ -1,3 +1,4 @@
+import { requestMailingListChoices } from "../features/app/mailing-lists";
 import { refreshRsvpTasks } from "../features/app/rsvp";
 import { createNotificationService } from "../features/notifications/service";
 import { createNotificationDeliveryService } from "../features/notifications/delivery";
@@ -9,6 +10,7 @@ const deliveryService = createNotificationDeliveryService({ repository: appRepos
 export async function processRemindersHandler() {
   // First, so that reminders go out for up-to-date tasks.
   await refreshRsvpTasks(appRepository);
+  await requestMailingListChoices(appRepository);
 
   const [reminders, rehearsalSummaries, eventReminders] = await Promise.all([
     notificationService.dispatchDueReminders(),

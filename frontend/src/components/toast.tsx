@@ -15,16 +15,24 @@ interface Toast {
   id: number;
   kind: "success" | "error";
   message: string;
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
 }
 
 interface ToastApi {
-  success: (message: string) => void;
+  success: (message: string, action?: ToastAction) => void;
   error: (error: unknown) => void;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
 
 const SUCCESS_MS = 6000;
+// Longer when there is something to press.
+const ACTION_MS = 12000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -35,17 +43,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<ToastApi>(() => {
-    const push = (kind: Toast["kind"], message: string) => {
+    const push = (kind: Toast["kind"], message: string, action?: ToastAction) => {
       const id = ++nextId.current;
-      setToasts((current) => [...current.slice(-3), { id, kind, message }]);
+      setToasts((current) => [...current.slice(-3), { id, kind, message, action }]);
       // Errors stay until dismissed so there is time to read them.
       if (kind === "success") {
-        window.setTimeout(() => dismiss(id), SUCCESS_MS);
+        window.setTimeout(() => dismiss(id), action ? ACTION_MS : SUCCESS_MS);
       }
     };
 
     return {
-      success: (message) => push("success", message),
+      success: (message, action) => push("success", message, action),
       error: (error) => push("error", errorMessage(error))
     };
   }, [dismiss]);
@@ -72,6 +80,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <p className="min-w-0 flex-1 break-words text-zinc-950 dark:text-white">
               {toast.message}
             </p>
+            {toast.action ? (
+              <button
+                type="button"
+                onClick={() => {
+                  dismiss(toast.id);
+                  toast.action!.onClick();
+                }}
+                className="font-semibold text-accent hover:underline"
+              >
+                {toast.action.label}
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label="Dismiss notification"

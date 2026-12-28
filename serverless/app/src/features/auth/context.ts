@@ -131,6 +131,7 @@ export async function ensureUser(input: {
     ...existingUser,
     // Signing in makes a contact a user.
     status: existingUser.status === "contact" ? "active" : existingUser.status,
+    archivedAt: existingUser.status === "contact" ? undefined : existingUser.archivedAt,
     authSubject: input.sub,
     claimedAt: existingUser.claimedAt ?? now,
     displayName:
