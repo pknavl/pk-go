@@ -141,6 +141,7 @@ export default function TasksPage() {
                 tasks={tasks}
                 nameFor={data.nameFor}
                 eventName={eventName}
+                organizerIds={data.organizerIds}
                 onChanged={workspace.reload}
                 empty="No tasks match these filters."
               />

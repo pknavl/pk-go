@@ -25,6 +25,7 @@ import type { NotificationService } from "../notifications/service";
 import { grantIdFor, userPk } from "../domain/keys";
 import {
   computeInitialReminderAt,
+  computeReminderSchedule,
   computeTaskDueDate,
   computeTaskExpiry,
   eventTaskTemplates,
@@ -2505,20 +2506,26 @@ export function createAppService(
       }
 
       const snoozeDays = typeof payload.snoozeDays === "number" ? payload.snoozeDays : undefined;
-      const dueDate = optionalString(payload.dueDate, "dueDate");
+      // An omitted field is left alone, while a blank one clears the stored value.
+      const edited = (field: "description" | "dueDate" | "expiresAt") =>
+        isOrganizer(context) && field in payload
+          ? optionalString(payload[field], field)
+          : current[field];
+      const dueDate = edited("dueDate");
+      const assigneeIds = isOrganizer(context)
+        ? dedupeStrings(
+            optionalArrayOfStrings(payload.assigneeIds, "assigneeIds") ?? current.assigneeIds
+          )
+        : current.assigneeIds;
+      const unassigned = current.assigneeIds.length > 0 && assigneeIds.length === 0;
+
       const updated: TaskRecord = {
         ...current,
         title: isOrganizer(context)
           ? (optionalString(payload.title, "title") ?? current.title)
           : current.title,
-        description: isOrganizer(context)
-          ? (optionalString(payload.description, "description") ?? current.description)
-          : current.description,
-        assigneeIds: isOrganizer(context)
-          ? dedupeStrings(
-              optionalArrayOfStrings(payload.assigneeIds, "assigneeIds") ?? current.assigneeIds
-            )
-          : current.assigneeIds,
+        description: edited("description"),
+        assigneeIds,
         eligibleRoles: isOrganizer(context)
           ? dedupeRoles(
               optionalArrayOfStrings(payload.eligibleRoles, "eligibleRoles") ??
@@ -2529,14 +2536,17 @@ export function createAppService(
           isOrganizer(context) && payload.assignmentMode != null
             ? assertEnumValue(payload.assignmentMode, "assignmentMode", taskAssignmentModes)
             : current.assignmentMode,
-        dueDate: isOrganizer(context) ? (dueDate ?? current.dueDate) : current.dueDate,
+        dueDate,
+        expiresAt: edited("expiresAt"),
         reminderPolicy: isOrganizer(context)
           ? (optionalString(payload.reminderPolicy, "reminderPolicy") ?? current.reminderPolicy)
           : current.reminderPolicy,
         status:
           payload.status != null
             ? assertEnumValue(payload.status, "status", taskStatuses)
-            : current.status,
+            : unassigned && current.status === "claimed"
+              ? "open"
+              : current.status,
         nextReminderAt:
           snoozeDays != null
             ? addDays(nowIso(), snoozeDays)
@@ -2544,6 +2554,9 @@ export function createAppService(
         snoozedUntil: snoozeDays != null ? addDays(nowIso(), snoozeDays) : current.snoozedUntil,
         updatedAt: nowIso()
       };
+      if (dueDate !== current.dueDate) {
+        Object.assign(updated, computeReminderSchedule(dueDate), { snoozedUntil: undefined });
+      }
 
       await repository.saveTask(updated);
       await buildAudit(repository, context, "Task", taskId, "update", current, updated);

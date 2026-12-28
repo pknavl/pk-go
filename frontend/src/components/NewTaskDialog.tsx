@@ -96,7 +96,7 @@ export function NewTaskDialog({
         <Textarea value={form.description} onChange={(e) => set({ description: e.target.value })} />
       </Field>
       <Field>
-        <Label>Due date</Label>
+        <Label>Due date (optional)</Label>
         <Input
           type="date"
           value={form.dueDate}

@@ -42,7 +42,13 @@ export default function TasksTab() {
           <option value="all">Any status</option>
         </Select>
       </Field>
-      <TaskTable tasks={tasks} nameFor={nameFor} onChanged={reload} empty="No tasks to show." />
+      <TaskTable
+        tasks={tasks}
+        nameFor={nameFor}
+        organizerIds={organizerIds}
+        onChanged={reload}
+        empty="No tasks to show."
+      />
       <NewTaskDialog
         open={creating}
         onClose={() => setCreating(false)}

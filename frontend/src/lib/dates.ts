@@ -2,7 +2,7 @@
 // midnight UTC (expiry limits at the last millisecond of the day) and must be read back in UTC,
 // otherwise they show as the previous day west of Greenwich.
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}(T(00:00:00(\.000)?|23:59:59\.999)Z)?$/;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}(T((00|12):00:00(\.000)?|23:59:59\.999)Z)?$/;
 
 const pad = (value: number) => String(value).padStart(2, "0");
 

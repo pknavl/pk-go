@@ -104,20 +104,26 @@ export function computeTaskDueDate(event: EventRecord, dueOffsetDays: number): s
   return addDays(event.date, dueOffsetDays);
 }
 
-export function computeInitialReminderAt(dueDate: string | undefined): string | undefined {
-  if (!dueDate) {
-    return undefined;
-  }
+const initialReminderOffsets = [-7, -2, 0, 1, 3];
 
-  const offsets = [-7, -2, 0, 1, 3];
-  const current = nowIso();
-
-  for (const offset of offsets) {
-    const candidate = addDays(dueDate, offset);
-    if (candidate >= current) {
-      return candidate;
+/** The first reminder still ahead for a due date, and its place in the reminder sequence. */
+export function computeReminderSchedule(
+  dueDate: string | undefined,
+  after = nowIso()
+): {
+  nextReminderAt: string | undefined;
+  reminderStepIndex: number;
+} {
+  for (const [index, offset] of initialReminderOffsets.entries()) {
+    const candidate = dueDate ? addDays(dueDate, offset) : undefined;
+    if (candidate && candidate > after) {
+      return { nextReminderAt: candidate, reminderStepIndex: index };
     }
   }
 
-  return undefined;
+  return { nextReminderAt: undefined, reminderStepIndex: 0 };
+}
+
+export function computeInitialReminderAt(dueDate: string | undefined): string | undefined {
+  return computeReminderSchedule(dueDate).nextReminderAt;
 }

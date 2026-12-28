@@ -22,7 +22,7 @@ export default function HomePage() {
         description="Your open tasks and what's coming up"
       />
       <Loaded resource={workspace}>
-        {({ events, tasks, nameFor, failedEventCount }) => {
+        {({ events, tasks, organizerIds, nameFor, failedEventCount }) => {
           const today = localDayKey(new Date());
           const mine = sortByDueDate(
             tasks.filter((task) => isOpen(task) && isMine(task, access.userId))
@@ -47,6 +47,7 @@ export default function HomePage() {
                 <TaskTable
                   tasks={mine.slice(0, SHOWN)}
                   nameFor={nameFor}
+                  organizerIds={organizerIds}
                   eventName={(id) => events.find((event) => event.eventId === id)?.name ?? id}
                   onChanged={workspace.reload}
                   empty="You're all caught up."
