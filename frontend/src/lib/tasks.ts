@@ -41,6 +41,12 @@ export function isOverdue(task: TaskRecord, today = localDayKey(new Date())): bo
   return isOpen(task) && due !== "" && due < today;
 }
 
+/** Snoozing is for tasks that are due or overdue. Any other date is simply edited. */
+export function canSnooze(task: TaskRecord, today = localDayKey(new Date())): boolean {
+  const due = dayKey(task.dueDate);
+  return isOpen(task) && due !== "" && due <= today;
+}
+
 export function sortByDueDate(tasks: TaskRecord[]): TaskRecord[] {
   // Undated tasks sort last.
   return [...tasks].sort(
