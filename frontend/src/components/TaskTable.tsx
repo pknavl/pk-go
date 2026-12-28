@@ -5,6 +5,9 @@ import {
   faHand,
   faListCheck,
   faPencil,
+  faSort,
+  faSortDown,
+  faSortUp,
   faXmark
 } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
@@ -12,7 +15,20 @@ import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
 import { claimTask, completeTask, dismissTask, patchTask, TaskRecord } from "../lib/api";
 import { dayKey, formatDate, fromDateInput, snoozedDueDate } from "../lib/dates";
-import { canSnooze, isAvailable, isMine, isOpen, isOverdue, shownStatus } from "../lib/tasks";
+import { label } from "../lib/format";
+import {
+  canSnooze,
+  defaultTaskSort,
+  isAvailable,
+  isMine,
+  isOpen,
+  isOverdue,
+  nextSort,
+  shownStatus,
+  TaskSort,
+  TaskSortKey,
+  sortTasks
+} from "../lib/tasks";
 import { Badge } from "./catalyst/badge";
 import { Button } from "./catalyst/button";
 import { Dropdown, DropdownButton, DropdownItem, DropdownMenu } from "./catalyst/dropdown";
@@ -158,6 +174,8 @@ export function TaskTable({
   nameFor,
   eventName,
   organizerIds,
+  sort: controlledSort,
+  onSortChange,
   onChanged,
   empty = "No tasks to show."
 }: {
@@ -167,11 +185,17 @@ export function TaskTable({
   eventName?: (eventId: string) => string;
   /** Who a task can be given to. Organizers can edit tasks where this is provided. */
   organizerIds?: string[];
+  /** Pass with onSortChange to keep the sort outside the table. */
+  sort?: TaskSort;
+  onSortChange?: (sort: TaskSort) => void;
   onChanged: () => Promise<void>;
   empty?: string;
 }) {
   const { access } = useSignedIn();
+  const [ownSort, setOwnSort] = useState(defaultTaskSort);
   const [editing, setEditing] = useState<TaskRecord | null>(null);
+  const sort = controlledSort ?? ownSort;
+  const setSort = onSortChange ?? setOwnSort;
   const canEdit = access.isOrganizer && organizerIds !== undefined;
 
   if (tasks.length === 0) {
@@ -179,23 +203,56 @@ export function TaskTable({
   }
 
   const assignees = (task: TaskRecord) => task.assigneeIds.map(nameFor).join(", ");
+  const sorted = sortTasks(tasks, sort, (task, key) => {
+    switch (key) {
+      case "title":
+        return task.title;
+      case "event":
+        return eventName?.(task.eventId) ?? "";
+      case "due":
+        return task.dueDate ?? "";
+      case "assignee":
+        return assignees(task);
+      case "status":
+        return label(shownStatus(task));
+    }
+  });
+
+  const header = (key: TaskSortKey, name: string) => {
+    const active = sort.key === key;
+    const ascending = sort.direction === "asc";
+
+    return (
+      <TableHeader aria-sort={active ? (ascending ? "ascending" : "descending") : undefined}>
+        <button
+          type="button"
+          className="inline-flex cursor-pointer items-center gap-2"
+          onClick={() => setSort(nextSort(sort, key))}
+        >
+          {name}
+          <Icon icon={active ? (ascending ? faSortUp : faSortDown) : faSort} />
+        </button>
+      </TableHeader>
+    );
+  };
+
   return (
     <>
       <Table>
         <TableHead>
           <TableRow>
-            <TableHeader>Task</TableHeader>
-            {eventName ? <TableHeader>Event</TableHeader> : null}
-            <TableHeader>Due</TableHeader>
-            <TableHeader>Assigned to</TableHeader>
-            <TableHeader>Status</TableHeader>
+            {header("title", "Task")}
+            {eventName ? header("event", "Event") : null}
+            {header("due", "Due")}
+            {header("assignee", "Assigned to")}
+            {header("status", "Status")}
             <TableHeader>
               <span className="sr-only">Actions</span>
             </TableHeader>
           </TableRow>
         </TableHead>
         <TableBody>
-          {tasks.map((task) => (
+          {sorted.map((task) => (
             <TableRow key={task.taskId}>
               <TableCell className="whitespace-normal">
                 <div className="min-w-40">
