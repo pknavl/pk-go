@@ -1,8 +1,10 @@
+import { useState } from "react";
+import { AudienceFilter } from "../../components/AudienceFilter";
 import { TaskTable } from "../../components/TaskTable";
 import { Button } from "../../components/catalyst/button";
 import { Text } from "../../components/catalyst/text";
 import { Panel, StatusBadge } from "../../components/ui";
-import { isOpen, sortByDueDate } from "../../lib/tasks";
+import { filterByAudience, isOpen, sortByDueDate, TaskAudience } from "../../lib/tasks";
 import { useEventContext } from "./context";
 
 function Counts({ title, counts }: { title: string; counts: Record<string, number> }) {
@@ -30,6 +32,7 @@ function Counts({ title, counts }: { title: string; counts: Record<string, numbe
 
 export default function OverviewTab() {
   const { eventId, dashboard, organizerIds, nameFor, reload } = useEventContext();
+  const [audience, setAudience] = useState<TaskAudience>("all");
   const attending = dashboard.presenters.filter(
     (presenter) =>
       presenter.pipelineStatus === "confirmed" &&
@@ -54,8 +57,14 @@ export default function OverviewTab() {
           </Button>
         }
       >
+        <div className="mb-4 flex">
+          <AudienceFilter value={audience} onChange={setAudience} />
+        </div>
         <TaskTable
-          tasks={sortByDueDate(dashboard.tasks.filter(isOpen)).slice(0, 5)}
+          tasks={sortByDueDate(filterByAudience(dashboard.tasks, audience).filter(isOpen)).slice(
+            0,
+            5
+          )}
           nameFor={nameFor}
           organizerIds={organizerIds}
           onChanged={reload}

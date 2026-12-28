@@ -22,6 +22,19 @@ export function isExpired(task: TaskRecord, now = new Date().toISOString()): boo
   );
 }
 
+/** Where tasks that belong to no event are filed. */
+export const GENERAL_EVENT_ID = "general";
+
+export type TaskAudience = "all" | "organizer" | "presenter";
+
+export function filterByAudience(tasks: TaskRecord[], audience: TaskAudience): TaskRecord[] {
+  const forPresenters = (task: TaskRecord) =>
+    Boolean(task.subjectUserId) || Boolean(task.eligibleRoles?.includes("presenter"));
+  return audience === "all"
+    ? tasks
+    : tasks.filter((task) => forPresenters(task) === (audience === "presenter"));
+}
+
 export function isOpen(task: TaskRecord): boolean {
   return task.status !== "completed" && task.status !== "dismissed" && !isExpired(task);
 }

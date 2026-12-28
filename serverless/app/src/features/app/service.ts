@@ -71,6 +71,7 @@ import {
   eventRoles,
   eventStatuses,
   expenseStatuses,
+  GENERAL_EVENT_ID,
   grantKinds,
   presenterPipelineStatuses,
   sessionKinds,
@@ -483,6 +484,13 @@ async function syncMailchimpPresenterPreferences(input: {
       lastError: result.error
     }
   };
+}
+
+// General tasks have no event to hold a grant on; visibility is checked per task.
+function requireTaskAccess(context: AppRequestContext, task: TaskRecord): void {
+  if (task.eventId !== GENERAL_EVENT_ID) {
+    requireEventAccess(context, task.eventId, ["presenter", "emcee", "volunteer"]);
+  }
 }
 
 async function requireVenueNameFree(
@@ -2629,8 +2637,10 @@ export function createAppService(
     },
 
     async listTasks(context, eventId, query) {
-      await requireEvent(repository, eventId);
-      requireEventAccess(context, eventId, ["presenter", "emcee", "volunteer"]);
+      if (eventId !== GENERAL_EVENT_ID) {
+        await requireEvent(repository, eventId);
+        requireEventAccess(context, eventId, ["presenter", "emcee", "volunteer"]);
+      }
 
       const includeDismissed = query.includeDismissed === "true";
       let tasks = await repository.listTasksForEvent(eventId);
@@ -2648,7 +2658,9 @@ export function createAppService(
 
     async createTask(context, eventId, body) {
       requireOrganizer(context);
-      await requireEvent(repository, eventId);
+      if (eventId !== GENERAL_EVENT_ID) {
+        await requireEvent(repository, eventId);
+      }
       const payload = optionalRecord(body, "body") ?? {};
       const dueDate = optionalString(payload.dueDate, "dueDate");
       const task: TaskRecord = {
@@ -2698,7 +2710,7 @@ export function createAppService(
 
     async patchTask(context, taskId, body) {
       const current = await requireTask(repository, taskId);
-      requireEventAccess(context, current.eventId, ["presenter", "emcee", "volunteer"]);
+      requireTaskAccess(context, current);
 
       const payload = optionalRecord(body, "body") ?? {};
       if (
@@ -2795,7 +2807,7 @@ export function createAppService(
 
     async claimTask(context, taskId) {
       const current = await requireTask(repository, taskId);
-      requireEventAccess(context, current.eventId, ["presenter", "emcee", "volunteer"]);
+      requireTaskAccess(context, current);
       if (current.assignmentMode !== "claimable") {
         throw conflict("TASK_NOT_CLAIMABLE", `Task '${taskId}' is not claimable`);
       }
@@ -2818,16 +2830,19 @@ export function createAppService(
 
     async completeTask(context, taskId, body) {
       const current = await requireTask(repository, taskId);
-      requireEventAccess(context, current.eventId, ["presenter", "emcee", "volunteer"]);
+      requireTaskAccess(context, current);
       if (!canActOnTask(context, current)) {
         throw forbidden("GRANT_REQUIRED", "This task is not available to the current user");
       }
 
       const payload = optionalRecord(body, "body") ?? {};
-      const event = await requireEvent(repository, current.eventId);
       const note = optionalString(payload.note, "note");
+      const verified =
+        current.eventId === GENERAL_EVENT_ID
+          ? current.verificationKind !== "verified"
+          : verificationSatisfied(current, await requireEvent(repository, current.eventId));
 
-      if (!verificationSatisfied(current, event) && !note) {
+      if (!verified && !note) {
         throw badRequest(
           "VERIFICATION_NOTE_REQUIRED",
           "This verified task needs a note because the expected artifact is not present"

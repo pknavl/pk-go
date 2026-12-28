@@ -463,7 +463,9 @@ const apiMock = {
     }
   })),
   putMyRsvp: vi.fn(async () => ({ ok: true })),
-  listEventTasks: vi.fn(async () => ({ ok: true, tasks: [] as any[] })),
+  listEventTasks: vi.fn<(input?: { eventId: string }) => Promise<{ ok: boolean; tasks: any[] }>>(
+    async () => ({ ok: true, tasks: [] })
+  ),
   listVenues: vi.fn(async () => ({
     ok: true,
     venues: [{ venueId: "venue-1", name: "Eulogy" }]

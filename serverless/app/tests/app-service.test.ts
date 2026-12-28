@@ -1712,6 +1712,31 @@ describe("app service MVP flows", () => {
 });
 
 describe("events feature", () => {
+  it("files general tasks under no event and lets them be completed", async () => {
+    const service = createAppService(createMemoryRepository());
+    const { task } = await service.createTask(makeContext(), "general", { title: "Renew domain" });
+
+    const listed = await service.listTasks(makeContext(), "general", {});
+    expect(listed.tasks.map((entry) => entry.taskId)).toEqual([task.taskId]);
+
+    const done = await service.completeTask(makeContext(), task.taskId, {});
+    expect(done.task.status).toBe("completed");
+  });
+
+  it("shows a general task only to organizers and its assignee", async () => {
+    const service = createAppService(createMemoryRepository());
+    await service.createTask(makeContext(), "general", { title: "Renew domain" });
+    await service.createTask(makeContext(), "general", {
+      title: "Bring chairs",
+      assigneeIds: ["user-9"]
+    });
+    const outsider = makeContext({ actor: makeUser({ userId: "user-9" }), grants: [] });
+
+    const { tasks } = await service.listTasks(outsider, "general", {});
+
+    expect(tasks.map((task) => task.title)).toEqual(["Bring chairs"]);
+  });
+
   it("rejects a second venue with the same name", async () => {
     const service = createAppService(createMemoryRepository());
     await service.createVenue(makeContext(), { name: "The Mule" });

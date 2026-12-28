@@ -12,6 +12,7 @@ import {
   SessionRecord,
   TaskRecord
 } from "../lib/api";
+import { GENERAL_EVENT_ID } from "../lib/tasks";
 import { buildDirectory, Directory } from "./useDirectory";
 import { useResource } from "./useResource";
 
@@ -45,9 +46,10 @@ function combine(results: PromiseSettledResult<EventBundle>[], directory: Direct
 }
 
 async function loadForOrganizer(api: Api): Promise<Workspace> {
-  const [{ events }, users] = await Promise.all([
+  const [{ events }, users, general] = await Promise.all([
     listEvents(api),
-    listUsers({ ...api, includeArchived: true })
+    listUsers({ ...api, includeArchived: true }),
+    listEventTasks({ ...api, eventId: GENERAL_EVENT_ID, includeDismissed: true })
   ]);
   const results = await Promise.allSettled(
     events.map(async (event) => {
@@ -56,11 +58,15 @@ async function loadForOrganizer(api: Api): Promise<Workspace> {
     })
   );
 
-  return combine(results, buildDirectory(users.users, users.organizerIds));
+  const workspace = combine(results, buildDirectory(users.users, users.organizerIds));
+  return { ...workspace, tasks: [...workspace.tasks, ...general.tasks] };
 }
 
 async function loadForParticipant(api: Api, access: Access, displayName: string) {
-  const presentations = await listPresenterMeEvents(api);
+  const [presentations, general] = await Promise.all([
+    listPresenterMeEvents(api),
+    listEventTasks({ ...api, eventId: GENERAL_EVENT_ID })
+  ]);
   const presented = new Map(presentations.events.map(({ event }) => [event.eventId, event]));
   const eventIds = [...new Set([...presented.keys(), ...access.eventIds])];
   const results = await Promise.allSettled(
@@ -76,10 +82,11 @@ async function loadForParticipant(api: Api, access: Access, displayName: string)
   );
   const self = buildDirectory([], []);
 
-  return combine(results, {
+  const workspace = combine(results, {
     ...self,
     nameFor: (userId) => (userId === access.userId ? displayName : "Someone else")
   });
+  return { ...workspace, tasks: [...workspace.tasks, ...general.tasks] };
 }
 
 /** Every event, session and task the user may see, for the pages that span events. */
