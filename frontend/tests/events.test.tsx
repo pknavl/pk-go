@@ -181,7 +181,7 @@ describe("event management", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add session" }));
     const form = await dialog("Add session");
     type(form, "Date", "2026-08-20T18:00");
-    type(form, "Presenter RSVP task due date", "2026-08-15");
+    type(form, "RSVP due date (optional)", "2026-08-15");
     fireEvent.click(form.getByRole("button", { name: "Create Session" }));
 
     await waitFor(() =>
@@ -229,11 +229,8 @@ describe("event management", () => {
       )
     );
 
-    const preview = screen.getByRole("button", { name: "Preview Rehearsal Summaries" });
-    await waitFor(() => expect(preview).toBeEnabled());
-    fireEvent.click(preview);
     expect(await screen.findByText(/Pat Presenter: Vegan/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Queue This Summary to Slack" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Queue This Summary to Slack" }));
 
     await waitFor(() =>
       expect(apiMock.queueRehearsalSummaries).toHaveBeenCalledWith(

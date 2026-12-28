@@ -1,3 +1,4 @@
+import { useResource } from "../../hooks/useResource";
 import { faPlus, faUsers } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
@@ -25,7 +26,6 @@ import {
   patchPresenter,
   patchSession,
   queueRehearsalSummaries,
-  RehearsalSummaryRecord,
   SessionRecord
 } from "../../lib/api";
 import {
@@ -51,7 +51,8 @@ function formFor(session?: SessionRecord) {
     isVirtual: session?.isVirtual ?? false,
     meetingUrl: session?.meetingUrl ?? "",
     presenterRsvpDeadline: dayKey(session?.presenterRsvpDeadline),
-    notes: session?.notes ?? ""
+    notes: session?.notes ?? "",
+    rsvpEnabled: session?.rsvpEnabled !== false
   };
 }
 
@@ -59,23 +60,23 @@ type Form = ReturnType<typeof formFor>;
 
 export default function SessionsTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, nameFor, reload } = useEventContext();
+  const { eventId, dashboard, nameFor, reload, users } = useEventContext();
   const { busy, run } = useAction();
   const [form, setForm] = useState<Form | null>(null);
-  const [summaries, setSummaries] = useState<RehearsalSummaryRecord[] | null>(null);
+  // The server writes these, so they read the same here as in Slack. Reloaded when answers change.
+  const summaries = useResource(
+    () => getRehearsalSummaries({ ...api, eventId }),
+    JSON.stringify([dashboard.sessions, dashboard.presenters, dashboard.organizerRsvps])
+  ).data?.summaries;
   const set = (change: Partial<Form>) =>
     setForm((current) => (current ? { ...current, ...change } : current));
 
-  const rehearsalSessions = dashboard.sessions.filter((s) => s.kind.startsWith("rehearsal"));
-  const attending = dashboard.presenters.filter((presenter) =>
-    rehearsalSessions.some((s) => presenter.rsvpBySession?.[s.sessionId] === "yes")
-  );
-  const dietary = attending.reduce<Record<string, number>>((counts, presenter) => {
-    const key = presenter.dietaryRestrictions?.trim() || "none listed";
-    counts[key] = (counts[key] ?? 0) + 1;
-    return counts;
-  }, {});
   const mainSession = dashboard.sessions.find((s) => s.kind === "event");
+  const organizerRsvps = dashboard.organizerRsvps ?? [];
+  const rsvpSessions = dashboard.rsvpSessions ?? dashboard.sessions;
+  const confirmed = dashboard.presenters.filter((p) => p.pipelineStatus === "confirmed");
+  const dietaryFor = (userId: string, fallback?: string) =>
+    (users.find((user) => user.userId === userId)?.dietaryRestrictions ?? fallback) || "—";
 
   const queue = (sessionId?: string) =>
     void run(async () => {
@@ -100,7 +101,8 @@ export default function SessionsTab() {
         isVirtual: fields.isVirtual,
         meetingUrl: fields.meetingUrl || undefined,
         presenterRsvpDeadline: fromDateInput(fields.presenterRsvpDeadline) || undefined,
-        notes: fields.notes || undefined
+        notes: fields.notes || undefined,
+        rsvpEnabled: fields.rsvpEnabled
       };
 
       if (sessionId) {
@@ -158,32 +160,26 @@ export default function SessionsTab() {
       </Panel>
 
       <Panel title="Rehearsal logistics">
-        {rehearsalSessions.length === 0 ? (
-          <Text>No rehearsal sessions scheduled yet.</Text>
+        {rsvpSessions.length === 0 ? (
+          <Text>No sessions are collecting RSVPs.</Text>
         ) : (
           <>
-            <Text>Attending at least one rehearsal: {attending.length}</Text>
-            <Text className="mb-4">
-              Dietary rollup:{" "}
-              {Object.entries(dietary)
-                .map(([name, count]) => `${name} (${count})`)
-                .join(", ") || "—"}
-            </Text>
             <Table>
               <TableHead>
                 <TableRow>
-                  <TableHeader>Presenter</TableHeader>
-                  {rehearsalSessions.map((session) => (
+                  <TableHeader>Person</TableHeader>
+                  {rsvpSessions.map((session) => (
                     <TableHeader key={session.sessionId}>{label(session.kind)}</TableHeader>
                   ))}
                   <TableHeader>Dietary</TableHeader>
+                  <TableHeader>Notes</TableHeader>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {dashboard.presenters.map((presenter) => (
+                {confirmed.map((presenter) => (
                   <TableRow key={presenter.userId}>
                     <TableCell>{nameFor(presenter.userId)}</TableCell>
-                    {rehearsalSessions.map((session) => (
+                    {rsvpSessions.map((session) => (
                       <TableCell key={session.sessionId}>
                         <Select
                           aria-label={`${label(session.kind)} RSVP for ${nameFor(presenter.userId)}`}
@@ -216,28 +212,35 @@ export default function SessionsTab() {
                         </Select>
                       </TableCell>
                     ))}
-                    <TableCell>{presenter.dietaryRestrictions ?? "—"}</TableCell>
+                    <TableCell>
+                      {dietaryFor(presenter.userId, presenter.dietaryRestrictions)}
+                    </TableCell>
+                    <TableCell>{presenter.rsvpNotes ?? "—"}</TableCell>
                   </TableRow>
                 ))}
+                {organizerRsvps
+                  .filter((r) => !confirmed.some((p) => p.userId === r.userId))
+                  .map((response) => (
+                    <TableRow key={response.userId}>
+                      <TableCell>{nameFor(response.userId)} (organizer)</TableCell>
+                      {rsvpSessions.map((session) => (
+                        <TableCell key={session.sessionId}>
+                          {label(response.rsvpBySession[session.sessionId] || "—")}
+                        </TableCell>
+                      ))}
+                      <TableCell>
+                        {dietaryFor(response.userId, response.dietaryRestrictions)}
+                      </TableCell>
+                      <TableCell>{response.rsvpNotes ?? "—"}</TableCell>
+                    </TableRow>
+                  ))}
               </TableBody>
             </Table>
 
             <Subheading level={3} className="mt-8 mb-3">
-              Slack summaries
+              RSVP summaries
             </Subheading>
             <div className="flex flex-wrap gap-2">
-              <Button
-                outline
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    const response = await getRehearsalSummaries({ ...api, eventId });
-                    setSummaries(response.summaries);
-                  })
-                }
-              >
-                Preview Rehearsal Summaries
-              </Button>
               <Button outline disabled={busy} onClick={() => queue()}>
                 Queue All to Slack
               </Button>
@@ -250,11 +253,6 @@ export default function SessionsTab() {
                 key={summary.sessionId}
                 className="mt-4 rounded-lg bg-zinc-950/2.5 p-4 dark:bg-white/5"
               >
-                <Text>
-                  {label(summary.kind)} on {formatDateTime(summary.date)}: yes {summary.counts.yes},
-                  maybe {summary.counts.maybe}, no {summary.counts.no}, pending{" "}
-                  {summary.counts.pending}
-                </Text>
                 <pre className="my-3 overflow-x-auto text-xs whitespace-pre-wrap">
                   {summary.message}
                 </pre>
@@ -339,9 +337,16 @@ export default function SessionsTab() {
                 onChange={(e) => set({ meetingUrl: e.target.value })}
               />
             </Field>
-            {form.kind.startsWith("rehearsal") ? (
+            <CheckboxField>
+              <Checkbox
+                checked={form.rsvpEnabled}
+                onChange={(rsvpEnabled) => set({ rsvpEnabled })}
+              />
+              <Label>RSVP</Label>
+            </CheckboxField>
+            {form.rsvpEnabled ? (
               <Field>
-                <Label>Presenter RSVP task due date</Label>
+                <Label>RSVP due date (optional)</Label>
                 <Input
                   type="date"
                   value={form.presenterRsvpDeadline}

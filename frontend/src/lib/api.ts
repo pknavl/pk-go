@@ -105,6 +105,7 @@ export interface PresenterOnEventRecord {
   internalNotes?: string;
   dietaryRestrictions?: string;
   rsvpBySession?: Record<string, string>;
+  rsvpNotes?: string;
   mailingListPreferences?: {
     general?: boolean;
     presenterAlumni?: boolean;
@@ -152,6 +153,14 @@ export interface EventDashboard {
   sessions: SessionRecord[];
   presenters: PresenterOnEventRecord[];
   tasks: TaskRecord[];
+  /** Includes the event night, whether or not it has a session of its own. */
+  rsvpSessions?: SessionRecord[];
+  organizerRsvps?: Array<{
+    userId: string;
+    rsvpBySession: Record<string, string>;
+    dietaryRestrictions?: string;
+    rsvpNotes?: string;
+  }>;
   presenterCounts: Record<string, number>;
   taskCounts: Record<string, number>;
 }
@@ -173,6 +182,7 @@ export interface SessionRecord {
   isVirtual?: boolean;
   meetingUrl?: string;
   presenterRsvpDeadline?: string;
+  rsvpEnabled?: boolean;
   googleCalendarEventId?: string;
   notes?: string;
   createdAt: string;
@@ -712,6 +722,33 @@ export function listPresenterMeEvents(input: { baseUrl: string; token: string })
   }>({
     ...input,
     path: "/v1/presenter/me/events"
+  });
+}
+
+export interface MyRsvp {
+  sessions: SessionRecord[];
+  rsvpBySession: Record<string, string>;
+  rsvpNotes?: string;
+}
+
+export function getMyRsvp(input: { baseUrl: string; token: string; eventId: string }) {
+  return request<{ ok: true; rsvp: MyRsvp }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/rsvp`
+  });
+}
+
+export function putMyRsvp(input: {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  body: Omit<MyRsvp, "sessions">;
+}) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `/v1/events/${input.eventId}/rsvp`,
+    method: "PUT",
+    body: input.body
   });
 }
 

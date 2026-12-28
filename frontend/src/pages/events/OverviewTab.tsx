@@ -30,8 +30,10 @@ function Counts({ title, counts }: { title: string; counts: Record<string, numbe
 
 export default function OverviewTab() {
   const { eventId, dashboard, organizerIds, nameFor, reload } = useEventContext();
-  const attending = dashboard.presenters.filter((presenter) =>
-    Object.values(presenter.rsvpBySession ?? {}).includes("yes")
+  const attending = dashboard.presenters.filter(
+    (presenter) =>
+      presenter.pipelineStatus === "confirmed" &&
+      Object.values(presenter.rsvpBySession ?? {}).includes("yes")
   ).length;
 
   return (

@@ -11,6 +11,8 @@ export interface TaskFilters {
   search: string;
 }
 
+export const rsvpTemplateId = "presenter-rsvp-rehearsals";
+
 /** Never done, and no longer worth doing. */
 export function isExpired(task: TaskRecord, now = new Date().toISOString()): boolean {
   return (
