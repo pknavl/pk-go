@@ -30,7 +30,7 @@ import { useWorkspace, Workspace } from "../hooks/useWorkspace";
 import { monthDays, rollUpTasks, TaskRollup } from "../lib/calendar";
 import { dayKey, formatDate, localDayKey } from "../lib/dates";
 import { label } from "../lib/format";
-import { isMine } from "../lib/tasks";
+import { isMine, shownStatus } from "../lib/tasks";
 
 interface Entry {
   key: string;
@@ -251,7 +251,7 @@ function EntryDialog({
                     ? data.nameFor(task.subjectUserId)
                     : task.assigneeIds.map(data.nameFor).join(", ") || "Unassigned"}
                 </span>
-                <StatusBadge status={task.status} />
+                <StatusBadge status={shownStatus(task)} />
                 <TaskActions task={task} onChanged={onChanged} />
               </li>
             ))}

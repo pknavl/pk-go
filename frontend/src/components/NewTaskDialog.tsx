@@ -3,14 +3,21 @@ import { useSignedIn } from "../auth/AuthContext";
 import type { Directory } from "../hooks/useDirectory";
 import { useAction } from "../hooks/useAction";
 import { createEventTask, EventRecord } from "../lib/api";
-import { fromDateInput } from "../lib/dates";
+import { fromDateInput, fromExpiryInput } from "../lib/dates";
 import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
 import { Select } from "./catalyst/select";
 import { Textarea } from "./catalyst/textarea";
 import { FormDialog } from "./ui";
 
-const emptyTask = { eventId: "", title: "", description: "", dueDate: "", assigneeId: "" };
+const emptyTask = {
+  eventId: "",
+  title: "",
+  description: "",
+  dueDate: "",
+  expiresAt: "",
+  assigneeId: ""
+};
 
 export function NewTaskDialog({
   open,
@@ -42,6 +49,7 @@ export function NewTaskDialog({
           title: form.title,
           description: form.description || undefined,
           dueDate: fromDateInput(form.dueDate) || undefined,
+          expiresAt: fromExpiryInput(form.expiresAt) || undefined,
           assigneeIds: form.assigneeId ? [form.assigneeId] : [],
           // Unassigned tasks can be claimed by any organizer.
           assignmentMode: form.assigneeId ? "assigned" : "claimable",
@@ -93,6 +101,14 @@ export function NewTaskDialog({
           type="date"
           value={form.dueDate}
           onChange={(e) => set({ dueDate: e.target.value })}
+        />
+      </Field>
+      <Field>
+        <Label>Expires (optional)</Label>
+        <Input
+          type="date"
+          value={form.expiresAt}
+          onChange={(e) => set({ expiresAt: e.target.value })}
         />
       </Field>
       <Field>

@@ -85,6 +85,8 @@ export default function TasksPage() {
                     onChange={(e) => setFilter("status", e.target.value)}
                   >
                     <option value="open">Open</option>
+                    <option value="overdue">Overdue</option>
+                    <option value="expired">Expired</option>
                     <option value="completed">Completed</option>
                     <option value="dismissed">Dismissed</option>
                     <option value="all">Any status</option>

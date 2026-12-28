@@ -147,7 +147,8 @@ const statusColors: Record<string, BadgeColor> = {
   withdrew: "red",
   cancelled: "red",
   deactivated: "red",
-  dismissed: "zinc"
+  dismissed: "zinc",
+  expired: "zinc"
 };
 
 export function StatusBadge({ status }: { status: string }) {

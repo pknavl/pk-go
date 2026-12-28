@@ -101,6 +101,21 @@ describe("home, tasks and calendar", () => {
     expect(apiMock.dismissTask).toHaveBeenCalled();
   });
 
+  it("files a task past its expiry under Expired, with nothing left to do", async () => {
+    const response = await apiMock.getEventDashboard();
+    const task = { ...response.dashboard.tasks[0]!, expiresAt: "2026-02-01T00:00:00.000Z" };
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: { ...response.dashboard, tasks: [task] as any }
+    });
+    renderApp("/tasks?scope=all");
+
+    expect(await screen.findByText("No tasks match these filters.")).toBeInTheDocument();
+    select("Status", "expired");
+    expect(screen.getByText("1 task(s)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
+  });
+
   it("holds a new user on their profile until they answer about diet", async () => {
     await signInAs([grant("organizer")], { dietaryRestrictions: undefined });
     renderApp("/tasks");

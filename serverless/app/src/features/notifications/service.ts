@@ -502,6 +502,10 @@ export function createNotificationService(repository: AppRepository): Notificati
       let queuedNotificationCount = 0;
 
       for (const task of dueTasks) {
+        if (task.expiresAt && task.expiresAt <= now) {
+          continue;
+        }
+
         let recipients: User[] = [];
         if (task.assigneeIds.length > 0) {
           const users = await Promise.all(

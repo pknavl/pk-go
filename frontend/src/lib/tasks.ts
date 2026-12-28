@@ -1,7 +1,7 @@
 import type { TaskRecord } from "./api";
 import { dayKey, localDayKey } from "./dates";
 
-export type TaskStatusFilter = "open" | "completed" | "dismissed" | "all";
+export type TaskStatusFilter = "open" | "overdue" | "expired" | "completed" | "dismissed" | "all";
 
 export interface TaskFilters {
   scope: "mine" | "available" | "all";
@@ -11,8 +11,21 @@ export interface TaskFilters {
   search: string;
 }
 
+/** Never done, and no longer worth doing. */
+export function isExpired(task: TaskRecord, now = new Date().toISOString()): boolean {
+  return (
+    task.status !== "completed" &&
+    task.status !== "dismissed" &&
+    Boolean(task.expiresAt && task.expiresAt <= now)
+  );
+}
+
 export function isOpen(task: TaskRecord): boolean {
-  return task.status !== "completed" && task.status !== "dismissed";
+  return task.status !== "completed" && task.status !== "dismissed" && !isExpired(task);
+}
+
+export function shownStatus(task: TaskRecord): string {
+  return isExpired(task) ? "expired" : task.status;
 }
 
 export function isMine(task: TaskRecord, userId: string): boolean {
@@ -37,6 +50,21 @@ export function sortByDueDate(tasks: TaskRecord[]): TaskRecord[] {
   );
 }
 
+function hasStatus(task: TaskRecord, status: TaskStatusFilter): boolean {
+  switch (status) {
+    case "all":
+      return true;
+    case "open":
+      return isOpen(task);
+    case "expired":
+      return isExpired(task);
+    case "overdue":
+      return isOverdue(task);
+    default:
+      return task.status === status;
+  }
+}
+
 export function filterTasks(
   tasks: TaskRecord[],
   filters: TaskFilters,
@@ -49,8 +77,7 @@ export function filterTasks(
       (task) =>
         (filters.scope !== "mine" || isMine(task, userId)) &&
         (filters.scope !== "available" || isAvailable(task, userId)) &&
-        (filters.status === "all" ||
-          (filters.status === "open" ? isOpen(task) : task.status === filters.status)) &&
+        hasStatus(task, filters.status) &&
         (!filters.eventId || task.eventId === filters.eventId) &&
         (!filters.assigneeId || task.assigneeIds.includes(filters.assigneeId)) &&
         (!search ||

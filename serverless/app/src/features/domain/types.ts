@@ -219,6 +219,8 @@ export interface TaskRecord {
   eligibleRoles: Role[];
   assignmentMode: TaskAssignmentMode;
   dueDate?: string;
+  /** When the task stops mattering. Unlike an overdue task, an expired one needs no action. */
+  expiresAt?: string;
   reminderPolicy: string;
   status: TaskStatus;
   completedAt?: string;

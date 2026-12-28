@@ -4,7 +4,7 @@ import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
 import { claimTask, completeTask, dismissTask, patchTask, TaskRecord } from "../lib/api";
 import { formatDate } from "../lib/dates";
-import { isAvailable, isMine, isOpen, isOverdue } from "../lib/tasks";
+import { isAvailable, isMine, isOpen, isOverdue, shownStatus } from "../lib/tasks";
 import { Badge } from "./catalyst/badge";
 import { Button } from "./catalyst/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./catalyst/table";
@@ -118,7 +118,7 @@ export function TaskTable({
                 : "Unassigned"}
             </TableCell>
             <TableCell>
-              <StatusBadge status={task.status} />
+              <StatusBadge status={shownStatus(task)} />
             </TableCell>
             <TableCell>
               <TaskActions task={task} onChanged={onChanged} />
