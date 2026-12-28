@@ -1,3 +1,4 @@
+import { isExpired } from "./tasks";
 import type { TaskRecord } from "./api";
 import { dayKey, localDayKey } from "./dates";
 
@@ -18,7 +19,7 @@ export function rollUpTasks(tasks: TaskRecord[], includeCompleted: boolean): Tas
 
   for (const task of tasks) {
     const day = dayKey(task.dueDate);
-    if (!day || task.status === "dismissed") {
+    if (!day || task.status === "dismissed" || isExpired(task)) {
       continue;
     }
 

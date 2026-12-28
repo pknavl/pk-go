@@ -35,6 +35,8 @@ export default function TasksTab() {
         <Label>Status</Label>
         <Select value={status} onChange={(e) => setStatus(e.target.value as TaskStatusFilter)}>
           <option value="open">Open</option>
+          <option value="overdue">Overdue</option>
+          <option value="expired">Expired</option>
           <option value="completed">Completed</option>
           <option value="dismissed">Dismissed</option>
           <option value="all">Any status</option>

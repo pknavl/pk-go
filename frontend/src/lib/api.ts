@@ -141,6 +141,7 @@ export interface TaskRecord {
   nextReminderAt?: string;
   reminderStepIndex?: number;
   snoozedUntil?: string;
+  expiresAt?: string;
   createdAt: string;
   createdBy: string;
   updatedAt: string;

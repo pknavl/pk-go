@@ -26,6 +26,7 @@ import { grantIdFor, userPk } from "../domain/keys";
 import {
   computeInitialReminderAt,
   computeTaskDueDate,
+  computeTaskExpiry,
   eventTaskTemplates,
   presenterTaskTemplates
 } from "../domain/task-templates";
@@ -961,6 +962,7 @@ async function ensurePresenterTasks(
       eligibleRoles: template.eligibleRoles,
       assignmentMode: template.assignmentMode,
       dueDate: computeTaskDueDate(event, template.dueOffsetDays),
+      expiresAt: computeTaskExpiry(event),
       reminderPolicy: template.reminderPolicy,
       status: "open",
       subjectUserId: presenter.userId,
@@ -1618,6 +1620,7 @@ export function createAppService(
           eligibleRoles: template.eligibleRoles,
           assignmentMode: template.assignmentMode,
           dueDate: computeTaskDueDate(event, template.dueOffsetDays),
+          expiresAt: computeTaskExpiry(event),
           reminderPolicy: template.reminderPolicy,
           status: "open",
           visibility: "eligible_and_organizers",
@@ -2457,6 +2460,7 @@ export function createAppService(
           taskAssignmentModes
         ),
         dueDate,
+        expiresAt: optionalString(payload.expiresAt, "expiresAt"),
         reminderPolicy: optionalString(payload.reminderPolicy, "reminderPolicy") ?? "default",
         status: assertEnumValue(payload.status ?? "open", "status", taskStatuses),
         subjectUserId: optionalString(payload.subjectUserId, "subjectUserId"),
@@ -2655,8 +2659,15 @@ export function createAppService(
         return counts;
       }, {});
 
+      const now = nowIso();
       const taskCounts = tasks.reduce<Record<string, number>>((counts, task) => {
-        counts[task.status] = (counts[task.status] ?? 0) + 1;
+        const expired =
+          task.expiresAt &&
+          task.expiresAt <= now &&
+          task.status !== "completed" &&
+          task.status !== "dismissed";
+        const status = expired ? "expired" : task.status;
+        counts[status] = (counts[status] ?? 0) + 1;
         return counts;
       }, {});
 

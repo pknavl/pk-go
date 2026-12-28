@@ -95,6 +95,11 @@ export function presenterTaskTemplates(): TaskTemplateDefinition[] {
   return taskTemplateDefinitions.filter((template) => template.appliesTo === "presenter_on_event");
 }
 
+/** Templated tasks prepare for an event, so they expire once its day is over. */
+export function computeTaskExpiry(event: EventRecord): string {
+  return addDays(event.date, 1);
+}
+
 export function computeTaskDueDate(event: EventRecord, dueOffsetDays: number): string {
   return addDays(event.date, dueOffsetDays);
 }
