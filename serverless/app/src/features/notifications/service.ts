@@ -1,4 +1,4 @@
-import { participants, rsvpSessions } from "../app/rsvp";
+import { participants, rsvpSessions, sessionStart } from "../app/rsvp";
 import { computeReminderSchedule } from "../domain/task-templates";
 import { makeId } from "../../shared/ids";
 import { nowIso } from "../../shared/time";
@@ -70,7 +70,8 @@ async function queueNotifications(input: {
   repository: AppRepository;
   users: User[];
   notificationType: string;
-  task: TaskRecord;
+  /** What the notification is about. An event reminder has no task. */
+  task: { taskId?: string; eventId: string };
   message: string;
   allowedChannels?: NotificationChannel[];
   dedupeKey?: string;
@@ -285,7 +286,18 @@ async function queueRehearsalSummary(input: {
   return afterCounts.reduce((sum, count, index) => sum + (count - (beforeCounts[index] ?? 0)), 0);
 }
 
+/** The organization is in Asheville. A bare date is stored as midnight or noon UTC and read back so. */
+function formatWhen(value: string): string {
+  const dateOnly = /^\d{4}-\d{2}-\d{2}(T(00|12):00:00(\.000)?Z)?$/.test(value);
+  return new Intl.DateTimeFormat("en-US", {
+    dateStyle: "full",
+    ...(dateOnly ? { timeZone: "UTC" } : { timeStyle: "short", timeZone: "America/New_York" })
+  }).format(new Date(value));
+}
+
 export interface NotificationService {
+  /** Reminds people the day before each gathering, unless they have said they aren't going. */
+  dispatchEventReminders(now?: string): Promise<{ queuedNotificationCount: number }>;
   queueAssignmentNotifications(context: AppRequestContext, task: TaskRecord): Promise<void>;
   queuePresenterSubmissionNotifications(
     context: AppRequestContext,
@@ -530,6 +542,58 @@ export function createNotificationService(repository: AppRepository): Notificati
         processedTaskCount: dueTasks.length,
         queuedNotificationCount
       };
+    },
+
+    async dispatchEventReminders(now = nowIso()) {
+      const dayAhead = new Date(Date.parse(now) + 24 * 60 * 60 * 1000).toISOString();
+      let queuedNotificationCount = 0;
+
+      for (const event of await repository.listEvents()) {
+        if (event.archivedAt || event.status === "cancelled") {
+          continue;
+        }
+
+        const soon = rsvpSessions(await repository.listSessionsForEvent(event.eventId)).filter(
+          (session) => sessionStart(session) > now && sessionStart(session) <= dayAhead
+        );
+        if (soon.length === 0) {
+          continue;
+        }
+
+        const people = await participants(repository, event.eventId);
+        const users = (await repository.listUsers()).filter((user) => user.status === "active");
+
+        for (const session of soon) {
+          const recipients = users.filter((user) => {
+            const person = people.get(user.userId);
+            const answer = (person?.rsvps as Record<string, string> | undefined)?.[
+              session.sessionId
+            ];
+            return person !== undefined && answer !== "no";
+          });
+          const name =
+            session.kind === "event"
+              ? event.name
+              : `${session.kind.replace(/_/g, " ")} for ${event.name}`;
+
+          for (const user of recipients) {
+            const before = (await repository.listNotificationsForUser(user.userId)).length;
+            await queueNotifications({
+              repository,
+              users: [user],
+              notificationType: "event_reminder",
+              task: { eventId: event.eventId },
+              message: `Reminder: ${name}, ${formatWhen(session.date)}`,
+              // The date is part of the key, so a rescheduled gathering is announced again.
+              dedupeKey: `event-reminder:${session.sessionId}:${session.date}`
+            });
+            queuedNotificationCount +=
+              (await repository.listNotificationsForUser(user.userId)).length - before;
+          }
+        }
+      }
+
+      return { queuedNotificationCount };
     },
 
     async dispatchUpcomingRehearsalSummaries(now = nowIso()) {

@@ -10,9 +10,10 @@ export async function processRemindersHandler() {
   // First, so that reminders go out for up-to-date tasks.
   await refreshRsvpTasks(appRepository);
 
-  const [reminders, rehearsalSummaries] = await Promise.all([
+  const [reminders, rehearsalSummaries, eventReminders] = await Promise.all([
     notificationService.dispatchDueReminders(),
-    notificationService.dispatchUpcomingRehearsalSummaries()
+    notificationService.dispatchUpcomingRehearsalSummaries(),
+    notificationService.dispatchEventReminders()
   ]);
 
   const delivery = await deliveryService.deliverQueuedNotifications();
@@ -26,6 +27,7 @@ export async function processRemindersHandler() {
       ok: true,
       processedTaskCount: reminders.processedTaskCount,
       queuedReminderNotificationCount: reminders.queuedNotificationCount,
+      queuedEventReminderNotificationCount: eventReminders.queuedNotificationCount,
       processedRehearsalSessionCount: rehearsalSummaries.processedSessionCount,
       queuedRehearsalNotificationCount: rehearsalSummaries.queuedNotificationCount,
       deliveryProcessedCount: delivery.processedCount,

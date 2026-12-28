@@ -21,6 +21,7 @@ const notificationSubjects: Record<string, string> = {
   task_reminder: "PechaKucha Night: task reminder",
   task_overdue: "PechaKucha Night: task overdue",
   presenter_submission_complete: "PechaKucha Night: presenter submission",
+  event_reminder: "PechaKucha Night: event reminder",
   rehearsal_summary: "PechaKucha Night: rehearsal summary",
   presentation_template_ready: "PechaKucha Night: your presentation template is ready"
 };
