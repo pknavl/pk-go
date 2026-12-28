@@ -407,7 +407,7 @@ describe("presenter self-service", () => {
     expect(screen.queryByRole("link", { name: "Go to section" })).not.toBeInTheDocument();
   });
 
-  it("saves event materials and RSVPs", async () => {
+  it("saves event materials", async () => {
     renderApp("/presentations");
     await heading("Presenter profile");
     type("Display Name for Event Materials", "Alex on Stage");
@@ -415,7 +415,6 @@ describe("presenter self-service", () => {
     type("Headshot URL", "https://example.org/new-headshot.jpg");
     type("Alternate Presentation Upload URL", "https://example.org/deck.pdf");
     fireEvent.click(screen.getByRole("checkbox", { name: "Join the general mailing list" }));
-    type(/Rehearsal 1/, "maybe");
     await press("Save Presenter Updates");
 
     await waitFor(() =>
@@ -430,10 +429,29 @@ describe("presenter self-service", () => {
             socialLinks: { instagram: "alexpkn", bluesky: "", linkedin: "", website: "" },
             presentationUploadUrl: "https://example.org/upload",
             externalPresentationUrl: "https://example.org/deck.pdf",
-            rsvpBySession: { "session-1": "maybe" },
-            rsvpNotes: "",
             mailingListPreferences: { general: true, presenterAlumni: false },
             videoProofApproved: false
+          }
+        })
+      )
+    );
+  });
+
+  it("opens the RSVP page from its task and saves the answers", async () => {
+    renderApp("/presentations");
+    fireEvent.click(await screen.findByRole("link", { name: "Open RSVP" }));
+    await heading("RSVP");
+    fireEvent.click(await screen.findByRole("radio", { name: "Maybe" }));
+    type("Note for organizers about rehearsal 1", "Arriving late");
+    await press("Save");
+
+    await waitFor(() =>
+      expect(apiMock.putMyRsvp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventId: "event-1",
+          body: {
+            rsvpBySession: { "session-1": "maybe" },
+            rsvpNotesBySession: { "session-1": "Arriving late" }
           }
         })
       )

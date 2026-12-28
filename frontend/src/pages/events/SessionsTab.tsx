@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
-import { Field, Label } from "../../components/catalyst/fieldset";
+import { ErrorMessage, Field, Label } from "../../components/catalyst/fieldset";
 import { Subheading } from "../../components/catalyst/heading";
 import { Input } from "../../components/catalyst/input";
 import { Select } from "../../components/catalyst/select";
@@ -19,13 +19,16 @@ import {
 import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
 import { EmptyState, FormDialog, Icon, Panel } from "../../components/ui";
+import { TimeSelect } from "../../components/TimeSelect";
 import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
 import {
   createSession,
+  deleteSession,
   getRehearsalSummaries,
   patchPresenter,
   patchSession,
+  putMyRsvp,
   queueRehearsalSummaries,
   SessionRecord
 } from "../../lib/api";
@@ -34,6 +37,7 @@ import {
   formatDateTime,
   fromDateInput,
   fromDateTimeInput,
+  isDateOnly,
   toDateTimeInput
 } from "../../lib/dates";
 import { label } from "../../lib/format";
@@ -42,11 +46,15 @@ import { useEventContext } from "./context";
 const kinds = ["rehearsal_1", "rehearsal_2", "rehearsal_3", "event", "debrief", "custom"];
 
 function formFor(session?: SessionRecord) {
+  // Older sessions kept their time only in the date.
+  const dateTime =
+    session?.date && !isDateOnly(session.date) ? toDateTimeInput(session.date).slice(11) : "";
+
   return {
     sessionId: session?.sessionId ?? "",
     kind: session?.kind ?? "rehearsal_1",
-    date: toDateTimeInput(session?.date),
-    startTime: session?.startTime ?? "",
+    date: dayKey(session?.date),
+    startTime: session?.startTime ?? dateTime,
     endTime: session?.endTime ?? "",
     venueOverride: session?.venueOverride ?? "",
     isVirtual: session?.isVirtual ?? false,
@@ -60,7 +68,7 @@ function formFor(session?: SessionRecord) {
 type Form = ReturnType<typeof formFor>;
 
 export default function SessionsTab() {
-  const { api } = useSignedIn();
+  const { me, api } = useSignedIn();
   const { eventId, dashboard, nameFor, reload, users } = useEventContext();
   const { busy, run } = useAction();
   const [form, setForm] = useState<Form | null>(null);
@@ -69,6 +77,7 @@ export default function SessionsTab() {
     () => getRehearsalSummaries({ ...api, eventId }),
     JSON.stringify([dashboard.sessions, dashboard.presenters, dashboard.organizerRsvps])
   ).data?.summaries;
+  const [deleting, setDeleting] = useState<SessionRecord | null>(null);
   const set = (change: Partial<Form>) =>
     setForm((current) => (current ? { ...current, ...change } : current));
 
@@ -76,8 +85,22 @@ export default function SessionsTab() {
   const organizerRsvps = dashboard.organizerRsvps ?? [];
   const rsvpSessions = dashboard.rsvpSessions ?? dashboard.sessions;
   const confirmed = dashboard.presenters.filter((p) => p.pipelineStatus === "confirmed");
+  const myId = me.user.userId;
+  // An organizer who is also presenting answers once, as a presenter.
+  const organizers = organizerRsvps.filter((r) => !confirmed.some((p) => p.userId === r.userId));
+  // You get a row before you've answered, to answer from.
+  if (![...confirmed, ...organizers].some((person) => person.userId === myId)) {
+    organizers.push({ userId: myId, rsvpBySession: {}, rsvpNotesBySession: {} });
+  }
   const dietaryFor = (userId: string, fallback?: string) =>
     (users.find((user) => user.userId === userId)?.dietaryRestrictions ?? fallback) || "—";
+
+  const notesFor = (notes: Record<string, string> = {}) =>
+    rsvpSessions
+      .flatMap(({ sessionId, kind }) =>
+        notes[sessionId] ? [`${label(kind)}: ${notes[sessionId]}`] : []
+      )
+      .join("; ") || "—";
 
   const queue = (sessionId?: string) =>
     void run(async () => {
@@ -89,20 +112,61 @@ export default function SessionsTab() {
       return `Queued ${result.queuedNotificationCount} rehearsal summary notification(s) across ${result.processedSessionCount} session(s)`;
     });
 
+  // Both are YYYY-MM-DD, so they compare as text.
+  const deadlineError =
+    form?.rsvpEnabled && form.date && form.presenterRsvpDeadline > form.date
+      ? "RSVP due date can't be after the session date."
+      : "";
+
+  const rsvpSelect = (
+    session: SessionRecord,
+    userId: string,
+    answer: string | undefined,
+    saveAnswer: (value: string) => Promise<unknown>
+  ) => (
+    <Select
+      aria-label={`${label(session.kind)} RSVP for ${nameFor(userId)}`}
+      className="min-w-28"
+      disabled={busy}
+      value={answer ?? ""}
+      onChange={(e) => {
+        const value = e.target.value;
+        void run(async () => {
+          await saveAnswer(value);
+          await reload();
+          return `Updated RSVP for ${nameFor(userId)}`;
+        });
+      }}
+    >
+      <option value="">—</option>
+      <option value="yes">Yes</option>
+      <option value="no">No</option>
+      <option value="maybe">Maybe</option>
+    </Select>
+  );
+
   function submit() {
+    if (deadlineError) {
+      return;
+    }
+
     const draft = form!;
     void run(async () => {
       const { sessionId, ...fields } = draft;
       const body = {
         kind: fields.kind,
-        date: fromDateTimeInput(fields.date),
-        startTime: fields.startTime || undefined,
-        endTime: fields.endTime || undefined,
+        // The start time, when there is one, is also the time of the date.
+        date: fields.startTime
+          ? fromDateTimeInput(`${fields.date}T${fields.startTime}`)
+          : fromDateInput(fields.date),
+        // Blank, not absent, so that a time can be removed.
+        startTime: fields.startTime,
+        endTime: fields.endTime,
         // Blank, not absent, so that an override can be removed.
         venueOverride: fields.venueOverride,
         isVirtual: fields.isVirtual,
         meetingUrl: fields.meetingUrl || undefined,
-        presenterRsvpDeadline: fromDateInput(fields.presenterRsvpDeadline) || undefined,
+        presenterRsvpDeadline: fromDateInput(fields.presenterRsvpDeadline),
         notes: fields.notes || undefined,
         rsvpEnabled: fields.rsvpEnabled
       };
@@ -115,6 +179,16 @@ export default function SessionsTab() {
       setForm(null);
       await reload();
       return sessionId ? "Session updated" : "Session created";
+    });
+  }
+
+  function remove() {
+    const { sessionId } = deleting!;
+    void run(async () => {
+      await deleteSession({ ...api, eventId, sessionId });
+      setDeleting(null);
+      await reload();
+      return "Session deleted";
     });
   }
 
@@ -153,6 +227,12 @@ export default function SessionsTab() {
                     <Button plain onClick={() => setForm(formFor(session))}>
                       Edit
                     </Button>
+                    {/* The event's own session goes only with the event. */}
+                    {session.kind === "event" ? null : (
+                      <Button plain onClick={() => setDeleting(session)}>
+                        Delete
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
@@ -183,59 +263,63 @@ export default function SessionsTab() {
                     <TableCell>{nameFor(presenter.userId)}</TableCell>
                     {rsvpSessions.map((session) => (
                       <TableCell key={session.sessionId}>
-                        <Select
-                          aria-label={`${label(session.kind)} RSVP for ${nameFor(presenter.userId)}`}
-                          className="min-w-28"
-                          disabled={busy}
-                          value={presenter.rsvpBySession?.[session.sessionId] ?? ""}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            void run(async () => {
-                              await patchPresenter({
-                                ...api,
-                                eventId,
-                                userId: presenter.userId,
-                                body: {
-                                  rsvpBySession: {
-                                    ...(presenter.rsvpBySession ?? {}),
-                                    [session.sessionId]: value
+                        {session.kind === "event"
+                          ? "Yes"
+                          : rsvpSelect(
+                              session,
+                              presenter.userId,
+                              presenter.rsvpBySession?.[session.sessionId],
+                              (value) =>
+                                patchPresenter({
+                                  ...api,
+                                  eventId,
+                                  userId: presenter.userId,
+                                  body: {
+                                    rsvpBySession: {
+                                      ...(presenter.rsvpBySession ?? {}),
+                                      [session.sessionId]: value
+                                    }
                                   }
-                                }
-                              });
-                              await reload();
-                              return `Updated RSVP for ${nameFor(presenter.userId)}`;
-                            });
-                          }}
-                        >
-                          <option value="">—</option>
-                          <option value="yes">Yes</option>
-                          <option value="no">No</option>
-                          <option value="maybe">Maybe</option>
-                        </Select>
+                                })
+                            )}
                       </TableCell>
                     ))}
                     <TableCell>
                       {dietaryFor(presenter.userId, presenter.dietaryRestrictions)}
                     </TableCell>
-                    <TableCell>{presenter.rsvpNotes ?? "—"}</TableCell>
+                    <TableCell>{notesFor(presenter.rsvpNotesBySession)}</TableCell>
                   </TableRow>
                 ))}
-                {organizerRsvps
-                  .filter((r) => !confirmed.some((p) => p.userId === r.userId))
-                  .map((response) => (
-                    <TableRow key={response.userId}>
-                      <TableCell>{nameFor(response.userId)} (organizer)</TableCell>
-                      {rsvpSessions.map((session) => (
-                        <TableCell key={session.sessionId}>
-                          {label(response.rsvpBySession[session.sessionId] || "—")}
-                        </TableCell>
-                      ))}
-                      <TableCell>
-                        {dietaryFor(response.userId, response.dietaryRestrictions)}
+                {organizers.map((response) => (
+                  <TableRow key={response.userId}>
+                    <TableCell>{nameFor(response.userId)} (organizer)</TableCell>
+                    {rsvpSessions.map((session) => (
+                      <TableCell key={session.sessionId}>
+                        {response.userId === myId
+                          ? rsvpSelect(
+                              session,
+                              myId,
+                              response.rsvpBySession[session.sessionId],
+                              (value) =>
+                                putMyRsvp({
+                                  ...api,
+                                  eventId,
+                                  // Only what is sent changes, so notes are left alone.
+                                  body: {
+                                    rsvpBySession: { [session.sessionId]: value },
+                                    rsvpNotesBySession: {}
+                                  }
+                                })
+                            )
+                          : label(response.rsvpBySession[session.sessionId] || "—")}
                       </TableCell>
-                      <TableCell>{response.rsvpNotes ?? "—"}</TableCell>
-                    </TableRow>
-                  ))}
+                    ))}
+                    <TableCell>
+                      {dietaryFor(response.userId, response.dietaryRestrictions)}
+                    </TableCell>
+                    <TableCell>{notesFor(response.rsvpNotesBySession)}</TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
 
@@ -268,6 +352,22 @@ export default function SessionsTab() {
       </Panel>
 
       <FormDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title="Delete session"
+        submitLabel="Delete Session"
+        busy={busy}
+        onSubmit={remove}
+      >
+        {deleting ? (
+          <Text>
+            Delete {label(deleting.kind)} on {formatDateTime(deleting.date)}? Its RSVPs will no
+            longer be collected or shown. This can't be undone.
+          </Text>
+        ) : null}
+      </FormDialog>
+
+      <FormDialog
         open={form !== null}
         onClose={() => setForm(null)}
         title={form?.sessionId ? "Edit session" : "Add session"}
@@ -297,7 +397,7 @@ export default function SessionsTab() {
             <Field>
               <Label>Date</Label>
               <Input
-                type="datetime-local"
+                type="date"
                 required
                 value={form.date}
                 onChange={(e) => set({ date: e.target.value })}
@@ -306,19 +406,11 @@ export default function SessionsTab() {
             <div className="grid gap-6 sm:grid-cols-2">
               <Field>
                 <Label>Start time</Label>
-                <Input
-                  type="time"
-                  value={form.startTime}
-                  onChange={(e) => set({ startTime: e.target.value })}
-                />
+                <TimeSelect value={form.startTime} onChange={(startTime) => set({ startTime })} />
               </Field>
               <Field>
                 <Label>End time</Label>
-                <Input
-                  type="time"
-                  value={form.endTime}
-                  onChange={(e) => set({ endTime: e.target.value })}
-                />
+                <TimeSelect value={form.endTime} onChange={(endTime) => set({ endTime })} />
               </Field>
             </div>
             <VenueField
@@ -350,9 +442,11 @@ export default function SessionsTab() {
                 <Label>RSVP due date (optional)</Label>
                 <Input
                   type="date"
+                  invalid={Boolean(deadlineError)}
                   value={form.presenterRsvpDeadline}
                   onChange={(e) => set({ presenterRsvpDeadline: e.target.value })}
                 />
+                {deadlineError ? <ErrorMessage>{deadlineError}</ErrorMessage> : null}
               </Field>
             ) : null}
             <Field>

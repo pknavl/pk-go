@@ -1,5 +1,5 @@
 import type { AppRepository } from "../data/repository";
-import { ensureMainSession } from "./main-session";
+import { ensureMainSession, findMainSession } from "./main-session";
 import { computeReminderSchedule } from "../domain/task-templates";
 import type {
   EventRecord,
@@ -29,20 +29,30 @@ export function rsvpSessions(sessions: SessionRecord[]): SessionRecord[] {
     .sort((left, right) => sessionStart(left).localeCompare(sessionStart(right)));
 }
 
-export async function upcomingRsvpSessions(repository: AppRepository, eventId: string) {
+/** Every gathering that asks for RSVPs, marking those it is too late to answer. */
+export async function datedRsvpSessions(repository: AppRepository, eventId: string) {
   const now = nowIso();
-  return rsvpSessions(await repository.listSessionsForEvent(eventId)).filter(
-    (session) => sessionStart(session) > now
-  );
+  return rsvpSessions(await repository.listSessionsForEvent(eventId)).map((session) => ({
+    ...session,
+    passed: sessionStart(session) <= now
+  }));
 }
 
-/** Confirmed presenters and active organizers, with what each has answered. */
+export async function upcomingRsvpSessions(repository: AppRepository, eventId: string) {
+  return (await datedRsvpSessions(repository, eventId)).filter((session) => !session.passed);
+}
+
+/**
+ * Confirmed presenters and active organizers, with what each has answered. A presenter is
+ * taken to be coming to the event night.
+ */
 export async function participants(repository: AppRepository, eventId: string) {
-  const [presenters, grants, users, responses] = await Promise.all([
+  const [presenters, grants, users, responses, night] = await Promise.all([
     repository.listPresentersForEvent(eventId),
     repository.listAllGrants(),
     repository.listUsers(),
-    repository.listEventRsvps(eventId)
+    repository.listEventRsvps(eventId),
+    findMainSession(repository, eventId)
   ]);
   const answers = new Map<
     string,
@@ -77,7 +87,10 @@ export async function participants(repository: AppRepository, eventId: string) {
       answers.set(presenter.userId, {
         role: "presenter",
         hasAccount: active.has(presenter.userId),
-        rsvps: presenter.rsvpBySession ?? {},
+        rsvps: {
+          ...presenter.rsvpBySession,
+          ...(night ? { [night.sessionId]: "yes" } : {})
+        },
         dietaryRestrictions: profile.get(presenter.userId) ?? presenter.dietaryRestrictions
       });
     }

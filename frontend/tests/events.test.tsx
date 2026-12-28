@@ -208,6 +208,15 @@ describe("event management", () => {
     expect(screen.getByText("Submit your bio")).toBeInTheDocument();
   });
 
+  it("summarizes each rehearsal on the overview", async () => {
+    renderApp("/events/event-1");
+    const panel = within(
+      (await screen.findByRole("heading", { name: "Rehearsal 1" })).closest("section")!
+    );
+    expect(panel.getByText("Pat Presenter: Vegetarian")).toBeInTheDocument();
+    expect(screen.queryByText("Task totals")).not.toBeInTheDocument();
+  });
+
   it("opens an event from the list and switches sections", async () => {
     renderApp("/events?past=1");
     // Catalyst puts the row's link in every cell; only the first is in the tab order.
@@ -334,7 +343,11 @@ describe("event management", () => {
     await openTab("/sessions");
     fireEvent.click(screen.getByRole("button", { name: "Add session" }));
     const form = await dialog("Add session");
-    type(form, "Date", "2026-08-20T18:00");
+    type(form, "Date", "2026-08-20");
+    const times = within(form.getByLabelText("Start time")).getAllByRole("option");
+    // A blank choice and every quarter hour.
+    expect(times).toHaveLength(97);
+    type(form, "Start time", "18:00");
     type(form, "RSVP due date (optional)", "2026-08-15");
     fireEvent.click(form.getByRole("button", { name: "Create Session" }));
 
@@ -345,6 +358,68 @@ describe("event management", () => {
             date: new Date("2026-08-20T18:00").toISOString(),
             presenterRsvpDeadline: "2026-08-15T12:00:00.000Z"
           })
+        })
+      )
+    );
+  });
+
+  it("rejects an RSVP due date after the session date", async () => {
+    await openTab("/sessions");
+    fireEvent.click(screen.getByRole("button", { name: "Add session" }));
+    const form = await dialog("Add session");
+    type(form, "Date", "2026-08-20");
+    type(form, "RSVP due date (optional)", "2026-08-21");
+    fireEvent.click(form.getByRole("button", { name: "Create Session" }));
+
+    expect(form.getByText("RSVP due date can't be after the session date.")).toBeInTheDocument();
+    expect(apiMock.createSession).not.toHaveBeenCalled();
+
+    type(form, "RSVP due date (optional)", "2026-08-20");
+    fireEvent.click(form.getByRole("button", { name: "Create Session" }));
+    await waitFor(() => expect(apiMock.createSession).toHaveBeenCalled());
+  });
+
+  it("saves a session without a start time as a date alone", async () => {
+    await openTab("/sessions");
+    fireEvent.click(screen.getByRole("button", { name: "Add session" }));
+    const form = await dialog("Add session");
+    type(form, "Date", "2026-08-20");
+    fireEvent.click(form.getByRole("button", { name: "Create Session" }));
+
+    await waitFor(() =>
+      expect(apiMock.createSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ date: "2026-08-20T12:00:00.000Z", startTime: "" })
+        })
+      )
+    );
+  });
+
+  it("deletes a session once confirmed", async () => {
+    await openTab("/sessions");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const confirm = await dialog("Delete session");
+    expect(apiMock.deleteSession).not.toHaveBeenCalled();
+    fireEvent.click(confirm.getByRole("button", { name: "Delete Session" }));
+
+    await waitFor(() =>
+      expect(apiMock.deleteSession).toHaveBeenCalledWith(
+        expect.objectContaining({ eventId: "event-1", sessionId: "session-1" })
+      )
+    );
+  });
+
+  it("lets an organizer answer their own RSVP from the logistics table", async () => {
+    await openTab("/sessions");
+    fireEvent.change(screen.getByLabelText(/^Rehearsal 1 RSVP for Alex/), {
+      target: { value: "maybe" }
+    });
+
+    await waitFor(() =>
+      expect(apiMock.putMyRsvp).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventId: "event-1",
+          body: { rsvpBySession: { "session-1": "maybe" }, rsvpNotesBySession: {} }
         })
       )
     );

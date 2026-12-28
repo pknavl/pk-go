@@ -211,7 +211,7 @@ export interface PresenterOnEvent {
   internalNotes?: string;
   dietaryRestrictions?: string;
   rsvpBySession?: Record<string, string>;
-  rsvpNotes?: string;
+  rsvpNotesBySession?: Record<string, string>;
   mailingListPreferences?: MailingListPreferences;
   videoProofApprovedAt?: string;
   includeInProgram: boolean;
@@ -231,7 +231,7 @@ export interface EventRsvp {
   userId: string;
   rsvpBySession: Record<string, string>;
   dietaryRestrictions?: string;
-  rsvpNotes?: string;
+  rsvpNotesBySession?: Record<string, string>;
   updatedAt: string;
 }
 

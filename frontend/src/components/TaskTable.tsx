@@ -5,7 +5,6 @@ import {
   faHand,
   faListCheck,
   faPencil,
-  faReply,
   faSort,
   faSortDown,
   faSortUp,
@@ -39,7 +38,6 @@ import { Input } from "./catalyst/input";
 import { Link } from "./catalyst/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./catalyst/table";
 import { EditTaskDialog } from "./EditTaskDialog";
-import { RsvpDialog } from "./RsvpDialog";
 import { EmptyState, FormDialog, Icon, StatusBadge } from "./ui";
 
 const snoozeChoices = [
@@ -60,7 +58,6 @@ export function TaskActions({
   const { busy, run } = useAction();
   /** The date being picked as a custom snooze, or null while the picker is closed. */
   const [newDueDate, setNewDueDate] = useState<string | null>(null);
-  const [answering, setAnswering] = useState(false);
   const isRsvp = task.templateId === rsvpTemplateId;
   const canAct = access.isOrganizer || isMine(task, access.userId);
 
@@ -124,9 +121,7 @@ export function TaskActions({
             ? action("Complete", faCheck, () => {
                 void act(() => completeTask({ ...api, taskId }), "Task completed");
               })
-            : task.subjectUserId === access.userId
-              ? action("RSVP", faReply, () => setAnswering(true))
-              : null}
+            : null}
           {canSnooze(task) ? (
             <Dropdown>
               <DropdownButton plain disabled={busy} aria-label="Snooze" title="Snooze">
@@ -156,13 +151,6 @@ export function TaskActions({
             () => void act(() => dismissTask({ ...api, taskId }), "Task dismissed")
           )
         : null}
-      {answering ? (
-        <RsvpDialog
-          eventId={task.eventId}
-          onClose={() => setAnswering(false)}
-          onSaved={onChanged}
-        />
-      ) : null}
       {newDueDate !== null ? (
         <FormDialog
           open
@@ -194,9 +182,11 @@ function TaskLink({ task }: { task: TaskRecord }) {
     ? task.generatorId.split(":")[1]
     : undefined;
   const target =
-    emailFor && access.isOrganizer && isOpen(task)
-      ? { href: `/users/${emailFor}`, text: "Add email" }
-      : undefined;
+    task.targetAnchor === "rsvp" && isMine(task, access.userId)
+      ? { href: `/presentations/${task.eventId}/rsvp`, text: "Open RSVP" }
+      : emailFor && access.isOrganizer && isOpen(task)
+        ? { href: `/users/${emailFor}`, text: "Add email" }
+        : undefined;
 
   return target ? (
     <Link href={target.href} className="text-sm underline">

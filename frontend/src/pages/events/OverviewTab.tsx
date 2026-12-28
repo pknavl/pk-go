@@ -4,6 +4,9 @@ import { TaskTable } from "../../components/TaskTable";
 import { Button } from "../../components/catalyst/button";
 import { Text } from "../../components/catalyst/text";
 import { Panel, StatusBadge } from "../../components/ui";
+import type { SessionRecord } from "../../lib/api";
+import { formatDateTime } from "../../lib/dates";
+import { label } from "../../lib/format";
 import { filterByAudience, isOpen, sortByDueDate, TaskAudience } from "../../lib/tasks";
 import { useEventContext } from "./context";
 
@@ -30,25 +33,135 @@ function Counts({ title, counts }: { title: string; counts: Record<string, numbe
   );
 }
 
+const answers = [
+  { value: "yes", title: "Attending" },
+  { value: "maybe", title: "Maybe" },
+  { value: "no", title: "Not attending" },
+  { value: "", title: "No answer" }
+];
+
+interface Attendee {
+  userId: string;
+  isPresenter: boolean;
+  rsvpBySession?: Record<string, string>;
+  rsvpNotesBySession?: Record<string, string>;
+  dietaryRestrictions?: string;
+}
+
+function Attendance({
+  session,
+  attendees,
+  nameFor
+}: {
+  session: SessionRecord;
+  attendees: Attendee[];
+  nameFor: (userId: string) => string;
+}) {
+  // A presenter is taken to be coming to the event night.
+  const answer = (attendee: Attendee) =>
+    session.kind === "event" && attendee.isPresenter
+      ? "yes"
+      : (attendee.rsvpBySession?.[session.sessionId] ?? "");
+  const lines = (read: (attendee: Attendee) => string | undefined) =>
+    attendees.flatMap((attendee) => {
+      const text = read(attendee)?.trim();
+      return text ? [{ userId: attendee.userId, text }] : [];
+    });
+  const dietary = lines((attendee) =>
+    ["yes", "maybe"].includes(answer(attendee)) ? attendee.dietaryRestrictions : undefined
+  );
+  const notes = lines((attendee) => attendee.rsvpNotesBySession?.[session.sessionId]);
+
+  const list = (title: string, items: typeof dietary) => (
+    <div className="mt-4">
+      <h4 className="text-sm font-semibold">{title}</h4>
+      {items.length === 0 ? (
+        <Text>None.</Text>
+      ) : (
+        <ul>
+          {items.map((item) => (
+            <li key={item.userId}>
+              <Text>
+                {nameFor(item.userId)}: {item.text}
+              </Text>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
+  return (
+    <Panel title={label(session.kind)} description={formatDateTime(session.date)}>
+      <dl className="space-y-2">
+        {answers.map(({ value, title }) => {
+          const names = attendees
+            .filter((attendee) => answer(attendee) === value)
+            .map((attendee) => nameFor(attendee.userId));
+          return (
+            <div key={title}>
+              <dt className="flex items-center justify-between text-sm font-medium">
+                <span>{title}</span>
+                <span>{names.length}</span>
+              </dt>
+              {names.length > 0 ? (
+                <dd>
+                  <Text>{names.join(", ")}</Text>
+                </dd>
+              ) : null}
+            </div>
+          );
+        })}
+      </dl>
+      {list("Dietary restrictions", dietary)}
+      {list("RSVP notes", notes)}
+    </Panel>
+  );
+}
+
 export default function OverviewTab() {
-  const { eventId, dashboard, organizerIds, nameFor, reload } = useEventContext();
+  const { eventId, dashboard, organizerIds, nameFor, reload, users } = useEventContext();
   const [audience, setAudience] = useState<TaskAudience>("all");
-  const attending = dashboard.presenters.filter(
-    (presenter) =>
-      presenter.pipelineStatus === "confirmed" &&
-      Object.values(presenter.rsvpBySession ?? {}).includes("yes")
-  ).length;
+
+  const sessions = dashboard.rsvpSessions ?? dashboard.sessions;
+  // Confirmed presenters and organizers. Someone who is both answers as a presenter.
+  const presenters = dashboard.presenters.filter((p) => p.pipelineStatus === "confirmed");
+  const responses = dashboard.organizerRsvps ?? [];
+  const attendees: Attendee[] = [
+    ...presenters.map((presenter) => ({ ...presenter, isPresenter: true })),
+    ...[...new Set([...organizerIds, ...responses.map((response) => response.userId)])]
+      .filter((userId) => !presenters.some((presenter) => presenter.userId === userId))
+      .map((userId) => ({
+        ...responses.find((response) => response.userId === userId),
+        userId,
+        isPresenter: false
+      }))
+  ].map((attendee) => ({
+    ...attendee,
+    dietaryRestrictions:
+      users.find((user) => user.userId === attendee.userId)?.dietaryRestrictions ??
+      attendee.dietaryRestrictions
+  }));
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Counts title="Presenters" counts={dashboard.presenterCounts} />
-        <Counts title="Task totals" counts={dashboard.taskCounts} />
-        <Panel title="Rehearsal attendance">
-          <p className="text-3xl font-semibold">{attending}</p>
-          <Text>presenter(s) attending at least one</Text>
+      <Counts title="Presenters" counts={dashboard.presenterCounts} />
+      {sessions.length === 0 ? (
+        <Panel title="Attendance">
+          <Text>No sessions are collecting RSVPs.</Text>
         </Panel>
-      </div>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-3">
+          {sessions.map((session) => (
+            <Attendance
+              key={session.sessionId}
+              session={session}
+              attendees={attendees}
+              nameFor={nameFor}
+            />
+          ))}
+        </div>
+      )}
       <Panel
         title="Next tasks"
         actions={

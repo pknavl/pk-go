@@ -236,6 +236,7 @@ describe("home, tasks and calendar", () => {
     const task = {
       ...response.dashboard.tasks[0]!,
       templateId: "presenter-rsvp-rehearsals",
+      targetAnchor: "rsvp",
       subjectUserId: "user-1",
       assigneeIds: ["user-1"]
     };
@@ -245,17 +246,27 @@ describe("home, tasks and calendar", () => {
     });
     renderApp("/tasks");
 
-    fireEvent.click(await screen.findByRole("button", { name: "RSVP" }));
+    const link = await screen.findByRole("link", { name: "Open RSVP" });
     expect(screen.queryByRole("button", { name: "Complete" })).not.toBeInTheDocument();
-    const dialog = within(await screen.findByRole("dialog", { name: "RSVP" }));
-    fireEvent.change(await dialog.findByLabelText(/Rehearsal/), { target: { value: "yes" } });
-    fireEvent.change(dialog.getByLabelText("Notes (optional)"), { target: { value: "Late" } });
-    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    fireEvent.click(link);
+    await heading("RSVP");
+    const answer = within(
+      await screen.findByRole("radiogroup", { name: "Attending rehearsal 1?" })
+    );
+    fireEvent.click(answer.getByRole("radio", { name: "Yes" }));
+    expect(answer.getByRole("radio", { name: "Yes" })).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Note for organizers about rehearsal 1"), {
+      target: { value: "Late" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await screen.findByText("RSVP saved");
     expect(apiMock.putMyRsvp).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: { rsvpBySession: { "session-1": "yes" }, rsvpNotes: "Late" }
+        body: {
+          rsvpBySession: { "session-1": "yes" },
+          rsvpNotesBySession: { "session-1": "Late" }
+        }
       })
     );
   });
@@ -300,13 +311,34 @@ describe("home, tasks and calendar", () => {
     vi.setSystemTime(new Date("2026-09-01T12:00:00"));
     renderApp("/calendar");
     fireEvent.click((await screen.findAllByTitle(/Vol\. 42/))[0]!);
-    fireEvent.click(await screen.findByRole("button", { name: "RSVP" }));
-    const dialog = within(await screen.findByRole("dialog", { name: "RSVP" }));
-    fireEvent.change(await dialog.findByLabelText(/Rehearsal/), { target: { value: "no" } });
-    fireEvent.click(dialog.getByRole("button", { name: "Save" }));
+    fireEvent.click(await screen.findByRole("link", { name: "RSVP" }));
+    await heading("RSVP");
+    const answer = within(
+      await screen.findByRole("radiogroup", { name: "Attending rehearsal 1?" })
+    );
+    fireEvent.click(answer.getByRole("radio", { name: "No" }));
+    expect(answer.getByRole("radio", { name: "No" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await screen.findByText("RSVP saved");
     expect(apiMock.putMyRsvp).toHaveBeenCalled();
+  });
+
+  it("shows when an event starts and ends", async () => {
+    vi.setSystemTime(new Date("2026-09-01T12:00:00"));
+    const response = await apiMock.listEvents();
+    apiMock.listEvents.mockResolvedValue({
+      ...response,
+      events: response.events.map((event) => ({
+        ...event,
+        eventStartTime: "19:30",
+        eventEndTime: "21:30"
+      }))
+    });
+    renderApp("/calendar");
+    fireEvent.click(await screen.findByTitle(/^PechaKucha Night Vol\. 42/));
+
+    expect(await screen.findByRole("dialog")).toHaveTextContent(/7:30\sPM – 9:30\sPM/);
   });
 
   it("shows on the calendar whether the user is going", async () => {
