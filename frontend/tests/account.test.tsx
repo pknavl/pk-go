@@ -31,6 +31,17 @@ describe("profile and settings", () => {
     await signInAs([grant("organizer")]);
   });
 
+  it("says which required fields are missing", async () => {
+    renderApp("/profile");
+    await heading("Profile");
+    type("Display Name", " ");
+    type("Email", "");
+
+    expect(screen.getByText("Display name is required.")).toBeInTheDocument();
+    expect(screen.getByText("Email is required.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled();
+  });
+
   it("saves the display name and phone", async () => {
     await openProfile();
     type("Display Name", "Alex O");
