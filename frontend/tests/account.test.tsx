@@ -1,3 +1,4 @@
+import { defaultAccent } from "../src/lib/appearance";
 import "./support/mocks";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -243,6 +244,49 @@ describe("profile and settings", () => {
     ).toBeInTheDocument();
     await press("Unlink Slack");
     await waitFor(() => expect(apiMock.unlinkSlack).toHaveBeenCalled());
+  });
+
+  it("applies and saves the theme and accent color", async () => {
+    await openSettings();
+    const root = document.documentElement;
+
+    fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    await waitFor(() => expect(root).toHaveClass("dark"));
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: { appearance: { theme: "dark", accentColor: defaultAccent("user-1") } }
+        })
+      )
+    );
+  });
+
+  it("shows each accent's shade for the scheme on screen", async () => {
+    await signInAs([grant("organizer")], {
+      appearance: { theme: "dark", accentColor: "teal" }
+    });
+    await openSettings();
+
+    expect(document.documentElement).toHaveClass("dark");
+    expect(document.documentElement.style.getPropertyValue("--color-accent")).toBe("#2dd4bf");
+    expect(screen.getByRole("radio", { name: "Teal" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Blue" })).toHaveStyle({
+      backgroundColor: "#60a5fa"
+    });
+  });
+
+  it("colors the tab icon to match the accent and scheme", async () => {
+    const icon = document.head.appendChild(document.createElement("link"));
+    icon.rel = "icon";
+    await signInAs([grant("organizer")], {
+      appearance: { theme: "dark", accentColor: "teal" }
+    });
+    await openSettings();
+
+    const svg = decodeURIComponent(icon.getAttribute("href") ?? "");
+    expect(svg).toContain('fill="#2dd4bf"');
+    expect(svg).toContain('fill="#09090b"');
+    icon.remove();
   });
 
   it("changes the password", async () => {
