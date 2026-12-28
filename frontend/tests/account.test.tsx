@@ -328,7 +328,9 @@ describe("profile and settings", () => {
     await waitFor(() =>
       expect(apiMock.patchMe).toHaveBeenCalledWith(
         expect.objectContaining({
-          body: { appearance: { theme: "dark", accentColor: defaultAccent("user-1") } }
+          body: {
+            appearance: { theme: "dark", accentColor: defaultAccent("user-1"), timeFormat: "12h" }
+          }
         })
       )
     );

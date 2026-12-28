@@ -682,7 +682,7 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
     }
 
     if (
-      segments.length === 5 &&
+      segments.length === 4 &&
       segments[0] === "v1" &&
       segments[1] === "events" &&
       segments[3] === "uploads"

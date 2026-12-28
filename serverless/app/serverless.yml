@@ -82,6 +82,8 @@ provider:
             - s3:DeleteObjectVersion
           Resource:
             - arn:aws:s3:::${self:provider.environment.PRESENTER_UPLOADS_BUCKET_NAME}/public/profile-photos/*
+            # Removing a poster deletes all of its sizes.
+            - arn:aws:s3:::${self:provider.environment.PRESENTER_UPLOADS_BUCKET_NAME}/public/presenter-assets/*/poster/*
         - Effect: Allow
           Action:
             - s3:ListBucketVersions

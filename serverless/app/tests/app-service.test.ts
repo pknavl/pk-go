@@ -37,6 +37,7 @@ interface MemoryState {
   sitePages: Map<string, SitePageRecord>;
 }
 
+import { createProfilePhotoStore } from "../src/features/uploads/profile-photos";
 function makeUser(overrides: Partial<User> = {}): User {
   return {
     userId: overrides.userId ?? "user-1",
@@ -1274,6 +1275,7 @@ describe("app service MVP flows", () => {
     } as never);
     const photos = {
       keyFor: () => "key",
+      posterKeyFor: () => undefined,
       copyToHeadshot: vi.fn(async () => "https://uploads.example.org/copy.jpg"),
       erase: vi.fn(async () => {})
     };
@@ -1825,6 +1827,8 @@ describe("app service MVP flows", () => {
 });
 
 describe("events feature", () => {
+  const event = () => new Map([["event-1", makeEvent()]]);
+
   it("files general tasks under no event and lets them be completed", async () => {
     const service = createAppService(createMemoryRepository());
     const { task } = await service.createTask(makeContext(), "general", { title: "Renew domain" });
@@ -1848,6 +1852,57 @@ describe("events feature", () => {
     const { tasks } = await service.listTasks(outsider, "general", {});
 
     expect(tasks.map((task) => task.title)).toEqual(["Bring chairs"]);
+  });
+
+  it("derives the website poster from the poster list and clears it", async () => {
+    const service = createAppService(createMemoryRepository({ events: event() }));
+    const poster = {
+      url: "https://example.org/a.png",
+      slot: "landscape"
+    };
+
+    const saved = await service.patchEvent(makeContext(), "event-1", { posters: [poster] });
+    expect(saved.event.posterImageUrl).toBe(poster.url);
+    expect(saved.event.posterAssetIds).toEqual([saved.event.posters![0]!.posterId]);
+
+    const cleared = await service.patchEvent(makeContext(), "event-1", { posters: [] });
+    expect(cleared.event.posterImageUrl).toBeUndefined();
+    expect(cleared.event.posterAssetIds).toEqual([]);
+  });
+
+  it("deletes every size of a poster that is removed", async () => {
+    const event = makeEvent();
+    const origin = "https://bucket.s3.us-east-2.amazonaws.com/";
+    const folder = `${origin}public/presenter-assets/${event.eventId}/user-1/poster/`;
+    const erased: string[] = [];
+    const store = createProfilePhotoStore("bucket", "us-east-2");
+    const service = createAppService(
+      createMemoryRepository({ events: new Map([[event.eventId, event]]) }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { ...store, erase: async (key) => void erased.push(key.split("/").pop()!) }
+    );
+    const poster = {
+      url: `${folder}1-a.png`,
+      thumbnailUrl: `${folder}2-a-thumbnail.jpg`,
+      webUrl: `${folder}3-a-web.jpg`,
+      slot: "landscape"
+    };
+    const elsewhere = { url: `${origin}public/presenter-assets/other/user-1/poster/4-b.png` };
+
+    const saved = await service.patchEvent(makeContext(), event.eventId, {
+      posters: [poster, elsewhere]
+    });
+    expect(saved.event.posterImageUrl).toBe(poster.webUrl);
+    expect(erased).toEqual([]);
+
+    // Only files under this event's posters are ever deleted.
+    await service.patchEvent(makeContext(), event.eventId, { posters: [] });
+    expect(erased).toEqual(["1-a.png", "2-a-thumbnail.jpg", "3-a-web.jpg"]);
   });
 
   it("rejects a second venue with the same name", async () => {

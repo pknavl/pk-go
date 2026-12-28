@@ -13,12 +13,21 @@ import {
   Theme,
   useScheme
 } from "../../lib/appearance";
+import { TimeFormat } from "../../lib/dates";
 
 const themes: { id: Theme; name: string }[] = [
   { id: "light", name: "Light" },
   { id: "dark", name: "Dark" },
   { id: "system", name: "System" }
 ];
+
+const timeFormats: { id: TimeFormat; name: string }[] = [
+  { id: "12h", name: "12-hour (6:00 PM)" },
+  { id: "24h", name: "24-hour (18:00)" }
+];
+
+const choiceClass =
+  "cursor-default rounded-lg border border-zinc-950/10 px-3 py-1.5 text-sm font-medium data-checked:border-accent data-checked:bg-accent/10 data-checked:text-accent data-focus:outline-2 data-focus:outline-offset-2 data-focus:outline-accent dark:border-white/15";
 
 export function AppearancePanel() {
   const { me, api } = useSignedIn();
@@ -28,11 +37,12 @@ export function AppearancePanel() {
   const saved = me.user.appearance;
   const theme = saved?.theme ?? "system";
   const accentColor = saved?.accentColor ?? defaultAccent(me.user.userId);
+  const timeFormat = saved?.timeFormat ?? "12h";
 
   // Shows the choice at once, and puts the old one back if it cannot be saved.
   const choose = (change: Appearance) =>
     void run(async () => {
-      const next = { theme, accentColor, ...change };
+      const next = { theme, accentColor, timeFormat, ...change };
       saveAppearance(next);
       try {
         await patchMe({ ...api, body: { appearance: next } });
@@ -44,7 +54,7 @@ export function AppearancePanel() {
     });
 
   return (
-    <Panel title="Appearance">
+    <Panel title="Display">
       <Headless.Fieldset disabled={busy} className="space-y-6">
         <Headless.Field>
           <Headless.Label className="text-sm/6 font-medium">Theme</Headless.Label>
@@ -54,11 +64,21 @@ export function AppearancePanel() {
             className="mt-2 flex flex-wrap gap-2"
           >
             {themes.map((option) => (
-              <Headless.Radio
-                key={option.id}
-                value={option.id}
-                className="cursor-default rounded-lg border border-zinc-950/10 px-3 py-1.5 text-sm font-medium data-checked:border-accent data-checked:bg-accent/10 data-checked:text-accent data-focus:outline-2 data-focus:outline-offset-2 data-focus:outline-accent dark:border-white/15"
-              >
+              <Headless.Radio key={option.id} value={option.id} className={choiceClass}>
+                {option.name}
+              </Headless.Radio>
+            ))}
+          </Headless.RadioGroup>
+        </Headless.Field>
+        <Headless.Field>
+          <Headless.Label className="text-sm/6 font-medium">Time format</Headless.Label>
+          <Headless.RadioGroup
+            value={timeFormat}
+            onChange={(value: TimeFormat) => choose({ timeFormat: value })}
+            className="mt-2 flex flex-wrap gap-2"
+          >
+            {timeFormats.map((option) => (
+              <Headless.Radio key={option.id} value={option.id} className={choiceClass}>
                 {option.name}
               </Headless.Radio>
             ))}

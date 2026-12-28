@@ -11,6 +11,7 @@ import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
 import { EventRecord, patchEvent } from "../../lib/api";
 import { dayKey, fromDateInput } from "../../lib/dates";
+import { TimeSelect } from "../../components/TimeSelect";
 import { label } from "../../lib/format";
 
 const statuses: EventRecord["status"][] = [
@@ -71,14 +72,17 @@ export function EditEventDialog({
     }
   }
 
-  const input = (
-    key: "name" | "doorsTime" | "eventStartTime" | "eventEndTime",
-    title: string,
-    type = "text"
-  ) => (
+  const input = (key: "name", title: string) => (
     <Field>
       <Label>{title}</Label>
-      <Input type={type} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+      <Input value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+    </Field>
+  );
+
+  const time = (key: "doorsTime" | "eventStartTime" | "eventEndTime", title: string) => (
+    <Field>
+      <Label>{title}</Label>
+      <TimeSelect value={form[key]} onChange={(value) => set({ [key]: value })} />
     </Field>
   );
 
@@ -131,9 +135,9 @@ export function EditEventDialog({
         onChange={(venueName) => set({ venueName })}
       />
       <div className="grid gap-6 sm:grid-cols-3">
-        {input("doorsTime", "Doors", "time")}
-        {input("eventStartTime", "Start", "time")}
-        {input("eventEndTime", "End", "time")}
+        {time("doorsTime", "Doors")}
+        {time("eventStartTime", "Start")}
+        {time("eventEndTime", "End")}
       </div>
       <Field>
         <Label>Status</Label>

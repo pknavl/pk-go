@@ -49,6 +49,7 @@ import type {
   AuditEntry,
   CommentRecord,
   EventDashboard,
+  EventPoster,
   EventRecord,
   EventRsvp,
   ExpenseRecord,
@@ -73,6 +74,7 @@ import {
   expenseStatuses,
   GENERAL_EVENT_ID,
   grantKinds,
+  posterSlots,
   presenterPipelineStatuses,
   sessionKinds,
   sitePageIds,
@@ -81,6 +83,7 @@ import {
   userStatuses,
   accentColors,
   themes,
+  timeFormats,
   verificationKinds
 } from "../domain/types";
 
@@ -514,7 +517,60 @@ async function syncMailchimpPresenterPreferences(input: {
   };
 }
 
+const MAX_POSTERS = 30;
+
+const websiteImage = (poster: EventPoster | undefined) => poster?.webUrl ?? poster?.url;
+const filesOf = (poster: EventPoster) =>
+  [poster.url, poster.thumbnailUrl, poster.webUrl].filter((url): url is string => Boolean(url));
+
+/** Deletes every size of the posters that are no longer on the event. */
+async function erasePosters(
+  photos: ProfilePhotoStore,
+  before: EventRecord,
+  after: EventPoster[]
+): Promise<void> {
+  // An event from before there was a list has at most the website's image.
+  const previous =
+    before.posters ?? (before.posterImageUrl ? [{ posterId: "", url: before.posterImageUrl }] : []);
+  const kept = new Set(after.flatMap(filesOf));
+  for (const url of previous.flatMap(filesOf).filter((file) => !kept.has(file))) {
+    const key = photos.posterKeyFor(url, before.eventId);
+    if (key) {
+      // The poster is already gone from the event; a file left behind only costs storage.
+      await photos.erase(key).catch((error) => console.warn("Poster file not deleted", error));
+    }
+  }
+}
 const MAX_RSVP_NOTE = 500;
+
+function parsePosters(value: unknown): EventPoster[] {
+  if (!Array.isArray(value) || value.length > MAX_POSTERS) {
+    throw badRequest(
+      "VALIDATION_FAILED",
+      `Field 'posters' must be an array of at most ${MAX_POSTERS} posters`
+    );
+  }
+
+  const taken = new Set<string>();
+  return value.map((entry) => {
+    const poster = optionalRecord(entry, "posters") ?? {};
+    const requested =
+      poster.slot == null ? undefined : assertEnumValue(poster.slot, "posters.slot", posterSlots);
+    // A slot holds one poster; any other becomes an extra.
+    const slot = requested && !taken.has(requested) ? requested : undefined;
+    if (slot) {
+      taken.add(slot);
+    }
+    return {
+      posterId: optionalString(poster.posterId, "posters.posterId") ?? makeId("poster"),
+      url: requireString(poster.url, "posters.url"),
+      thumbnailUrl: optionalString(poster.thumbnailUrl, "posters.thumbnailUrl"),
+      webUrl: optionalString(poster.webUrl, "posters.webUrl"),
+      slot,
+      description: optionalString(poster.description, "posters.description")
+    };
+  });
+}
 
 function parseRsvpNotes(value: unknown): Record<string, string> | undefined {
   const record = optionalRecord(value, "rsvpNotesBySession");
@@ -850,6 +906,9 @@ function appearanceUpdate(current: User, value: unknown): User["appearance"] {
       "appearance.accentColor",
       accentColors
     );
+  }
+  if (requested.timeFormat != null) {
+    next.timeFormat = assertEnumValue(requested.timeFormat, "appearance.timeFormat", timeFormats);
   }
   return next;
 }
@@ -2082,6 +2141,7 @@ export function createAppService(
       requireOrganizer(context);
       const current = await requireEvent(repository, eventId);
       const payload = optionalRecord(body, "body") ?? {};
+      const posters = payload.posters === undefined ? undefined : parsePosters(payload.posters);
       const slug = optionalString(payload.slug, "slug") ?? current.slug;
       if (
         slug !== current.slug &&
@@ -2120,14 +2180,18 @@ export function createAppService(
         mailchimpCampaignId:
           optionalString(payload.mailchimpCampaignId, "mailchimpCampaignId") ??
           current.mailchimpCampaignId,
+        posters: posters ?? current.posters,
         posterAssetIds:
+          posters?.map((poster) => poster.posterId) ??
           optionalArrayOfStrings(payload.posterAssetIds, "posterAssetIds") ??
           current.posterAssetIds,
         publicDescription:
           optionalString(payload.publicDescription, "publicDescription") ??
           current.publicDescription,
-        posterImageUrl:
-          optionalString(payload.posterImageUrl, "posterImageUrl") ?? current.posterImageUrl,
+        // The website's template takes its image from the landscape slot.
+        posterImageUrl: posters
+          ? websiteImage(posters.find((poster) => poster.slot === "landscape"))
+          : (optionalString(payload.posterImageUrl, "posterImageUrl") ?? current.posterImageUrl),
         ticketUrl: optionalString(payload.ticketUrl, "ticketUrl") ?? current.ticketUrl,
         programPublishedAt:
           optionalBoolean(payload.programPublished, "programPublished") != null
@@ -2144,6 +2208,9 @@ export function createAppService(
       };
 
       await repository.saveEvent(updated);
+      if (posters && photos) {
+        await erasePosters(photos, current, posters);
+      }
       await followEvent(repository, current, updated);
       if (updated.date !== current.date) {
         await syncRsvpTasks(repository, context.actor.userId, updated);

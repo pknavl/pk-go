@@ -170,6 +170,7 @@ export function summarizeRehearsalSession(input: {
   session: SessionRecord;
   attendees: Attendees;
   displayNames?: Record<string, string>;
+  timeFormat?: "12h" | "24h";
 }): RehearsalSessionSummary {
   let yes = 0;
   let maybe = 0;
@@ -200,7 +201,7 @@ export function summarizeRehearsalSession(input: {
 
   const message = [
     `${input.session.kind.startsWith("rehearsal") ? "Rehearsal" : "RSVP"} summary: ${input.event.name} / ${input.session.kind}`,
-    `When: ${input.session.date}`,
+    `When: ${formatWhen(input.session.date, input.timeFormat)}`,
     `RSVP: yes ${yes}, maybe ${maybe}, no ${no}, pending ${pending}`,
     `Dietary: ${dietary.length > 0 ? dietary.join("; ") : "none reported"}`
   ].join("\n");
@@ -221,6 +222,7 @@ function buildRehearsalSummaryMessage(input: {
   session: SessionRecord;
   attendees: Attendees;
   displayNames?: Record<string, string>;
+  timeFormat?: "12h" | "24h";
 }): string {
   return summarizeRehearsalSession(input).message;
 }
@@ -264,18 +266,25 @@ async function queueRehearsalSummary(input: {
   const allUsers = await input.repository.listUsers();
   const displayNames = Object.fromEntries(allUsers.map((user) => [user.userId, user.displayName]));
 
-  await queueNotifications({
-    repository: input.repository,
-    users: recipients,
-    notificationType: "rehearsal_summary",
-    task,
-    message: buildRehearsalSummaryMessage({ ...input, displayNames }),
-    allowedChannels: ["slack"],
-    dedupeKey:
-      input.trigger === "daily"
-        ? `rehearsal-summary:${input.session.sessionId}:${isoDay(input.session.date)}`
-        : undefined
-  });
+  // One at a time, because each person reads the time in their own format.
+  for (const user of recipients) {
+    await queueNotifications({
+      repository: input.repository,
+      users: [user],
+      notificationType: "rehearsal_summary",
+      task,
+      message: buildRehearsalSummaryMessage({
+        ...input,
+        displayNames,
+        timeFormat: user.appearance?.timeFormat
+      }),
+      allowedChannels: ["slack"],
+      dedupeKey:
+        input.trigger === "daily"
+          ? `rehearsal-summary:${input.session.sessionId}:${isoDay(input.session.date)}`
+          : undefined
+    });
+  }
 
   const afterCounts = await Promise.all(
     recipients.map((user) =>
@@ -287,11 +296,17 @@ async function queueRehearsalSummary(input: {
 }
 
 /** The organization is in Asheville. A bare date is stored as midnight or noon UTC and read back so. */
-function formatWhen(value: string): string {
+function formatWhen(value: string, timeFormat: "12h" | "24h" | undefined): string {
   const dateOnly = /^\d{4}-\d{2}-\d{2}(T(00|12):00:00(\.000)?Z)?$/.test(value);
   return new Intl.DateTimeFormat("en-US", {
     dateStyle: "full",
-    ...(dateOnly ? { timeZone: "UTC" } : { timeStyle: "short", timeZone: "America/New_York" })
+    ...(dateOnly
+      ? { timeZone: "UTC" }
+      : {
+          timeStyle: "short",
+          hourCycle: timeFormat === "24h" ? "h23" : "h12",
+          timeZone: "America/New_York"
+        })
   }).format(new Date(value));
 }
 
@@ -583,7 +598,7 @@ export function createNotificationService(repository: AppRepository): Notificati
               users: [user],
               notificationType: "event_reminder",
               task: { eventId: event.eventId },
-              message: `Reminder: ${name}, ${formatWhen(session.date)}`,
+              message: `Reminder: ${name}, ${formatWhen(session.date, user.appearance?.timeFormat)}`,
               // The date is part of the key, so a rescheduled gathering is announced again.
               dedupeKey: `event-reminder:${session.sessionId}:${session.date}`
             });

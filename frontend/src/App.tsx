@@ -22,6 +22,7 @@ const PresentersTab = lazy(() => import("./pages/events/PresentersTab"));
 const SessionsTab = lazy(() => import("./pages/events/SessionsTab"));
 const TasksTab = lazy(() => import("./pages/events/TasksTab"));
 const ProgramTab = lazy(() => import("./pages/events/ProgramTab"));
+const MarketingTab = lazy(() => import("./pages/events/MarketingTab"));
 const VenuesPage = lazy(() => import("./pages/events/VenuesPage"));
 const ExpensesPage = lazy(() => import("./pages/ExpensesPage"));
 const SitePage = lazy(() => import("./pages/SitePage"));
@@ -107,6 +108,7 @@ function AppRoutes() {
           <Route path="presenters" element={<PresentersTab />} />
           <Route path="sessions" element={<SessionsTab />} />
           <Route path="tasks" element={<TasksTab />} />
+          <Route path="marketing" element={<MarketingTab />} />
           <Route path="program" element={<ProgramTab />} />
         </Route>
         <Route path="expenses" element={organizerOnly(<ExpensesPage />)} />
