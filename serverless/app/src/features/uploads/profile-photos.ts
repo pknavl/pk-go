@@ -8,6 +8,8 @@ import {
 export interface ProfilePhotoStore {
   /** The storage key, only if the address is a photo this user uploaded. */
   keyFor(url: string, userId: string): string | undefined;
+  /** The storage key, only if the address is a poster uploaded for this event. */
+  posterKeyFor(url: string, eventId: string): string | undefined;
   /** Gives an event its own copy, and returns that copy's address. */
   copyToHeadshot(key: string, userId: string, eventId: string): Promise<string>;
   erase(key: string): Promise<void>;
@@ -26,6 +28,12 @@ export function createProfilePhotoStore(
       const folder = `public/profile-photos/${userId}/`;
       const name = url.startsWith(origin + folder) ? url.slice(origin.length + folder.length) : "";
       return /^[\w.-]+$/.test(name) ? folder + name : undefined;
+    },
+
+    posterKeyFor(url, eventId) {
+      const folder = `public/presenter-assets/${eventId}/`;
+      const path = url.startsWith(origin + folder) ? url.slice(origin.length + folder.length) : "";
+      return /^[\w.-]+\/poster\/[\w.-]+$/.test(path) ? folder + path : undefined;
     },
 
     async copyToHeadshot(key, userId, eventId) {

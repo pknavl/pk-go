@@ -17,7 +17,8 @@ const tabs = [
   { path: "/presenters", name: "Presenters" },
   { path: "/sessions", name: "Sessions & rehearsals" },
   { path: "/tasks", name: "Tasks" },
-  { path: "/program", name: "Public program" }
+  { path: "/marketing", name: "Marketing materials" },
+  { path: "/program", name: "Event program" }
 ];
 
 export default function EventLayout() {

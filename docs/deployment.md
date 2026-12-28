@@ -293,7 +293,8 @@ S3 bucket/CloudFront distribution (prod only).
   - `GET /public/events/{slug}` — event detail with confirmed, include-in-program presenters
 - Content is managed in the admin portal:
   - "Public Site Content" card: sponsors and static pages (publish flag per page)
-  - "Public Program" panel per event: description, ticket URL, poster upload, publish/unpublish
+  - "Event program" tab per event: description, ticket URL, publish/unpublish
+  - "Marketing materials" tab per event: posters, one of which is shown on the website
 - Go-live: the apex Route53 alias record is intentionally disabled in
   `infra/terraform/main/main.tf`; enable it when ready to point the apex domain
   at the new site instead of SquareSpace.

@@ -1,6 +1,8 @@
+import { formatDateTime, formatTime, setTimeFormat } from "../src/lib/dates";
 import { formatPhone, isPhone } from "../src/lib/contact";
+import { assignSlots } from "../src/lib/posters";
 import { clampCrop, initialCrop } from "../src/lib/crop";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { TaskRecord } from "../src/lib/api";
 import { monthDays, rollUpTasks } from "../src/lib/calendar";
 import {
@@ -183,4 +185,28 @@ describe("North American phone numbers", () => {
       expect(isPhone(typed)).toBe(false);
     }
   );
+});
+
+describe("poster file names", () => {
+  it("places the standard versions and leaves unclear ones alone", () => {
+    expect(
+      assignSlots(
+        ["Vol3_Portrait-Poster.png", "vol3 landscape no text.jpg", "square.png"],
+        [undefined]
+      )
+    ).toEqual(["portrait", "landscape_plain", undefined]);
+    expect(assignSlots(["portrait a.png", "portrait b.png"], [])).toEqual([undefined, undefined]);
+    expect(assignSlots(["landscape.png"], ["landscape"])).toEqual([undefined]);
+  });
+});
+
+describe("the chosen time format", () => {
+  afterEach(() => setTimeFormat(undefined));
+
+  it("writes every time as chosen, with 12 hours until then", () => {
+    expect(formatTime("18:00")).toMatch(/^6:00\sPM$/);
+    setTimeFormat("24h");
+    expect(formatTime("18:00")).toBe("18:00");
+    expect(formatDateTime("2027-01-01T23:30:00.000Z")).toMatch(/\d\d:30$/);
+  });
 });

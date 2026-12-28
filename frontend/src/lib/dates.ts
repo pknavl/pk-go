@@ -6,6 +6,23 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}(T((00|12):00:00(\.000)?|23:59:59\.999)Z)?$
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
+export type TimeFormat = "12h" | "24h";
+
+let hourCycle: "h12" | "h23" = "h12";
+
+/** The signed-in person's choice. Every time on screen is written this way. */
+export function setTimeFormat(format: TimeFormat | undefined) {
+  hourCycle = format === "24h" ? "h23" : "h12";
+}
+
+/** A stored HH:mm, such as when doors open. */
+export function formatTime(value: string): string {
+  const date = new Date(`2000-01-01T${value}`);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hourCycle });
+}
+
 export function isDateOnly(value: string): boolean {
   return DATE_ONLY.test(value);
 }
@@ -54,7 +71,7 @@ export function formatDateTime(value: string | undefined): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", hourCycle });
 }
 
 /**

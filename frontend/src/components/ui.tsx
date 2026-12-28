@@ -211,12 +211,15 @@ export function FileField({
   label: text,
   accept,
   onFile,
+  onFiles,
   disabled,
   inputKey
 }: {
   label: string;
   accept: string;
-  onFile: (file: File) => void;
+  onFile?: (file: File) => void;
+  /** Allows choosing several at once. */
+  onFiles?: (files: File[]) => void;
   disabled?: boolean;
   /** Change it to clear the chosen file. */
   inputKey?: number;
@@ -229,10 +232,16 @@ export function FileField({
         data-slot="control"
         type="file"
         accept={accept}
+        multiple={Boolean(onFiles)}
         onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) {
-            onFile(file);
+          const files = Array.from(event.target.files ?? []);
+          if (files.length === 0) {
+            return;
+          }
+          if (onFiles) {
+            onFiles(files);
+          } else {
+            onFile?.(files[0]!);
           }
         }}
         className="block w-full text-sm text-zinc-500 file:mr-4 file:rounded-lg file:border file:border-zinc-950/10 file:bg-transparent file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-zinc-950 dark:file:border-white/15 dark:file:text-white"
@@ -253,9 +262,9 @@ export function Tabs({
   return (
     <nav
       aria-label={name}
-      className="mb-8 overflow-x-auto border-b border-zinc-950/10 dark:border-white/10"
+      className="mb-8 border-b border-zinc-950/10 dark:border-white/10"
     >
-      <ul className="-mb-px flex gap-6">
+      <ul className="-mb-px flex flex-wrap gap-x-6">
         {tabs.map((tab) => (
           <li key={tab.href}>
             <Link

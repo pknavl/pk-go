@@ -1,7 +1,8 @@
 import "./support/mocks";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import apiMock from "./support/apiMock";
+import { resizeImage } from "../src/lib/images";
 import { grant, heading, renderApp, resetMocks, signInAs } from "./support/render";
 
 const type = (scope: ReturnType<typeof within>, label: string | RegExp, value: string) =>
@@ -12,7 +13,8 @@ const dialog = async (name: string | RegExp) => within(await screen.findByRole("
 const tabHeadings = {
   "/presenters": "Presenter roster",
   "/sessions": "Sessions",
-  "/program": "Public program"
+  "/program": "Event program",
+  "/marketing": "Posters"
 };
 
 async function openTab(tab: keyof typeof tabHeadings) {
@@ -26,6 +28,9 @@ async function rosterMenu(presenter: string, item: string | RegExp) {
   fireEvent.click(button);
   fireEvent.click(await screen.findByRole("menuitem", { name: item }));
 }
+
+// jsdom cannot draw, so resizing is stood in for.
+vi.mock("../src/lib/images", () => ({ posterSizes: {}, resizeImage: vi.fn() }));
 
 describe("event management", () => {
   beforeEach(async () => {
@@ -142,6 +147,61 @@ describe("event management", () => {
     );
   });
 
+  it("describes the poster already on the website", async () => {
+    const response = await apiMock.getEventDashboard();
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: {
+        ...response.dashboard,
+        event: { ...response.dashboard.event, posterImageUrl: "https://example.org/p.png" } as any
+      }
+    });
+    apiMock.patchEvent.mockResolvedValue({ ok: true, event: {} } as any);
+    await openTab("/marketing");
+    const slot = within(screen.getByRole("region", { name: "Landscape poster" }));
+    type(slot, "Description", "No text");
+    fireEvent.click(screen.getByRole("button", { name: "Save Descriptions" }));
+
+    await waitFor(() =>
+      expect(apiMock.patchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: {
+            posters: [expect.objectContaining({ description: "No text", slot: "landscape" })]
+          }
+        })
+      )
+    );
+  });
+
+  it("uploads smaller copies of a poster, and asks before deleting it", async () => {
+    vi.mocked(resizeImage).mockImplementation(async (_file, _side, suffix) => {
+      return new File(["small"], `art-${suffix}.jpg`, { type: "image/jpeg" });
+    });
+    apiMock.patchEvent.mockImplementation((async ({ body }: any) => ({
+      ok: true,
+      event: { posters: body.posters }
+    })) as any);
+    await openTab("/marketing");
+    fireEvent.change(screen.getByLabelText("Upload landscape poster"), {
+      target: { files: [new File(["art"], "art.png", { type: "image/png" })] }
+    });
+
+    expect(await screen.findByText("1 poster(s) added")).toBeInTheDocument();
+    expect(apiMock.createPresenterAssetUpload).toHaveBeenCalledTimes(3);
+    const [{ body }] = apiMock.patchEvent.mock.calls[0] as any;
+    expect(body.posters[0]).toHaveProperty("thumbnailUrl");
+    expect(body.posters[0]).toHaveProperty("webUrl");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const confirm = await dialog("Remove poster");
+    fireEvent.click(confirm.getByRole("button", { name: "Delete Poster" }));
+    await waitFor(() =>
+      expect(apiMock.patchEvent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ body: { posters: [] } })
+      )
+    );
+  });
+
   it("edits an event's details", async () => {
     renderApp("/events/event-1");
     fireEvent.click(await screen.findByRole("button", { name: "Edit event" }));
@@ -225,8 +285,8 @@ describe("event management", () => {
     await heading("Next tasks");
     expect(screen.getByText("Set rehearsal dates")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("link", { name: "Public program" }));
-    expect(await heading("Public program")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Event program" }));
+    expect(await heading("Event program")).toBeInTheDocument();
   });
 
   it("shows each presenter's own tasks in their roster row", async () => {
@@ -468,7 +528,7 @@ describe("event management", () => {
     );
   });
 
-  it("saves and publishes the public program", async () => {
+  it("saves and publishes the event program", async () => {
     await openTab("/program");
     fireEvent.change(screen.getByLabelText("Public Description"), {
       target: { value: "Nine speakers, one night" }

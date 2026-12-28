@@ -40,7 +40,7 @@ import {
   resolveAsset,
   SessionRecord
 } from "../lib/api";
-import { formatDate, formatDateTime } from "../lib/dates";
+import { formatDate, formatDateTime, formatTime } from "../lib/dates";
 import { label } from "../lib/format";
 import { uploadPresenterAsset } from "../lib/uploads";
 
@@ -326,7 +326,8 @@ export default function PresentationsPage() {
                 description={`${event.name} · ${formatDate(event.date)} · ${event.venueName}`}
               >
                 <Text>
-                  {event.doorsTime ?? "TBD"} doors, {event.eventStartTime ?? "TBD"} start
+                  {event.doorsTime ? formatTime(event.doorsTime) : "TBD"} doors,{" "}
+                  {event.eventStartTime ? formatTime(event.eventStartTime) : "TBD"} start
                 </Text>
                 <ul className="mt-3 space-y-2 text-sm">
                   {rehearsals(event).map((session) => (

@@ -4,11 +4,10 @@ import { Button } from "../../components/catalyst/button";
 import { Field, FieldGroup, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
 import { Textarea } from "../../components/catalyst/textarea";
-import { FileField, Panel } from "../../components/ui";
+import { Panel } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
 import { patchEvent } from "../../lib/api";
 import { formatDateTime } from "../../lib/dates";
-import { uploadPresenterAsset } from "../../lib/uploads";
 import { useEventContext } from "./context";
 
 export default function ProgramTab() {
@@ -18,8 +17,7 @@ export default function ProgramTab() {
   const { busy, run } = useAction();
   const [draft, setDraft] = useState({
     publicDescription: event.publicDescription ?? "",
-    ticketUrl: event.ticketUrl ?? "",
-    posterImageUrl: event.posterImageUrl ?? ""
+    ticketUrl: event.ticketUrl ?? ""
   });
   const set = (change: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...change }));
 
@@ -32,7 +30,7 @@ export default function ProgramTab() {
 
   return (
     <Panel
-      title="Public program"
+      title="Event program"
       description={`Controls what appears for this event on the website. ${
         event.programPublishedAt
           ? `Published ${formatDateTime(event.programPublishedAt)}.`
@@ -45,10 +43,9 @@ export default function ProgramTab() {
           save(
             {
               publicDescription: draft.publicDescription || undefined,
-              ticketUrl: draft.ticketUrl || undefined,
-              posterImageUrl: draft.posterImageUrl || undefined
+              ticketUrl: draft.ticketUrl || undefined
             },
-            "Public program details saved"
+            "Program details saved"
           );
         }}
       >
@@ -61,36 +58,10 @@ export default function ProgramTab() {
               onChange={(e) => set({ publicDescription: e.target.value })}
             />
           </Field>
-          <div className="grid gap-6 sm:grid-cols-2">
-            <Field>
-              <Label>Ticket URL</Label>
-              <Input value={draft.ticketUrl} onChange={(e) => set({ ticketUrl: e.target.value })} />
-            </Field>
-            <Field>
-              <Label>Poster Image URL</Label>
-              <Input
-                value={draft.posterImageUrl}
-                onChange={(e) => set({ posterImageUrl: e.target.value })}
-              />
-            </Field>
-          </div>
-          <FileField
-            label="Upload Poster"
-            accept="image/*"
-            disabled={busy}
-            onFile={(file) =>
-              void run(async () => {
-                const uploaded = await uploadPresenterAsset({
-                  ...api,
-                  eventId,
-                  assetKind: "poster",
-                  file
-                });
-                set({ posterImageUrl: uploaded.assetUrl });
-                return "Poster uploaded; save program details to apply";
-              })
-            }
-          />
+          <Field>
+            <Label>Ticket URL</Label>
+            <Input value={draft.ticketUrl} onChange={(e) => set({ ticketUrl: e.target.value })} />
+          </Field>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy}>
               Save Program Details

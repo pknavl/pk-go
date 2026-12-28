@@ -30,6 +30,7 @@ export interface UserRecord {
   appearance?: {
     theme?: "light" | "dark" | "system";
     accentColor?: string;
+    timeFormat?: "12h" | "24h";
   };
   slackUserId?: string;
   slackVerifiedAt?: string;
@@ -51,6 +52,18 @@ export interface GrantRecord {
   grantedAt: string;
   grantedBy: string;
   expiresAt?: string;
+}
+
+export type PosterSlot = "portrait" | "portrait_plain" | "landscape" | "landscape_plain";
+
+export interface EventPoster {
+  posterId: string;
+  url: string;
+  thumbnailUrl?: string;
+  webUrl?: string;
+  /** Absent for extras that are not one of the standard versions. */
+  slot?: PosterSlot;
+  description?: string;
 }
 
 export interface VenueRecord {
@@ -86,6 +99,7 @@ export interface EventRecord {
   foodTruckInfo?: string;
   accessibilityNotesOverride?: string;
   posterAssetIds?: string[];
+  posters?: EventPoster[];
   publicDescription?: string;
   posterImageUrl?: string;
   ticketUrl?: string;

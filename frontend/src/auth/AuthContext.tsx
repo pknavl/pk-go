@@ -11,6 +11,7 @@ import {
 import { Access, getAccess } from "../lib/access";
 import { configureAmplify } from "../lib/amplify";
 import { accentFor, saveAppearance } from "../lib/appearance";
+import { setTimeFormat } from "../lib/dates";
 import { CurrentMeResponse, getMe, SESSION_REVOKED_EVENT } from "../lib/api";
 import { getSessionIdentity, logout, SessionIdentity } from "../lib/auth";
 import { getConfig } from "../lib/config";
@@ -41,6 +42,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const appearance = me?.user.appearance;
   const userId = me?.user.userId;
+  // Set while rendering, so that the first screen already uses it.
+  if (userId) {
+    setTimeFormat(appearance?.timeFormat);
+  }
   // Signed out, the last person's choice stays for the sign-in page.
   useEffect(() => {
     if (userId) {

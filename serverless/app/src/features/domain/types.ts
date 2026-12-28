@@ -62,7 +62,10 @@ export const accentColors = [
   "teal"
 ] as const;
 
+export const timeFormats = ["12h", "24h"] as const;
+
 export interface AppearancePreferences {
+  timeFormat?: (typeof timeFormats)[number];
   theme?: (typeof themes)[number];
   accentColor?: (typeof accentColors)[number];
 }
@@ -128,6 +131,23 @@ export interface Grant {
 /** Tasks that belong to no event are filed under this id. */
 export const GENERAL_EVENT_ID = "general";
 
+// The standard versions of a poster. "plain" ones leave the event details off.
+export const posterSlots = ["portrait", "portrait_plain", "landscape", "landscape_plain"] as const;
+
+export type PosterSlot = (typeof posterSlots)[number];
+
+export interface EventPoster {
+  posterId: string;
+  /** The file as uploaded, for download and print. */
+  url: string;
+  /** Smaller copies for the app and the website, where the browser could make them. */
+  thumbnailUrl?: string;
+  webUrl?: string;
+  /** Absent for extras that are not one of the standard versions. */
+  slot?: PosterSlot;
+  description?: string;
+}
+
 export interface VenueRecord {
   venueId: string;
   name: string;
@@ -155,6 +175,7 @@ export interface EventRecord {
   facebookEventId?: string;
   mailchimpCampaignId?: string;
   posterAssetIds?: string[];
+  posters?: EventPoster[];
   publicDescription?: string;
   posterImageUrl?: string;
   ticketUrl?: string;
