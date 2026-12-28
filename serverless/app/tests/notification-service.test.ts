@@ -558,4 +558,34 @@ describe("notification service", () => {
     expect(withFlag.queuedNotificationCount).toBe(1);
     expect(state.notifications[0]?.channel).toBe("slack");
   });
+
+  it("sends each task reminder once and schedules only times still ahead", async () => {
+    const state: State = {
+      users: [makeUser()],
+      grants: [makeGrant()],
+      // Position 0 with a later first reminder, as newly created tasks were stored.
+      tasks: [
+        makeTask({
+          assigneeIds: ["user-1"],
+          dueDate: "2099-03-10T12:00:00.000Z",
+          nextReminderAt: "2099-03-08T12:00:00.000Z",
+          reminderStepIndex: 0
+        })
+      ],
+      notifications: [],
+      events: []
+    };
+    const service = createNotificationService(createRepository(state));
+    const first = state.tasks[0]!;
+
+    await service.dispatchDueReminders("2099-03-08T12:01:00.000Z");
+    expect(state.tasks[0]!.nextReminderAt).toBe("2099-03-10T12:00:00.000Z");
+    const sent = state.notifications.length;
+    expect(sent).toBeGreaterThan(0);
+
+    // As if the run had stopped before saving the task.
+    state.tasks = [first];
+    await service.dispatchDueReminders("2099-03-08T12:06:00.000Z");
+    expect(state.notifications).toHaveLength(sent);
+  });
 });
