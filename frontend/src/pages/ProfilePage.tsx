@@ -44,6 +44,14 @@ export default function ProfilePage() {
   const emailError = emailChanged && !isEmail(email) ? "Enter a valid email address." : "";
   const phoneError = !isAcceptablePhone(form.phone, me.user.phone);
 
+  // Spaces around a value and the way a phone number is typed aren't edits.
+  const dirty =
+    emailChanged ||
+    form.firstName.trim() !== (me.user.firstName ?? "") ||
+    form.lastName.trim() !== (me.user.lastName ?? "") ||
+    form.displayName.trim() !== me.user.displayName ||
+    formatPhone(form.phone.trim()) !== formatPhone(me.user.phone ?? "");
+
   const bind = (key: keyof typeof form) => ({
     value: form[key],
     onChange: (event: { target: { value: string } }) =>
@@ -76,6 +84,8 @@ export default function ProfilePage() {
       });
       setForm((current) => ({
         ...current,
+        // The API may adjust a name that is already taken.
+        displayName: user.displayName ?? current.displayName,
         phone: user.phone ? formatPhone(user.phone) : current.phone
       }));
       await refreshMe();
@@ -214,7 +224,9 @@ export default function ProfilePage() {
               />
               <Button
                 type="submit"
-                disabled={busy || !form.displayName.trim() || Boolean(emailError) || phoneError}
+                disabled={
+                  busy || !dirty || !form.displayName.trim() || Boolean(emailError) || phoneError
+                }
               >
                 Save Profile
               </Button>
