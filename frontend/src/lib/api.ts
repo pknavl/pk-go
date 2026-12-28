@@ -53,6 +53,16 @@ export interface GrantRecord {
   expiresAt?: string;
 }
 
+export interface VenueRecord {
+  venueId: string;
+  name: string;
+  address?: string;
+  notes?: string;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
 export interface EventRecord {
   eventId: string;
   slug: string;
@@ -1154,5 +1164,44 @@ export function changeUserEmail(input: {
     path: `/v1/users/${input.userId}`,
     method: "PATCH",
     body: { email: input.email }
+  });
+}
+
+export function listVenues(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; venues: VenueRecord[] }>({ ...input, path: "/v1/venues" });
+}
+
+export function createVenue(input: {
+  baseUrl: string;
+  token: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; venue: VenueRecord }>({
+    ...input,
+    path: "/v1/venues",
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function patchVenue(input: {
+  baseUrl: string;
+  token: string;
+  venueId: string;
+  body: Record<string, unknown>;
+}) {
+  return request<{ ok: true; venue: VenueRecord }>({
+    ...input,
+    path: `/v1/venues/${input.venueId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function deleteVenue(input: { baseUrl: string; token: string; venueId: string }) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `/v1/venues/${input.venueId}`,
+    method: "DELETE"
   });
 }

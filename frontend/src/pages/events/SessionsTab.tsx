@@ -19,6 +19,7 @@ import {
 import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
 import { EmptyState, FormDialog, Icon, Panel } from "../../components/ui";
+import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
 import {
   createSession,
@@ -97,7 +98,8 @@ export default function SessionsTab() {
         date: fromDateTimeInput(fields.date),
         startTime: fields.startTime || undefined,
         endTime: fields.endTime || undefined,
-        venueOverride: fields.venueOverride || undefined,
+        // Blank, not absent, so that an override can be removed.
+        venueOverride: fields.venueOverride,
         isVirtual: fields.isVirtual,
         meetingUrl: fields.meetingUrl || undefined,
         presenterRsvpDeadline: fromDateInput(fields.presenterRsvpDeadline) || undefined,
@@ -319,13 +321,12 @@ export default function SessionsTab() {
                 />
               </Field>
             </div>
-            <Field>
-              <Label>Venue override</Label>
-              <Input
-                value={form.venueOverride}
-                onChange={(e) => set({ venueOverride: e.target.value })}
-              />
-            </Field>
+            <VenueField
+              label="Venue override"
+              emptyLabel="Same as the event"
+              value={form.venueOverride}
+              onChange={(venueOverride) => set({ venueOverride })}
+            />
             <CheckboxField>
               <Checkbox checked={form.isVirtual} onChange={(isVirtual) => set({ isVirtual })} />
               <Label>Virtual session</Label>

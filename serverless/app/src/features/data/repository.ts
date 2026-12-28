@@ -23,6 +23,7 @@ import {
   sponsorKey,
   taskKey,
   taskLookupKey,
+  venueKey,
   userPk,
   userProfileKey
 } from "../domain/keys";
@@ -39,7 +40,8 @@ import type {
   SitePageRecord,
   SponsorRecord,
   TaskRecord,
-  User
+  User,
+  VenueRecord
 } from "../domain/types";
 import { isoDateSortValue } from "../../shared/time";
 
@@ -163,6 +165,10 @@ export interface AppRepository {
   deleteGrant(userId: string, grantId: string): Promise<void>;
   findEventById(eventId: string): Promise<EventRecord | undefined>;
   listEvents(): Promise<EventRecord[]>;
+  listVenues(): Promise<VenueRecord[]>;
+  findVenueById(venueId: string): Promise<VenueRecord | undefined>;
+  saveVenue(venue: VenueRecord): Promise<void>;
+  deleteVenue(venueId: string): Promise<void>;
   saveEvent(event: EventRecord): Promise<void>;
   findExpenseById(expenseId: string): Promise<ExpenseRecord | undefined>;
   listExpenses(): Promise<ExpenseRecord[]>;
@@ -544,6 +550,35 @@ class DynamoAppRepository implements AppRepository {
       taskId: notification.taskId,
       eventId: notification.eventId
     });
+  }
+
+  async listVenues(): Promise<VenueRecord[]> {
+    const items = await scanAll();
+    return items
+      .filter((item) => item.entityType === "Venue")
+      .map((item) => item.data as VenueRecord)
+      .sort((left, right) => left.name.localeCompare(right.name));
+  }
+
+  async findVenueById(venueId: string): Promise<VenueRecord | undefined> {
+    const key = venueKey(venueId);
+    return decodeData<VenueRecord>(await getTableItem(key.PK, key.SK));
+  }
+
+  async saveVenue(venue: VenueRecord): Promise<void> {
+    const key = venueKey(venue.venueId);
+    await putTableItem({
+      PK: key.PK,
+      SK: key.SK,
+      entityType: "Venue",
+      data: venue,
+      venueId: venue.venueId
+    });
+  }
+
+  async deleteVenue(venueId: string): Promise<void> {
+    const key = venueKey(venueId);
+    await deleteTableItem(key.PK, key.SK);
   }
 
   async listSponsors(): Promise<SponsorRecord[]> {

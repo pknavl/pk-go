@@ -68,6 +68,14 @@ function createRepository(state: State): AppRepository {
     async findEventById() {
       return undefined;
     },
+    async listVenues() {
+      return [];
+    },
+    async findVenueById() {
+      return undefined;
+    },
+    async saveVenue() {},
+    async deleteVenue() {},
     async listEvents() {
       return [];
     },
