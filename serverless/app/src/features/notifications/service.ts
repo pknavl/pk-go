@@ -1,5 +1,6 @@
+import { computeReminderSchedule } from "../domain/task-templates";
 import { makeId } from "../../shared/ids";
-import { addDays, nowIso } from "../../shared/time";
+import { nowIso } from "../../shared/time";
 import { canUseSlack } from "../auth/access";
 import type { AppRepository } from "../data/repository";
 import type {
@@ -14,8 +15,6 @@ import type {
   TaskRecord,
   User
 } from "../domain/types";
-
-const reminderOffsetsInDays = [-7, -2, 0, 1, 3];
 
 function isChannelEnabled(user: User, channel: NotificationChannel): boolean {
   const configured = user.notificationPreferences?.channels?.[channel];
@@ -64,23 +63,6 @@ async function channelsForUser(
   }
 
   return [];
-}
-
-function nextReminderAfter(
-  dueDate: string | undefined,
-  currentStepIndex: number | undefined
-): string | undefined {
-  if (!dueDate) {
-    return undefined;
-  }
-
-  const nextIndex = (currentStepIndex ?? 0) + 1;
-  const offset = reminderOffsetsInDays[nextIndex];
-  if (offset == null) {
-    return undefined;
-  }
-
-  return addDays(dueDate, offset);
 }
 
 async function queueNotifications(input: {
@@ -535,7 +517,9 @@ export function createNotificationService(repository: AppRepository): Notificati
           users: recipients,
           notificationType,
           task,
-          message: `${overdue ? "Overdue" : "Reminder"}: ${task.title}`
+          message: `${overdue ? "Overdue" : "Reminder"}: ${task.title}`,
+          // One per scheduled time, so that a repeated or overlapping run does not send it again.
+          dedupeKey: `task-reminder:${task.taskId}:${task.nextReminderAt}`
         });
 
         const afterCounts = await Promise.all(
@@ -550,8 +534,8 @@ export function createNotificationService(repository: AppRepository): Notificati
 
         await repository.saveTask({
           ...task,
-          reminderStepIndex: (task.reminderStepIndex ?? 0) + 1,
-          nextReminderAt: nextReminderAfter(task.dueDate, task.reminderStepIndex),
+          // Worked out from the clock, so a time that has already passed is never scheduled.
+          ...computeReminderSchedule(task.dueDate, now),
           updatedAt: nowIso()
         });
       }
