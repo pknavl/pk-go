@@ -99,6 +99,9 @@ function createStubRepository(state: {
     },
     async saveVenue() {},
     async deleteVenue() {},
+    async listAllPresenters() {
+      return [];
+    },
     async listEvents() {
       return [...base.events];
     },

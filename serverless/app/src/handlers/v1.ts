@@ -249,6 +249,12 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "contacts") {
+      if (method === "GET") {
+        return ok(await service.listContacts(context));
+      }
+    }
+
     if (segments.length === 2 && segments[0] === "v1" && segments[1] === "events") {
       if (method === "GET") {
         return ok(await service.listEvents(context, queryFor(event)));

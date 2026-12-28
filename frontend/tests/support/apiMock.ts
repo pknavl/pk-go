@@ -475,7 +475,20 @@ const apiMock = {
     venue: { venueId: "venue-2", name: input.body.name }
   })),
   patchVenue: vi.fn(async () => ({ ok: true, venue: { venueId: "venue-1", name: "Eulogy" } })),
-  deleteVenue: vi.fn(async () => ({ ok: true }))
+  deleteVenue: vi.fn(async () => ({ ok: true })),
+  listContacts: vi.fn(async () => ({
+    ok: true,
+    contacts: [
+      {
+        userId: "user-7",
+        name: "Robin Returning",
+        email: "robin@example.org",
+        phone: "+18285550123",
+        status: "contact",
+        history: [{ eventId: "event-0", eventName: "Vol. 41", pipelineStatus: "confirmed" }]
+      }
+    ]
+  }))
 };
 
 export default apiMock;

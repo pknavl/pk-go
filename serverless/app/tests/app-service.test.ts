@@ -193,6 +193,9 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     async deleteVenue(venueId) {
       venues.delete(venueId);
     },
+    async listAllPresenters() {
+      return Array.from(state.presenters.values()).flat();
+    },
     async listEvents() {
       return Array.from(state.events.values());
     },
@@ -1029,7 +1032,7 @@ describe("app service MVP flows", () => {
     expect(identity.enableAccount).toHaveBeenCalledWith(invited, expect.any(Array));
   });
 
-  it("grants presenter access on invitation and syncs identity groups", async () => {
+  it("grants presenter access and sends the invitation on confirmation", async () => {
     const organizer = makeUser();
     const event = makeEvent();
     const presenterUser = makeUser({ userId: "user-2", email: "speaker@example.org" });
@@ -1044,13 +1047,14 @@ describe("app service MVP flows", () => {
     const identity = createIdentityStub();
     const service = createAppService(repository, undefined, identity);
 
-    const result = await service.invitePresenter(
+    const result = await service.patchPresenter(
       makeContext({ actor: organizer }),
       event.eventId,
-      presenterUser.userId
+      presenterUser.userId,
+      { pipelineStatus: "confirmed" }
     );
 
-    expect(result.presenter.pipelineStatus).toBe("invited");
+    expect(result.presenter.pipelineStatus).toBe("confirmed");
     const grants = await repository.listGrantsForUser(presenterUser.userId);
     expect(grants.some((grant) => grant.role === "presenter" && grant.kind === "event")).toBe(true);
     expect(identity.inviteUser).toHaveBeenCalledWith(presenterUser, expect.any(Array));
@@ -1556,7 +1560,7 @@ describe("app service MVP flows", () => {
     expect(stored?.oneDriveTemplateUrl).toBe("https://1drv.ms/share/abc");
   });
 
-  it("defers the template notification until the presenter is invited", async () => {
+  it("defers the template notification until the presenter is confirmed", async () => {
     const organizer = makeUser();
     const event = makeEvent();
     const presenterUser = makeUser({ userId: "user-2", displayName: "Pat Smith" });
@@ -1613,8 +1617,10 @@ describe("app service MVP flows", () => {
     expect(provisioned.notificationQueued).toBe(false);
     expect(queueTemplate).not.toHaveBeenCalled();
 
-    // The invite fast-follows with the template notification.
-    const invited = await service.invitePresenter(context, event.eventId, presenterUser.userId);
+    // Confirmation fast-follows with the template notification.
+    const invited = await service.patchPresenter(context, event.eventId, presenterUser.userId, {
+      pipelineStatus: "confirmed"
+    });
     expect(queueTemplate).toHaveBeenCalledTimes(1);
     expect(invited.presenter.oneDriveTemplateNotifiedAt).toBeTruthy();
 
@@ -1746,6 +1752,58 @@ describe("events feature", () => {
     });
   });
 
+  const people = () =>
+    createMemoryRepository({
+      events: new Map([
+        ["event-1", makeEvent()],
+        ["event-2", makeEvent({ eventId: "event-2", slug: "v43" })]
+      ]),
+      users: new Map([
+        ["user-1", makeUser()],
+        ["user-2", makeUser({ userId: "user-2", displayName: "Pat", status: "contact" })]
+      ]),
+      presenters: new Map([["event-1", [makePresenter()]]])
+    });
+
+  it("lists everyone as a contact and fills in a missing phone", async () => {
+    const repository = people();
+    const service = createAppService(repository);
+
+    const { contacts } = await service.listContacts(makeContext());
+    expect(contacts).toMatchObject([
+      { userId: "user-1", history: [] },
+      { userId: "user-2", status: "contact", history: [{ eventId: "event-1" }] }
+    ]);
+
+    await service.createPresenter(makeContext(), "event-2", {
+      userId: "user-2",
+      phone: "(828) 555-0123"
+    });
+
+    expect(await repository.findUserById("user-2")).toMatchObject({
+      phone: "+18285550123",
+      status: "contact"
+    });
+  });
+
+  it("keeps a new prospect as a contact until they are confirmed", async () => {
+    const repository = people();
+    const service = createAppService(repository);
+
+    const added = await service.createPresenter(makeContext(), "event-2", {
+      email: "new@example.org"
+    });
+    expect(added.user.status).toBe("contact");
+    expect(await repository.listGrantsForUser(added.user.userId)).toEqual([]);
+
+    await service.patchPresenter(makeContext(), "event-2", added.user.userId, {
+      pipelineStatus: "confirmed"
+    });
+
+    expect((await repository.findUserById(added.user.userId))?.status).toBe("active");
+    expect(await repository.listGrantsForUser(added.user.userId)).toHaveLength(1);
+  });
+
   it("renames a venue on every event that uses it", async () => {
     const repository = createMemoryRepository({
       events: new Map([["event-1", makeEvent({ venueName: "The Mule" })]])
@@ -1756,6 +1814,44 @@ describe("events feature", () => {
     await service.patchVenue(makeContext(), venue.venueId, { name: "Devil's Foot" });
 
     expect((await repository.findEventById("event-1"))?.venueName).toBe("Devil's Foot");
+  });
+
+  it("asks for a missing email and sends the invitation once it is added", async () => {
+    const repository = people();
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+
+    const added = await service.createPresenter(makeContext(), "event-2", {
+      displayName: "No Address",
+      pipelineStatus: "confirmed"
+    });
+    const { userId } = added.user;
+    const emailTask = async () =>
+      (await repository.listTasksForEvent("event-2")).find((task) => task.targetAnchor === "email");
+    expect(await emailTask()).toMatchObject({ status: "open" });
+    expect((await repository.findUserById(userId))?.status).toBe("contact");
+    expect(identity.inviteUser).not.toHaveBeenCalled();
+
+    await service.patchUser(makeContext(), userId, { email: "found@example.org" });
+
+    expect((await repository.findUserById(userId))?.status).toBe("active");
+    expect(await emailTask()).toMatchObject({ status: "completed" });
+    expect(identity.inviteUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates no account for a prospective or invited presenter", async () => {
+    const identity = createIdentityStub();
+    const service = createAppService(people(), undefined, identity);
+
+    for (const pipelineStatus of ["prospective", "invited"]) {
+      const added = await service.createPresenter(makeContext(), "event-2", {
+        email: `${pipelineStatus}@example.org`,
+        pipelineStatus
+      });
+      expect(added.user.status).toBe("contact");
+    }
+
+    expect(identity.inviteUser).not.toHaveBeenCalled();
   });
 
   it("moves the due dates that follow the event date when it changes", async () => {

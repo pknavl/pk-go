@@ -3,7 +3,8 @@ export const eventRoles = ["presenter", "emcee", "volunteer"] as const;
 export const allRoles = ["admin", "organizer", "presenter", "emcee", "volunteer"] as const;
 
 export const grantKinds = ["org", "event", "standing"] as const;
-export const userStatuses = ["active", "deactivated", "archived"] as const;
+// A contact is someone on record with no role and no sign-in account.
+export const userStatuses = ["active", "contact", "deactivated", "archived"] as const;
 export const eventStatuses = ["draft", "planned", "in_progress", "completed", "cancelled"] as const;
 export const sessionKinds = [
   "rehearsal_1",

@@ -121,6 +121,27 @@ describe("event management", () => {
     expect(apiMock.createEvent).not.toHaveBeenCalled();
   });
 
+  it("suggests a returning presenter", async () => {
+    apiMock.createPresenter.mockResolvedValue({
+      ok: true,
+      presenter: { pipelineStatus: "prospective" },
+      user: { displayName: "Robin Returning" }
+    } as any);
+    await openTab("/presenters");
+    fireEvent.click(screen.getByRole("button", { name: "Add presenter" }));
+    const form = await dialog("Add presenter");
+    type(form, "Name", "rob");
+    fireEvent.click(await form.findByRole("button", { name: /Robin Returning/ }));
+    expect(form.getByLabelText("Phone number")).toHaveValue("+18285550123");
+    fireEvent.click(form.getByRole("button", { name: "Attach Presenter" }));
+
+    await waitFor(() =>
+      expect(apiMock.createPresenter).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ userId: "user-7" }) })
+      )
+    );
+  });
+
   it("edits an event's details", async () => {
     renderApp("/events/event-1");
     fireEvent.click(await screen.findByRole("button", { name: "Edit event" }));
@@ -134,6 +155,31 @@ describe("event management", () => {
     const { body } = (apiMock.patchEvent.mock.calls[0] as any)[0];
     expect(body).toMatchObject({ venueName: "Eulogy", volumeNumber: null, isVolume: false });
     expect(body.date).toBeUndefined();
+  });
+
+  it("lists contacts with their presentations", async () => {
+    renderApp("/contacts");
+    expect(await screen.findByText("Vol. 41 (Confirmed)")).toBeInTheDocument();
+  });
+
+  it("asks before confirming, and does nothing if cancelled", async () => {
+    await openTab("/presenters");
+    fireEvent.click(screen.getByRole("button", { name: "Add presenter" }));
+    const form = await dialog("Add presenter");
+    type(form, "Name", "Sam Speaker");
+    type(form, "Status", "confirmed");
+    fireEvent.click(form.getByRole("button", { name: "Attach Presenter" }));
+    const confirm = await dialog("Confirm Sam Speaker?");
+    expect(confirm.getByText(/has no email address yet/)).toBeInTheDocument();
+    fireEvent.click(confirm.getByRole("button", { name: "Cancel" }));
+    expect(apiMock.createPresenter).not.toHaveBeenCalled();
+
+    type(form, "Email", "sam@example.org");
+    fireEvent.click(form.getByRole("button", { name: "Attach Presenter" }));
+    const again = await dialog("Confirm Sam Speaker?");
+    expect(again.getByText(/will receive an email invitation/)).toBeInTheDocument();
+    fireEvent.click(again.getByRole("button", { name: "Confirm Presenter" }));
+    await waitFor(() => expect(apiMock.createPresenter).toHaveBeenCalledTimes(1));
   });
 
   it("separates presenter tasks from organizer tasks", async () => {
@@ -201,6 +247,7 @@ describe("event management", () => {
     await openTab("/presenters");
     fireEvent.click(screen.getByRole("button", { name: "Add presenter" }));
     const form = await dialog("Add presenter");
+    type(form, "Name", "New Person");
     type(form, "Email", "new@example.org");
     fireEvent.click(form.getByRole("button", { name: "Attach Presenter" }));
 

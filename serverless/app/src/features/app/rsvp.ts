@@ -46,17 +46,25 @@ export async function participants(repository: AppRepository, eventId: string) {
   ]);
   const answers = new Map<
     string,
-    { role: "presenter" | "organizer"; rsvps: object; dietaryRestrictions?: string }
+    {
+      role: "presenter" | "organizer";
+      /** Contacts have no account to sign in with, so there is nothing to ask of them yet. */
+      hasAccount: boolean;
+      rsvps: object;
+      dietaryRestrictions?: string;
+    }
   >();
   const profile = new Map(users.map((user) => [user.userId, user.dietaryRestrictions]));
 
   const active = new Set(users.filter((u) => u.status === "active").map((u) => u.userId));
+  const deactivated = new Set(users.filter((u) => u.status === "deactivated").map((u) => u.userId));
   for (const grant of grants) {
     const organizer = grant.role === "organizer" || grant.role === "admin";
     if (grant.kind === "org" && organizer && active.has(grant.userId)) {
       const response = responses.find((entry) => entry.userId === grant.userId);
       answers.set(grant.userId, {
         role: "organizer",
+        hasAccount: true,
         rsvps: response?.rsvpBySession ?? {},
         dietaryRestrictions: profile.get(grant.userId) ?? response?.dietaryRestrictions
       });
@@ -65,9 +73,10 @@ export async function participants(repository: AppRepository, eventId: string) {
 
   // An organizer who is also presenting answers once, as a presenter.
   for (const presenter of presenters) {
-    if (isTakingPart(presenter)) {
+    if (isTakingPart(presenter) && !deactivated.has(presenter.userId)) {
       answers.set(presenter.userId, {
         role: "presenter",
+        hasAccount: active.has(presenter.userId),
         rsvps: presenter.rsvpBySession ?? {},
         dietaryRestrictions: profile.get(presenter.userId) ?? presenter.dietaryRestrictions
       });
@@ -121,7 +130,9 @@ export async function syncRsvpTasks(
     (task) => task.templateId === rsvpTemplateId
   );
 
-  const people = await participants(repository, event.eventId);
+  const people = new Map(
+    [...(await participants(repository, event.eventId))].filter(([, person]) => person.hasAccount)
+  );
   // Someone no longer taking part, a presenter who declined for instance, has nothing to answer.
   for (const task of tasks) {
     if (openStatuses.includes(task.status) && !people.has(task.subjectUserId ?? "")) {
