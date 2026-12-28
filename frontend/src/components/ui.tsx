@@ -11,11 +11,11 @@ import {
 import { FontAwesomeIcon, FontAwesomeIconProps } from "@fortawesome/react-fontawesome";
 import * as Headless from "@headlessui/react";
 import clsx from "clsx";
-import { ComponentProps, ReactNode, useId, useState } from "react";
-import { createPortal } from "react-dom";
+import { ComponentProps, ReactNode, useId } from "react";
 import type { Resource } from "../hooks/useResource";
 import { label } from "../lib/format";
 import { Badge } from "./catalyst/badge";
+import { Tip } from "./Tip";
 import { Button } from "./catalyst/button";
 import { Dialog, DialogActions, DialogBody, DialogTitle } from "./catalyst/dialog";
 import { Field, Label } from "./catalyst/fieldset";
@@ -260,10 +260,7 @@ export function Tabs({
   current: string;
 }) {
   return (
-    <nav
-      aria-label={name}
-      className="mb-8 border-b border-zinc-950/10 dark:border-white/10"
-    >
+    <nav aria-label={name} className="mb-8 border-b border-zinc-950/10 dark:border-white/10">
       <ul className="-mb-px flex flex-wrap gap-x-6">
         {tabs.map((tab) => (
           <li key={tab.href}>
@@ -288,44 +285,10 @@ export function Tabs({
 
 /** A question mark that explains something on hover, focus or tap. */
 export function InfoTip({ label: name, children }: { label: string; children: ReactNode }) {
-  const id = useId();
-  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
-  const show = (element: HTMLElement) => {
-    const { bottom, left } = element.getBoundingClientRect();
-    setAt({ top: bottom + 6, left: Math.max(8, Math.min(left, window.innerWidth - 272)) });
-  };
-  const hide = () => setAt(null);
-
   return (
-    <>
-      <button
-        type="button"
-        aria-label={name}
-        aria-describedby={at ? id : undefined}
-        className="cursor-help text-zinc-400"
-        onMouseEnter={(event) => show(event.currentTarget)}
-        onMouseLeave={hide}
-        onFocus={(event) => show(event.currentTarget)}
-        onBlur={hide}
-        onClick={(event) => show(event.currentTarget)}
-      >
-        <FontAwesomeIcon icon={faCircleQuestion} />
-      </button>
-      {at
-        ? // In the body, so that a scrolling table or dialog cannot clip it.
-          createPortal(
-            <span
-              id={id}
-              role="tooltip"
-              style={at}
-              className="pointer-events-none fixed z-100 w-64 rounded-lg bg-zinc-900 px-3 py-2 text-left text-xs/5 font-normal whitespace-normal text-white shadow-lg dark:bg-zinc-700"
-            >
-              {children}
-            </span>,
-            document.body
-          )
-        : null}
-    </>
+    <Tip label={name} content={children} className="cursor-help text-zinc-400">
+      <FontAwesomeIcon icon={faCircleQuestion} />
+    </Tip>
   );
 }
 

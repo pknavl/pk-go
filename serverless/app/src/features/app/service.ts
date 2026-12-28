@@ -1,6 +1,6 @@
 import { conflict, notFound, badRequest, forbidden } from "../../shared/app-error";
 import { makeId } from "../../shared/ids";
-import { addDays, nowIso } from "../../shared/time";
+import { nowIso } from "../../shared/time";
 import {
   assertEnumValue,
   optionalArrayOfStrings,
@@ -19,6 +19,7 @@ import {
 } from "../auth/access";
 import type { IdentityService } from "../auth/identity";
 import type { AppRepository } from "../data/repository";
+import { mailingListTemplateId } from "./mailing-lists";
 import type { MailchimpService } from "../integrations/mailchimp-service";
 import type { OneDriveService } from "../integrations/onedrive-service";
 import type { NotificationService } from "../notifications/service";
@@ -56,7 +57,6 @@ import type {
   ExpenseTransferRecord,
   EventRole,
   Grant,
-  MailingListPreferences,
   PresenterOnEvent,
   Role,
   SessionRecord,
@@ -80,7 +80,6 @@ import {
   sitePageIds,
   taskAssignmentModes,
   taskStatuses,
-  userStatuses,
   accentColors,
   themes,
   timeFormats,
@@ -101,7 +100,8 @@ export interface ContactEntry {
   email?: string;
   phone?: string;
   status: string;
-  history: Array<{ eventId: string; eventName: string; pipelineStatus: string }>;
+  archivedAt?: string;
+  history: Array<{ eventId: string; eventName: string; eventDate: string; outcome: string }>;
 }
 
 export interface AppService {
@@ -144,30 +144,6 @@ export interface AppService {
     userStatus?: string;
     groups: string[];
   }>;
-  disableUserAccount(
-    context: AppRequestContext,
-    userId: string
-  ): Promise<{
-    ok: true;
-    user: User;
-    accountUpdated: boolean;
-    accountExists: boolean;
-    enabled?: boolean;
-    userStatus?: string;
-    groups: string[];
-  }>;
-  enableUserAccount(
-    context: AppRequestContext,
-    userId: string
-  ): Promise<{
-    ok: true;
-    user: User;
-    accountUpdated: boolean;
-    accountExists: boolean;
-    enabled?: boolean;
-    userStatus?: string;
-    groups: string[];
-  }>;
   getUser(
     context: AppRequestContext,
     userId: string
@@ -184,7 +160,9 @@ export interface AppService {
   ): Promise<{ ok: true; grant: Grant }>;
   revokeGrant(context: AppRequestContext, userId: string, grantId: string): Promise<{ ok: true }>;
   deactivateUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
+  reactivateUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
   archiveUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
+  unarchiveUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
   listUserComments(
     context: AppRequestContext,
     userId: string
@@ -265,16 +243,6 @@ export interface AppService {
     eventId: string,
     userId: string
   ): Promise<{ ok: true }>;
-  syncPresenterMailchimp(
-    context: AppRequestContext,
-    eventId: string,
-    userId: string
-  ): Promise<{
-    ok: true;
-    presenter: PresenterOnEvent;
-    configured: boolean;
-    skippedReason?: string;
-  }>;
   reorderPresenters(
     context: AppRequestContext,
     eventId: string,
@@ -426,33 +394,6 @@ function sanitizeSocialLinks(value: unknown): User["socialLinks"] | undefined {
   };
 }
 
-function mergeMailingListPreferences(
-  current: MailingListPreferences | undefined,
-  value: unknown
-): MailingListPreferences | undefined {
-  const record = optionalRecord(value, "mailingListPreferences");
-  if (!record) {
-    return current;
-  }
-
-  const general = optionalBoolean(record.general, "mailingListPreferences.general");
-  const presenterAlumni = optionalBoolean(
-    record.presenterAlumni,
-    "mailingListPreferences.presenterAlumni"
-  );
-
-  if (general == null && presenterAlumni == null) {
-    return current;
-  }
-
-  return {
-    general: general ?? current?.general ?? false,
-    presenterAlumni: presenterAlumni ?? current?.presenterAlumni ?? false,
-    syncedAt: current?.syncedAt,
-    lastError: current?.lastError
-  };
-}
-
 /** Unlike other profile text, a blank is kept: it says there are no restrictions. */
 function dietaryUpdate(current: User, value: unknown): string | undefined {
   return value == null
@@ -477,6 +418,14 @@ function assertRsvpDeadline(session: SessionRecord): void {
   }
 }
 
+function stringList(value: unknown, field: string): string[] {
+  if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string")) {
+    throw badRequest("VALIDATION_FAILED", `Field '${field}' must be a list of strings`);
+  }
+
+  return [...new Set(value as string[])];
+}
+
 function changedSessionIds(
   current: Record<string, string> | undefined,
   next: Record<string, string> | undefined
@@ -487,34 +436,92 @@ function changedSessionIds(
   );
 }
 
-async function syncMailchimpPresenterPreferences(input: {
+/** Saves a person's own choices and passes on to Mailchimp what they changed. */
+async function updateMailingLists(input: {
   mailchimp?: MailchimpService;
   user: User;
-  event: EventRecord;
-  presenter: PresenterOnEvent;
-}): Promise<PresenterOnEvent> {
-  if (!input.mailchimp || !input.presenter.mailingListPreferences) {
-    return input.presenter;
+  hasPresented: boolean;
+  value: unknown;
+}): Promise<User["mailingListPreferences"]> {
+  const before = input.user.mailingListPreferences;
+  const record = optionalRecord(input.value, "mailingListPreferences");
+  if (!record) {
+    return before;
   }
 
-  const result = await input.mailchimp.syncPresenterPreferences({
-    user: input.user,
-    event: input.event,
-    presenter: input.presenter
-  });
-
-  if (!result.syncedAt && !result.error) {
-    return input.presenter;
-  }
-
-  return {
-    ...input.presenter,
-    mailingListPreferences: {
-      ...input.presenter.mailingListPreferences,
-      syncedAt: result.syncedAt ?? input.presenter.mailingListPreferences.syncedAt,
-      lastError: result.error
-    }
+  const general = optionalBoolean(record.general, "mailingListPreferences.general");
+  // Only people who have presented are offered the alumni list.
+  const presenterAlumni = input.hasPresented
+    ? optionalBoolean(record.presenterAlumni, "mailingListPreferences.presenterAlumni")
+    : undefined;
+  const next = {
+    ...before,
+    general: general ?? before?.general ?? false,
+    presenterAlumni: presenterAlumni ?? before?.presenterAlumni ?? false
   };
+
+  // An empty box unsubscribes only if it was checked: they may have joined some other way.
+  const change = (chosen: boolean | undefined, was: boolean | undefined) =>
+    chosen === true || (chosen === false && was === true) ? chosen : undefined;
+  const sent = {
+    general: change(general, before?.general),
+    presenterAlumni: change(presenterAlumni, before?.presenterAlumni)
+  };
+  // After a failure the whole choice is sent again, or an unsubscribe could be lost.
+  const retry = before?.lastError ? { general, presenterAlumni } : sent;
+  if (!input.mailchimp || (retry.general === undefined && retry.presenterAlumni === undefined)) {
+    return next;
+  }
+
+  const result = await input.mailchimp.syncPreferences({ email: input.user.email, ...retry });
+  if (!result.syncedAt && !result.error) {
+    return next;
+  }
+  return { ...next, syncedAt: result.syncedAt ?? next.syncedAt, lastError: result.error };
+}
+
+async function hasPresented(repository: AppRepository, userId: string): Promise<boolean> {
+  for (const presenter of await repository.listPresentationsForUser(userId)) {
+    if (presenter.pipelineStatus !== "confirmed") {
+      continue;
+    }
+    const event = await repository.findEventById(presenter.eventId);
+    if (event && event.status !== "cancelled" && computeTaskExpiry(event) <= nowIso()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function completeMailingListTasks(
+  repository: AppRepository,
+  context: AppRequestContext,
+  userId: string
+): Promise<void> {
+  for (const presenter of await repository.listPresentationsForUser(userId)) {
+    for (const task of await repository.listTasksForEvent(presenter.eventId)) {
+      if (
+        task.templateId !== mailingListTemplateId ||
+        task.subjectUserId !== userId ||
+        task.status === "completed" ||
+        task.status === "dismissed"
+      ) {
+        continue;
+      }
+
+      const updated: TaskRecord = {
+        ...task,
+        status: "completed",
+        completedAt: nowIso(),
+        completedBy: userId,
+        completionEvidence: { kind: "self_attest" },
+        nextReminderAt: undefined,
+        updatedAt: nowIso()
+      };
+      await repository.saveTask(updated);
+      await buildAudit(repository, context, "Task", task.taskId, "complete", task, updated);
+    }
+  }
 }
 
 const MAX_POSTERS = 30;
@@ -628,9 +635,33 @@ async function activateContact(
   }
 
   requireAccountEmail(user);
-  const updated: User = { ...user, status: "active", updatedAt: nowIso() };
+  // Active users are never archived.
+  const updated: User = { ...user, status: "active", archivedAt: undefined, updatedAt: nowIso() };
   await repository.saveUser(updated);
   await buildAudit(repository, context, "User", user.userId, "activate", user, updated);
+  return updated;
+}
+
+function requireNotDeactivated(user: User): void {
+  if (user.status === "deactivated") {
+    throw conflict("USER_DEACTIVATED", "An admin has to reactivate this user first");
+  }
+}
+
+async function setArchived(
+  repository: AppRepository,
+  context: AppRequestContext,
+  user: User,
+  archived: boolean
+): Promise<User> {
+  const updated: User = {
+    ...user,
+    archivedAt: archived ? nowIso() : undefined,
+    updatedAt: nowIso()
+  };
+  await repository.saveUser(updated);
+  const action = archived ? "archive" : "unarchive";
+  await buildAudit(repository, context, "User", user.userId, action, user, updated);
   return updated;
 }
 
@@ -727,6 +758,26 @@ async function moveEventDates(
   // Presentation records are indexed by the event date.
   for (const presenter of await repository.listPresentersForEvent(after.eventId)) {
     await repository.savePresenterOnEvent(presenter, after.date);
+  }
+}
+
+/** Off the roster, but kept so their history shows they were asked. */
+function isRemoved(presenter: PresenterOnEvent): boolean {
+  return presenter.pipelineStatus === "declined" || presenter.pipelineStatus === "withdrew";
+}
+
+function historyOutcome(presenter: PresenterOnEvent, event: EventRecord) {
+  switch (presenter.pipelineStatus) {
+    case "confirmed":
+      return event.status !== "cancelled" && event.date.slice(0, 10) < nowIso().slice(0, 10)
+        ? "presented"
+        : "confirmed";
+    case "withdrew":
+      return "withdrew";
+    case "prospective":
+      return "considered";
+    default:
+      return "invited";
   }
 }
 
@@ -866,6 +917,104 @@ async function syncPresenterSubmissionTask(
   };
   await repository.saveTask(updated);
   await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
+}
+
+/** Over once its day is, after which what its program says no longer changes. */
+function isPastEvent(event: EventRecord): boolean {
+  return Boolean(event.archivedAt) || computeTaskExpiry(event) <= nowIso();
+}
+
+/**
+ * Carries a profile edit to the events still ahead. Past events keep what they had, so the name
+ * and photo they were reading from the profile are written down before those move on.
+ */
+async function followProfile(input: {
+  repository: AppRepository;
+  notifications?: NotificationService;
+  context: AppRequestContext;
+  before: User;
+  after: User;
+}): Promise<void> {
+  const { repository, context, before, after } = input;
+  const renamed = before.displayName !== after.displayName;
+  const rephotographed = before.photoUrl !== after.photoUrl;
+  const rebio = before.bio !== after.bio;
+  const repronouned = before.pronouns !== after.pronouns;
+  const relinked = before.socialLinks?.instagram !== after.socialLinks?.instagram;
+  if (!renamed && !rephotographed && !rebio && !repronouned && !relinked) {
+    return;
+  }
+
+  for (const presenter of await repository.listPresentationsForUser(after.userId)) {
+    const event = await repository.findEventById(presenter.eventId);
+    if (!event) {
+      continue;
+    }
+
+    const past = isPastEvent(event);
+    const change: Partial<PresenterOnEvent> = {};
+    if (past) {
+      if (renamed && !presenter.programDisplayName) {
+        change.programDisplayName = before.displayName;
+      }
+      if (rephotographed && !presenter.headshotUrl && before.photoUrl) {
+        change.headshotUrl = before.photoUrl;
+      }
+    } else {
+      if (rebio) {
+        change.bio = after.bio;
+        change.bioSubmittedAt = after.bio ? nowIso() : undefined;
+      }
+      if (repronouned) {
+        change.preferredPronouns = after.pronouns;
+      }
+      if (relinked) {
+        change.socialLinks = after.socialLinks;
+      }
+      // A copy of the old profile photo, rather than one chosen for this event.
+      if (rephotographed && before.photoUrl && presenter.headshotUrl === before.photoUrl) {
+        change.headshotUrl = undefined;
+      }
+    }
+    if (Object.keys(change).length === 0) {
+      continue;
+    }
+
+    const updated: PresenterOnEvent = { ...presenter, ...change, updatedAt: nowIso() };
+    await repository.savePresenterOnEvent(updated, event.date);
+    await buildAudit(
+      repository,
+      context,
+      "PresenterOnEvent",
+      `${event.eventId}:${after.userId}`,
+      "update",
+      presenter,
+      updated
+    );
+
+    if (!past && rebio && presenter.pipelineStatus === "confirmed") {
+      await syncPresenterSubmissionTask(
+        repository,
+        context,
+        event.eventId,
+        after.userId,
+        "presenter-submit-bio",
+        Boolean(after.bio)
+      );
+      if (after.bio) {
+        await input.notifications?.queuePresenterSubmissionNotifications(
+          context,
+          event.eventId,
+          `${after.displayName} submitted presenter materials`
+        );
+      }
+    }
+  }
+}
+
+/** For profile text: left out it keeps its value, and blank it is cleared. */
+function profileText(current: string | undefined, value: unknown, field: string) {
+  return value == null ? current : optionalString(value, field);
 }
 
 async function displayNameForNewUser(
@@ -1197,7 +1346,15 @@ async function ensurePresenterTasks(
       dueDate: computeTaskDueDate(event, template.dueOffsetDays),
       expiresAt: computeTaskExpiry(event),
       reminderPolicy: template.reminderPolicy,
-      status: "open",
+      // A bio already on their profile is the one the event will use.
+      ...(template.templateId === "presenter-submit-bio" && presenter.bio
+        ? {
+            status: "completed" as const,
+            completedAt: nowIso(),
+            completedBy: presenter.userId,
+            completionEvidence: { kind: "self_attest" as const }
+          }
+        : { status: "open" as const }),
       subjectUserId: presenter.userId,
       visibility: "subject_and_organizers",
       verificationKind: template.verificationKind,
@@ -1301,6 +1458,11 @@ async function onboardPresenter(input: {
   const { repository, identity, context, event, presenter } = input;
   const { userId, eventId } = presenter;
 
+  // They stay on the roster, but only an admin can give them access again.
+  if (input.user.status === "deactivated") {
+    return { user: input.user, presenter, invitationSent: false };
+  }
+
   if (!input.user.email) {
     await requestEmail(repository, context, eventId, input.user);
     return { user: input.user, presenter, invitationSent: false };
@@ -1348,6 +1510,21 @@ async function onboardAfterEmailAdded(input: {
   }
 }
 
+/** These are completed by the thing itself being done, never by ticking them off. */
+const actionTaskTemplates = new Set([
+  "presenter-submit-bio",
+  "presenter-submit-photo",
+  rsvpTemplateId,
+  ADD_EMAIL,
+  mailingListTemplateId
+]);
+
+function requireNoAction(task: TaskRecord): void {
+  if (task.templateId && actionTaskTemplates.has(task.templateId)) {
+    throw badRequest("TASK_NEEDS_ACTION", "This task is completed by doing what it asks");
+  }
+}
+
 function verificationSatisfied(task: TaskRecord, event: EventRecord): boolean {
   if (task.verificationKind !== "verified") {
     return true;
@@ -1375,7 +1552,8 @@ export function createAppService(
       return {
         ok: true,
         user: context.actor,
-        grants: context.grants
+        grants: context.grants,
+        hasPresented: await hasPresented(repository, context.actor.userId)
       };
     },
 
@@ -1398,23 +1576,41 @@ export function createAppService(
         displayName: await changedDisplayName(repository, current, payload.displayName),
         firstName: namePart(current.firstName, payload.firstName, "firstName"),
         lastName: namePart(current.lastName, payload.lastName, "lastName"),
-        pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
+        pronouns: profileText(current.pronouns, payload.pronouns, "pronouns"),
+        socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? current.socialLinks,
         dietaryRestrictions: dietaryUpdate(current, payload.dietaryRestrictions),
         photoUrl: removingPhoto || useGravatar ? undefined : (photoUrl ?? current.photoUrl),
         photoRemoved: removingPhoto || (photoUrl || useGravatar ? false : current.photoRemoved),
         ...phoneUpdate(current, payload.phone),
-        bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
+        bio: sanitizeBio(profileText(current.bio, payload.bio, "bio")),
         notificationPreferences:
           (optionalRecord(
             payload.notificationPreferences,
             "notificationPreferences"
           ) as User["notificationPreferences"]) ?? current.notificationPreferences,
         appearance: appearanceUpdate(current, payload.appearance),
+        mailingListPreferences: await updateMailingLists({
+          mailchimp,
+          user: current,
+          hasPresented: await hasPresented(repository, current.userId),
+          value: payload.mailingListPreferences
+        }),
         updatedAt: nowIso()
       };
 
       await repository.saveUser(updated);
       await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
+      // Before the old photo is discarded, so that the events using it get their own copy.
+      await followProfile({
+        repository,
+        notifications,
+        context,
+        before: current,
+        after: updated
+      });
+      if (payload.mailingListPreferences) {
+        await completeMailingListTasks(repository, context, updated.userId);
+      }
       if (photos && current.photoUrl && current.photoUrl !== updated.photoUrl) {
         await discardPhoto(repository, photos, current.userId, current.photoUrl);
       }
@@ -1457,7 +1653,7 @@ export function createAppService(
       let users = await repository.listUsers();
 
       if (!includeArchived) {
-        users = users.filter((user) => user.status !== "archived");
+        users = users.filter((user) => !user.archivedAt);
       }
 
       if (search) {
@@ -1543,6 +1739,7 @@ export function createAppService(
       if (!user.email) {
         throw badRequest("VALIDATION_FAILED", "Invited users must have an email address");
       }
+      requireNotDeactivated(user);
       user = await activateContact(repository, context, user);
 
       const grants = await repository.listGrantsForUser(user.userId);
@@ -1593,6 +1790,8 @@ export function createAppService(
         throw badRequest("VALIDATION_FAILED", "Password reset requires a user email address");
       }
 
+      requireNotDeactivated(user);
+
       const grants = await repository.listGrantsForUser(user.userId);
       const result = await identity.resetPassword(user, grants);
 
@@ -1615,78 +1814,6 @@ export function createAppService(
       };
     },
 
-    async disableUserAccount(context, userId) {
-      requireOrganizer(context);
-      if (!identity) {
-        throw new Error("Identity service is required for account disable");
-      }
-
-      const user = await requireUser(repository, userId);
-      if (!user.email) {
-        throw badRequest("VALIDATION_FAILED", "Account disable requires a user email address");
-      }
-
-      const grants = await repository.listGrantsForUser(user.userId);
-      const result = await identity.disableAccount(user, grants);
-      if (result.accountUpdated) {
-        await repository.saveUser({ ...user, sessionsRevokedAt: nowIso(), updatedAt: nowIso() });
-        await closeConnections?.(user.userId);
-      }
-
-      await buildAudit(repository, context, "User", user.userId, "disable-account", user, {
-        accountUpdated: result.accountUpdated,
-        accountExists: result.accountExists,
-        enabled: result.enabled,
-        userStatus: result.userStatus,
-        groups: result.groups,
-        email: user.email
-      });
-
-      return {
-        ok: true,
-        user,
-        accountUpdated: result.accountUpdated,
-        accountExists: result.accountExists,
-        enabled: result.enabled,
-        userStatus: result.userStatus,
-        groups: result.groups
-      };
-    },
-
-    async enableUserAccount(context, userId) {
-      requireOrganizer(context);
-      if (!identity) {
-        throw new Error("Identity service is required for account enable");
-      }
-
-      const user = await requireUser(repository, userId);
-      if (!user.email) {
-        throw badRequest("VALIDATION_FAILED", "Account enable requires a user email address");
-      }
-
-      const grants = await repository.listGrantsForUser(user.userId);
-      const result = await identity.enableAccount(user, grants);
-
-      await buildAudit(repository, context, "User", user.userId, "enable-account", user, {
-        accountUpdated: result.accountUpdated,
-        accountExists: result.accountExists,
-        enabled: result.enabled,
-        userStatus: result.userStatus,
-        groups: result.groups,
-        email: user.email
-      });
-
-      return {
-        ok: true,
-        user,
-        accountUpdated: result.accountUpdated,
-        accountExists: result.accountExists,
-        enabled: result.enabled,
-        userStatus: result.userStatus,
-        groups: result.groups
-      };
-    },
-
     async getUser(context, userId) {
       requireOwnerOrOrganizer(context, userId);
       const user = await requireUser(repository, userId);
@@ -1698,7 +1825,6 @@ export function createAppService(
       requireOwnerOrOrganizer(context, userId);
       const current = await requireUser(repository, userId);
       const payload = optionalRecord(body, "body") ?? {};
-      const organizer = isOrganizer(context);
 
       const email = optionalString(payload.email, "email");
       const nextEmail =
@@ -1720,11 +1846,6 @@ export function createAppService(
         signInUpdated = (await identity?.changeEmail(current, nextEmail!)) ?? false;
       }
 
-      const nextStatus =
-        organizer && payload.status != null
-          ? assertEnumValue(payload.status, "status", userStatuses)
-          : current.status;
-
       const updated: User = {
         ...current,
         displayName: await changedDisplayName(repository, current, payload.displayName),
@@ -1738,15 +1859,20 @@ export function createAppService(
             payload.notificationPreferences,
             "notificationPreferences"
           ) as User["notificationPreferences"]) ?? current.notificationPreferences,
-        status: nextStatus,
         sessionsRevokedAt: signInUpdated ? nowIso() : current.sessionsRevokedAt,
         updatedAt: nowIso()
       };
 
       await repository.saveUser(updated);
       await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
-      const deactivated = current.status === "active" && updated.status !== "active";
-      if (signInUpdated || deactivated) {
+      await followProfile({
+        repository,
+        notifications,
+        context,
+        before: current,
+        after: updated
+      });
+      if (signInUpdated) {
         await closeConnections?.(userId);
       }
 
@@ -1868,21 +1994,66 @@ export function createAppService(
     },
 
     async deactivateUser(context, userId) {
-      requireOrganizer(context);
+      requireAdmin(context);
       const current = await requireUser(repository, userId);
-      const updated: User = { ...current, status: "deactivated", updatedAt: nowIso() };
+      if (current.status !== "active") {
+        throw conflict("USER_NOT_ACTIVE", "Only an active user can be deactivated");
+      }
+      // Also means there is always an admin left.
+      if (context.actor.userId === userId) {
+        throw conflict("CANNOT_DEACTIVATE_SELF", "You cannot deactivate your own account");
+      }
+
+      // The account first, so that a failure there leaves the user as they were.
+      if (identity && current.email) {
+        await identity.disableAccount(current, await repository.listGrantsForUser(userId));
+      }
+      const updated: User = {
+        ...current,
+        status: "deactivated",
+        sessionsRevokedAt: nowIso(),
+        updatedAt: nowIso()
+      };
       await repository.saveUser(updated);
+      await closeConnections?.(userId);
       await buildAudit(repository, context, "User", userId, "deactivate", current, updated);
       return { ok: true, user: updated };
     },
 
-    async archiveUser(context, userId) {
+    async reactivateUser(context, userId) {
       requireAdmin(context);
       const current = await requireUser(repository, userId);
-      const updated: User = { ...current, status: "archived", updatedAt: nowIso() };
+      if (current.status !== "deactivated") {
+        throw conflict("USER_NOT_DEACTIVATED", "Only a deactivated user can be reactivated");
+      }
+
+      if (identity && current.email) {
+        await identity.enableAccount(current, await repository.listGrantsForUser(userId));
+      }
+      const updated: User = {
+        ...current,
+        status: "active",
+        archivedAt: undefined,
+        updatedAt: nowIso()
+      };
       await repository.saveUser(updated);
-      await buildAudit(repository, context, "User", userId, "archive", current, updated);
+      await buildAudit(repository, context, "User", userId, "reactivate", current, updated);
       return { ok: true, user: updated };
+    },
+
+    async archiveUser(context, userId) {
+      requireOrganizer(context);
+      const current = await requireUser(repository, userId);
+      if (current.status === "active") {
+        throw conflict("USER_ACTIVE", "An active user cannot be archived; deactivate them first");
+      }
+      return { ok: true, user: await setArchived(repository, context, current, true) };
+    },
+
+    async unarchiveUser(context, userId) {
+      requireOrganizer(context);
+      const current = await requireUser(repository, userId);
+      return { ok: true, user: await setArchived(repository, context, current, false) };
     },
 
     async listUserComments(context, userId) {
@@ -1999,7 +2170,6 @@ export function createAppService(
       ]);
       const eventsById = new Map(events.map((event) => [event.eventId, event]));
       const contacts = users
-        .filter((user) => user.status !== "archived")
         .map(
           (user): ContactEntry => ({
             userId: user.userId,
@@ -2007,18 +2177,22 @@ export function createAppService(
             email: user.email,
             phone: user.phone,
             status: user.status,
-            history: records.flatMap((record) => {
-              const event = eventsById.get(record.eventId);
-              return record.userId === user.userId && event && !event.archivedAt
-                ? [
-                    {
-                      eventId: event.eventId,
-                      eventName: event.name,
-                      pipelineStatus: record.pipelineStatus
-                    }
-                  ]
-                : [];
-            })
+            archivedAt: user.archivedAt,
+            history: records
+              .flatMap((record) => {
+                const event = eventsById.get(record.eventId);
+                return record.userId === user.userId && event
+                  ? [
+                      {
+                        eventId: event.eventId,
+                        eventName: event.name,
+                        eventDate: event.date,
+                        outcome: historyOutcome(record, event)
+                      }
+                    ]
+                  : [];
+              })
+              .sort((left, right) => left.eventDate.localeCompare(right.eventDate))
           })
         )
         .sort((left, right) => left.name.localeCompare(right.name));
@@ -2482,11 +2656,16 @@ export function createAppService(
       }
 
       const existingPresenter = await repository.findPresenterOnEvent(eventId, user.userId);
-      if (existingPresenter) {
+      if (existingPresenter && !isRemoved(existingPresenter)) {
         throw conflict(
           "PRESENTER_EXISTS",
           `User '${user.userId}' is already attached to event '${eventId}'`
         );
+      }
+
+      // Being put on a roster brings an archived person back into use.
+      if (user.archivedAt) {
+        user = await setArchived(repository, context, user, false);
       }
 
       // Fills in missing details only; existing ones are edited on the user's page.
@@ -2509,15 +2688,18 @@ export function createAppService(
       const now = nowIso();
       const pipelineStatus = status;
 
-      const presenter: PresenterOnEvent = {
+      const given: PresenterOnEvent = {
         eventId,
         userId: user.userId,
         pipelineStatus,
+        organizerIds: [
+          ...new Set([...(existingPresenter?.organizerIds ?? []), context.actor.userId])
+        ],
         invitedAt: pipelineStatus === "invited" ? now : undefined,
         confirmedAt: pipelineStatus === "confirmed" ? now : undefined,
         preferredPronouns: user.pronouns,
         bio: user.bio,
-        headshotUrl: user.photoUrl,
+        bioSubmittedAt: user.bio ? now : undefined,
         socialLinks: user.socialLinks,
         oneDriveTemplateUrl: optionalString(payload.oneDriveTemplateUrl, "oneDriveTemplateUrl"),
         photoUploadUrl: optionalString(payload.photoUploadUrl, "photoUploadUrl"),
@@ -2539,9 +2721,17 @@ export function createAppService(
         includeInProgram:
           optionalBoolean(payload.includeInProgram, "includeInProgram") ??
           pipelineStatus === "confirmed",
-        createdAt: now,
-        createdBy: context.actor.userId,
+        createdAt: existingPresenter?.createdAt ?? now,
+        createdBy: existingPresenter?.createdBy ?? context.actor.userId,
         updatedAt: now
+      };
+
+      // Someone removed earlier keeps what they had already sent in.
+      const presenter: PresenterOnEvent = {
+        ...existingPresenter,
+        ...(Object.fromEntries(
+          Object.entries(given).filter(([, value]) => value !== undefined)
+        ) as PresenterOnEvent)
       };
 
       await repository.savePresenterOnEvent(presenter, event.date);
@@ -2550,8 +2740,8 @@ export function createAppService(
         context,
         "PresenterOnEvent",
         `${eventId}:${user.userId}`,
-        "create",
-        undefined,
+        existingPresenter ? "update" : "create",
+        existingPresenter,
         presenter
       );
 
@@ -2573,6 +2763,9 @@ export function createAppService(
           user,
           invite: !missingEmail
         }));
+        if (existingPresenter) {
+          await restorePresenterTasks(repository, context, eventId, user.userId);
+        }
       }
 
       return { ok: true, presenter, user };
@@ -2601,6 +2794,10 @@ export function createAppService(
       const updated: PresenterOnEvent = {
         ...current,
         pipelineStatus: nextStatus,
+        organizerIds:
+          payload.organizerIds === undefined
+            ? current.organizerIds
+            : stringList(payload.organizerIds, "organizerIds"),
         invitedAt: invitedTransition ? now : current.invitedAt,
         confirmedAt: confirmedTransition ? now : current.confirmedAt,
         programDisplayName:
@@ -2636,10 +2833,6 @@ export function createAppService(
           optionalString(payload.dietaryRestrictions, "dietaryRestrictions") ??
           current.dietaryRestrictions,
         rsvpBySession: nextRsvpBySession,
-        mailingListPreferences: mergeMailingListPreferences(
-          current.mailingListPreferences,
-          payload.mailingListPreferences
-        ),
         videoProofApprovedAt:
           optionalString(payload.videoProofApprovedAt, "videoProofApprovedAt") ??
           current.videoProofApprovedAt,
@@ -2648,16 +2841,7 @@ export function createAppService(
         updatedAt: now
       };
 
-      const synced = payload.mailingListPreferences
-        ? await syncMailchimpPresenterPreferences({
-            mailchimp,
-            user,
-            event,
-            presenter: updated
-          })
-        : updated;
-
-      await repository.savePresenterOnEvent(synced, event.date);
+      await repository.savePresenterOnEvent(updated, event.date);
       await buildAudit(
         repository,
         context,
@@ -2665,7 +2849,7 @@ export function createAppService(
         `${eventId}:${userId}`,
         "update",
         current,
-        synced
+        updated
       );
 
       if (confirmedTransition) {
@@ -2675,7 +2859,7 @@ export function createAppService(
           notifications,
           context,
           event,
-          presenter: synced,
+          presenter: updated,
           user
         });
       } else {
@@ -2695,7 +2879,7 @@ export function createAppService(
         await restorePresenterTasks(repository, context, eventId, userId);
       }
 
-      const rsvpSessionIds = changedSessionIds(current.rsvpBySession, synced.rsvpBySession);
+      const rsvpSessionIds = changedSessionIds(current.rsvpBySession, updated.rsvpBySession);
       const stoppedTakingPart =
         current.pipelineStatus === "confirmed" && nextStatus !== "confirmed";
       // An answer recorded for them completes their RSVP task, the same as their own would.
@@ -2841,61 +3025,6 @@ export function createAppService(
       };
     },
 
-    async syncPresenterMailchimp(context, eventId, userId) {
-      requireOrganizer(context);
-      const event = await requireEvent(repository, eventId);
-      const current = await requirePresenter(repository, eventId, userId);
-      const user = await requireUser(repository, userId);
-      const configured = mailchimp?.isConfigured() === true;
-
-      if (!mailchimp) {
-        return {
-          ok: true,
-          presenter: current,
-          configured: false,
-          skippedReason: "mailchimp is not configured for this deployment"
-        };
-      }
-
-      const result = await mailchimp.syncPresenterPreferences({
-        user,
-        event,
-        presenter: current
-      });
-
-      if (result.skippedReason && !result.syncedAt && !result.error) {
-        return {
-          ok: true,
-          presenter: current,
-          configured,
-          skippedReason: result.skippedReason
-        };
-      }
-
-      const updated: PresenterOnEvent = {
-        ...current,
-        mailingListPreferences: {
-          ...(current.mailingListPreferences ?? {}),
-          syncedAt: result.syncedAt ?? current.mailingListPreferences?.syncedAt,
-          lastError: result.error
-        },
-        updatedAt: nowIso()
-      };
-
-      await repository.savePresenterOnEvent(updated, event.date);
-      await buildAudit(
-        repository,
-        context,
-        "PresenterOnEvent",
-        `${eventId}:${userId}`,
-        "mailchimp_sync",
-        current,
-        updated
-      );
-
-      return { ok: true, presenter: updated, configured };
-    },
-
     async deletePresenter(context, eventId, userId) {
       requireOrganizer(context);
       const event = await requireEvent(repository, eventId);
@@ -2904,27 +3033,42 @@ export function createAppService(
       }
 
       const presenter = await requirePresenter(repository, eventId, userId);
-      await repository.deletePresenterOnEvent(eventId, userId);
+      // Someone who was never asked was only a note to ourselves, with no history to keep.
+      const asked =
+        presenter.pipelineStatus !== "prospective" ||
+        Boolean(presenter.invitedAt || presenter.confirmedAt);
+      const removed: PresenterOnEvent | undefined = asked
+        ? {
+            ...presenter,
+            pipelineStatus:
+              presenter.confirmedAt || presenter.pipelineStatus === "confirmed"
+                ? "withdrew"
+                : "declined",
+            includeInProgram: false,
+            updatedAt: nowIso()
+          }
+        : undefined;
+      if (removed) {
+        await repository.savePresenterOnEvent(removed, event.date);
+      } else {
+        await repository.deletePresenterOnEvent(eventId, userId);
+      }
       await buildAudit(
         repository,
         context,
         "PresenterOnEvent",
         `${eventId}:${userId}`,
-        "delete",
+        removed ? "update" : "delete",
         presenter,
-        undefined
+        removed
       );
 
       const grantId = grantIdFor({ kind: "event", eventId, role: "presenter" });
       await repository.deleteGrant(userId, grantId);
       await closeEmailTask(repository, context, eventId, userId, "dismissed");
-
-      const tasks = await repository.listTasksForEvent(eventId);
-      for (const task of tasks.filter((entry) => entry.subjectUserId === userId)) {
-        const updated: TaskRecord = { ...task, status: "dismissed", updatedAt: nowIso() };
-        await repository.saveTask(updated);
-        await buildAudit(repository, context, "Task", task.taskId, "dismiss", task, updated);
-      }
+      // Reopened if they are added again.
+      await deactivatePresenterTasks(repository, context, eventId, userId);
+      await syncRsvpTasks(repository, context.actor.userId, event);
 
       if (identity) {
         const user = await requireUser(repository, userId);
@@ -2943,6 +3087,7 @@ export function createAppService(
         throw conflict("PRESENTER_NOT_CONFIRMED", "Only confirmed presenters are sent invitations");
       }
       const user = await requireUser(repository, userId);
+      requireNotDeactivated(user);
       requireAccountEmail(user);
 
       const result = await onboardPresenter({
@@ -3033,7 +3178,6 @@ export function createAppService(
           computeInitialReminderAt(dueDate),
         reminderStepIndex:
           typeof payload.reminderStepIndex === "number" ? payload.reminderStepIndex : 0,
-        snoozedUntil: optionalString(payload.snoozedUntil, "snoozedUntil"),
         createdAt: nowIso(),
         createdBy: context.actor.userId,
         updatedAt: nowIso()
@@ -3050,30 +3194,17 @@ export function createAppService(
       requireTaskAccess(context, current);
 
       const payload = optionalRecord(body, "body") ?? {};
-      if (
-        !isOrganizer(context) &&
-        Object.keys(payload).some((key) => !["snoozeDays", "status"].includes(key))
-      ) {
-        throw forbidden("GRANT_REQUIRED", "Only organizers may edit task details");
-      }
-
-      if (!isOrganizer(context) && !canActOnTask(context, current)) {
-        throw forbidden("GRANT_REQUIRED", "This task is not available to the current user");
-      }
-
-      const snoozeDays = typeof payload.snoozeDays === "number" ? payload.snoozeDays : undefined;
-      if (payload.snoozeDays != null) {
-        if (snoozeDays == null || !Number.isInteger(snoozeDays) || snoozeDays < 1) {
-          throw badRequest(
-            "VALIDATION_FAILED",
-            "Field 'snoozeDays' must be a positive whole number"
-          );
+      if (!isOrganizer(context)) {
+        if (Object.keys(payload).some((key) => key !== "status")) {
+          throw forbidden("GRANT_REQUIRED", "Only organizers may edit task details");
         }
-        if (!current.dueDate) {
-          throw badRequest("VALIDATION_FAILED", "A task without a due date cannot be snoozed");
+        if (!canActOnTask(context, current)) {
+          throw forbidden("GRANT_REQUIRED", "This task is not available to the current user");
         }
-        if (current.dueDate.slice(0, 10) > nowIso().slice(0, 10)) {
-          throw badRequest("VALIDATION_FAILED", "A task that is not yet due cannot be snoozed");
+        // They may take back a completion, but not dismiss a task or revive a dismissed one.
+        const reopening = ["open", "claimed", "in_progress"].includes(String(payload.status));
+        if (payload.status != null && (!reopening || current.status === "dismissed")) {
+          throw forbidden("GRANT_REQUIRED", "Only organizers may make that change");
         }
       }
 
@@ -3119,19 +3250,28 @@ export function createAppService(
               ? "open"
               : current.status,
         nextReminderAt:
-          snoozeDays != null
-            ? addDays(nowIso(), snoozeDays)
-            : (optionalString(payload.nextReminderAt, "nextReminderAt") ?? current.nextReminderAt),
-        snoozedUntil: snoozeDays != null ? addDays(nowIso(), snoozeDays) : current.snoozedUntil,
+          optionalString(payload.nextReminderAt, "nextReminderAt") ?? current.nextReminderAt,
         updatedAt: nowIso()
       };
       if (dueDate !== current.dueDate) {
-        Object.assign(updated, computeReminderSchedule(dueDate), { snoozedUntil: undefined });
+        Object.assign(updated, computeReminderSchedule(dueDate));
         if (current.templateId === rsvpTemplateId) {
           const calculated = current.calculatedDueDate ?? current.dueDate;
           // Going back to the calculated date ends the override.
           updated.calculatedDueDate = dueDate === calculated ? undefined : calculated;
         }
+      }
+
+      if (updated.status === "completed" && current.status !== "completed") {
+        requireNoAction(current);
+      }
+      // Reopened, so it is no longer done by anyone and is reminded about again.
+      if (current.status === "completed" && updated.status !== "completed") {
+        Object.assign(updated, computeReminderSchedule(updated.dueDate), {
+          completedAt: undefined,
+          completedBy: undefined,
+          completionEvidence: undefined
+        });
       }
 
       await repository.saveTask(updated);
@@ -3155,7 +3295,6 @@ export function createAppService(
 
       const updated: TaskRecord = {
         ...current,
-        status: current.status === "open" ? "claimed" : current.status,
         assigneeIds: dedupeStrings([...current.assigneeIds, context.actor.userId]),
         updatedAt: nowIso()
       };
@@ -3171,6 +3310,8 @@ export function createAppService(
       if (!canActOnTask(context, current)) {
         throw forbidden("GRANT_REQUIRED", "This task is not available to the current user");
       }
+
+      requireNoAction(current);
 
       const payload = optionalRecord(body, "body") ?? {};
       const note = optionalString(payload.note, "note");
@@ -3549,11 +3690,12 @@ export function createAppService(
       const now = nowIso();
       const rsvpNotes = parseRsvpNotes(payload.rsvpNotesBySession);
 
+      const useProfilePhoto = optionalBoolean(payload.useProfilePhoto, "useProfilePhoto") === true;
+      const headshotUrl = optionalString(payload.headshotUrl, "headshotUrl");
+
       const updatedUser: User = {
         ...currentUser,
-        pronouns: optionalString(payload.pronouns, "pronouns") ?? currentUser.pronouns,
         dietaryRestrictions: dietaryUpdate(currentUser, payload.dietaryRestrictions),
-        socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? currentUser.socialLinks,
         updatedAt: now
       };
 
@@ -3563,12 +3705,8 @@ export function createAppService(
           payload.programDisplayName === undefined
             ? presenter.programDisplayName
             : optionalString(payload.programDisplayName, "programDisplayName"),
-        preferredPronouns:
-          optionalString(payload.preferredPronouns, "preferredPronouns") ??
-          presenter.preferredPronouns,
-        bio: sanitizeRichBio(optionalString(payload.bio, "bio") ?? presenter.bio),
-        headshotUrl: optionalString(payload.headshotUrl, "headshotUrl") ?? presenter.headshotUrl,
-        socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? presenter.socialLinks,
+        // Empty means the profile photo, which is then read from the profile.
+        headshotUrl: useProfilePhoto ? undefined : (headshotUrl ?? presenter.headshotUrl),
         oneDriveTemplateUrl:
           optionalString(payload.oneDriveTemplateUrl, "oneDriveTemplateUrl") ??
           presenter.oneDriveTemplateUrl,
@@ -3580,35 +3718,17 @@ export function createAppService(
         externalPresentationUrl:
           optionalString(payload.externalPresentationUrl, "externalPresentationUrl") ??
           presenter.externalPresentationUrl,
-        bioSubmittedAt: payload.bio != null ? now : presenter.bioSubmittedAt,
-        photoSubmittedAt: payload.headshotUrl != null ? now : presenter.photoSubmittedAt,
+        photoSubmittedAt: useProfilePhoto || headshotUrl ? now : presenter.photoSubmittedAt,
         rsvpBySession: nextRsvpBySession,
         rsvpNotesBySession: rsvpNotes ?? presenter.rsvpNotesBySession,
         dietaryRestrictions:
           optionalString(payload.dietaryRestrictions, "dietaryRestrictions") ??
           presenter.dietaryRestrictions,
-        mailingListPreferences: mergeMailingListPreferences(
-          presenter.mailingListPreferences,
-          payload.mailingListPreferences
-        ),
-        videoProofApprovedAt:
-          optionalBoolean(payload.videoProofApproved, "videoProofApproved") === true
-            ? now
-            : presenter.videoProofApprovedAt,
         updatedAt: now
       };
 
-      const syncedPresenter = payload.mailingListPreferences
-        ? await syncMailchimpPresenterPreferences({
-            mailchimp,
-            user: updatedUser,
-            event,
-            presenter: updatedPresenter
-          })
-        : updatedPresenter;
-
       await repository.saveUser(updatedUser);
-      await repository.savePresenterOnEvent(syncedPresenter, event.date);
+      await repository.savePresenterOnEvent(updatedPresenter, event.date);
       await buildAudit(
         repository,
         context,
@@ -3625,31 +3745,23 @@ export function createAppService(
         `${eventId}:${context.actor.userId}`,
         "update",
         presenter,
-        syncedPresenter
+        updatedPresenter
       );
 
-      await syncPresenterSubmissionTask(
-        repository,
-        context,
-        eventId,
-        context.actor.userId,
-        "presenter-submit-bio",
-        Boolean(syncedPresenter.bio)
-      );
       await syncPresenterSubmissionTask(
         repository,
         context,
         eventId,
         context.actor.userId,
         "presenter-submit-photo",
-        Boolean(syncedPresenter.headshotUrl)
+        Boolean(updatedPresenter.photoSubmittedAt)
       );
 
       await syncRsvpTasks(repository, context.actor.userId, event);
 
       const rsvpSessionIds = changedSessionIds(
         presenter.rsvpBySession,
-        syncedPresenter.rsvpBySession
+        updatedPresenter.rsvpBySession
       );
       if (rsvpSessionIds.length > 0) {
         await notifications?.queueRehearsalSummaryNotifications(context, eventId, {
@@ -3657,7 +3769,7 @@ export function createAppService(
         });
       }
 
-      if (payload.bio != null || payload.headshotUrl != null) {
+      if (useProfilePhoto || headshotUrl) {
         await notifications?.queuePresenterSubmissionNotifications(
           context,
           eventId,
@@ -3665,7 +3777,7 @@ export function createAppService(
         );
       }
 
-      return { ok: true, user: updatedUser, presenter: syncedPresenter };
+      return { ok: true, user: updatedUser, presenter: updatedPresenter };
     },
 
     async listSponsors(context) {

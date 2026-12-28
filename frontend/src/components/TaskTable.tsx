@@ -1,23 +1,30 @@
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
   faCheck,
-  faClock,
   faHand,
   faListCheck,
   faPencil,
+  faRotateLeft,
   faSort,
   faSortDown,
   faSortUp,
   faXmark
 } from "@fortawesome/free-solid-svg-icons";
-import { useState } from "react";
+import { ReactNode, useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
-import { claimTask, completeTask, dismissTask, patchTask, TaskRecord } from "../lib/api";
-import { dayKey, formatDate, fromDateInput, snoozedDueDate } from "../lib/dates";
-import { label } from "../lib/format";
+import { useToast } from "./toast";
 import {
-  canSnooze,
+  claimTask,
+  completeTask,
+  dismissTask,
+  patchTask,
+  TaskRecord,
+  UserRecord
+} from "../lib/api";
+import { formatDate } from "../lib/dates";
+import { label, shortEventName } from "../lib/format";
+import {
   defaultTaskSort,
   isAvailable,
   isMine,
@@ -26,26 +33,26 @@ import {
   nextSort,
   rsvpTemplateId,
   shownStatus,
+  taskActionFor,
   TaskSort,
   TaskSortKey,
   sortTasks
 } from "../lib/tasks";
 import { Badge } from "./catalyst/badge";
 import { Button } from "./catalyst/button";
-import { Dropdown, DropdownButton, DropdownItem, DropdownMenu } from "./catalyst/dropdown";
-import { Field, Label } from "./catalyst/fieldset";
-import { Input } from "./catalyst/input";
-import { Link } from "./catalyst/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./catalyst/table";
+import { People } from "./People";
+import { Tip } from "./Tip";
 import { EditTaskDialog } from "./EditTaskDialog";
-import { EmptyState, FormDialog, Icon, StatusBadge } from "./ui";
+import { EmptyState, Icon, StatusBadge } from "./ui";
 
-const snoozeChoices = [
-  { days: 1, name: "1 day" },
-  { days: 2, name: "2 days" },
-  { days: 3, name: "3 days" },
-  { days: 7, name: "1 week" }
-];
+/** Descriptions longer than this are cut short in the table. */
+const DESCRIPTION_LIMIT = 90;
+
+/** A place for one kind of action, kept when empty so that each kind lines up down the table. */
+function Slot({ children }: { children?: ReactNode }) {
+  return <span className="flex w-11 shrink-0 justify-center">{children}</span>;
+}
 
 export function TaskActions({
   task,
@@ -56,21 +63,8 @@ export function TaskActions({
 }) {
   const { api, access } = useSignedIn();
   const { busy, run } = useAction();
-  /** The date being picked as a custom snooze, or null while the picker is closed. */
-  const [newDueDate, setNewDueDate] = useState<string | null>(null);
-  const isRsvp = task.templateId === rsvpTemplateId;
+  const toast = useToast();
   const canAct = access.isOrganizer || isMine(task, access.userId);
-
-  if (!isOpen(task)) {
-    return null;
-  }
-
-  const act = async (change: () => Promise<unknown>, message: string) =>
-    run(async () => {
-      await change();
-      await onChanged();
-      return message;
-    });
 
   const action = (name: string, icon: IconDefinition, onClick: () => void) => (
     <Button plain disabled={busy} aria-label={name} title={name} onClick={onClick}>
@@ -79,134 +73,96 @@ export function TaskActions({
   );
   const { taskId } = task;
 
-  async function reschedule(value: string) {
-    const saved = await act(
-      () => patchTask({ ...api, taskId, body: { dueDate: fromDateInput(value) } }),
-      "Due date changed"
-    );
-    if (saved) {
-      setNewDueDate(null);
-    }
-  }
+  // Puts back the status it had, from the pop-up or from the row itself.
+  const reopen = (status: TaskRecord["status"], message: string) =>
+    void run(async () => {
+      await patchTask({ ...api, taskId, body: { status } });
+      await onChanged();
+      return message;
+    });
 
-  // Only organizers may change a due date, so for anyone else a snooze just delays reminders.
-  function snooze(days: number, name: string) {
-    const moved = snoozedDueDate(days);
-    void act(
-      () =>
-        patchTask({
-          ...api,
-          taskId,
-          body: access.isOrganizer ? { dueDate: moved } : { snoozeDays: days }
-        }),
-      access.isOrganizer
-        ? `Due date moved to ${formatDate(moved)}`
-        : `Reminders snoozed for ${name}`
-    );
-  }
+  const undoable = (change: () => Promise<unknown>, message: string) =>
+    void run(async () => {
+      await change();
+      await onChanged();
+      toast.success(message, {
+        label: "Undo",
+        onClick: () => reopen(task.status, "Task restored")
+      });
+    });
+
+  // Some tasks are completed only by doing what they ask.
+  const required = taskActionFor(task);
+  const offered =
+    required && (required.forOrganizers ? access.isOrganizer : isMine(task, access.userId));
+
+  const open = isOpen(task);
+  // An RSVP can still be changed after it has been answered.
+  const linked = offered && (open || task.templateId === rsvpTemplateId);
+
+  const act = async (change: () => Promise<unknown>, message: string) =>
+    run(async () => {
+      await change();
+      await onChanged();
+      return message;
+    });
 
   return (
-    <div className="flex justify-end">
-      {isAvailable(task, access.userId)
-        ? action(
-            "Claim",
-            faHand,
-            () => void act(() => claimTask({ ...api, taskId }), "Task claimed")
-          )
-        : null}
-      {canAct ? (
-        <>
-          {/* An RSVP is completed by answering it. */}
-          {!isRsvp
-            ? action("Complete", faCheck, () => {
-                void act(() => completeTask({ ...api, taskId }), "Task completed");
-              })
-            : null}
-          {canSnooze(task) ? (
-            <Dropdown>
-              <DropdownButton plain disabled={busy} aria-label="Snooze" title="Snooze">
-                <Icon icon={faClock} />
-              </DropdownButton>
-              <DropdownMenu anchor="bottom end">
-                {snoozeChoices.map(({ days, name }) => (
-                  <DropdownItem key={days} onClick={() => snooze(days, name)}>
-                    {name}
-                  </DropdownItem>
-                ))}
-                {/* Only organizers may change a due date. */}
-                {access.isOrganizer ? (
-                  <DropdownItem onClick={() => setNewDueDate(dayKey(task.dueDate))}>
-                    New due date…
-                  </DropdownItem>
-                ) : null}
-              </DropdownMenu>
-            </Dropdown>
-          ) : null}
-        </>
+    <div className="flex items-center justify-end">
+      {linked ? (
+        <Button outline href={required.href}>
+          {required.name}
+        </Button>
       ) : null}
-      {access.isOrganizer
-        ? action(
-            "Dismiss",
-            faXmark,
-            () => void act(() => dismissTask({ ...api, taskId }), "Task dismissed")
-          )
-        : null}
-      {newDueDate !== null ? (
-        <FormDialog
-          open
-          onClose={() => setNewDueDate(null)}
-          title="New due date"
-          submitLabel="Save"
-          busy={busy}
-          onSubmit={() => void reschedule(newDueDate)}
-        >
-          <Field>
-            <Label>Due date</Label>
-            <Input
-              type="date"
-              required
-              value={newDueDate}
-              onChange={(e) => setNewDueDate(e.target.value)}
-            />
-          </Field>
-        </FormDialog>
+      <Slot>
+        {isAvailable(task, access.userId)
+          ? action(
+              "Claim",
+              faHand,
+              () => void act(() => claimTask({ ...api, taskId }), "Task claimed")
+            )
+          : null}
+      </Slot>
+      <Slot>
+        {!canAct || required
+          ? null
+          : open
+            ? action("Complete", faCheck, () =>
+                undoable(() => completeTask({ ...api, taskId }), "Task completed")
+              )
+            : task.status === "completed"
+              ? action("Mark not complete", faRotateLeft, () => reopen("open", "Task reopened"))
+              : null}
+      </Slot>
+      {access.isOrganizer ? (
+        <Slot>
+          {open
+            ? action("Dismiss", faXmark, () =>
+                undoable(() => dismissTask({ ...api, taskId }), "Task dismissed")
+              )
+            : null}
+        </Slot>
       ) : null}
     </div>
   );
 }
 
-/** Where a task is carried out, for the ones that have a page of their own. */
-function TaskLink({ task }: { task: TaskRecord }) {
-  const { access } = useSignedIn();
-  const emailFor = task.generatorId?.startsWith("presenter-add-email:")
-    ? task.generatorId.split(":")[1]
-    : undefined;
-  const target =
-    task.targetAnchor === "rsvp" && isMine(task, access.userId)
-      ? { href: `/presentations/${task.eventId}/rsvp`, text: "Open RSVP" }
-      : emailFor && access.isOrganizer && isOpen(task)
-        ? { href: `/users/${emailFor}`, text: "Add email" }
-        : undefined;
-
-  return target ? (
-    <Link href={target.href} className="text-sm underline">
-      {target.text}
-    </Link>
-  ) : null;
-}
-
 export function TaskTable({
   tasks,
   nameFor,
+  users,
   eventName,
   organizerIds,
   sort: controlledSort,
   onSortChange,
   onChanged,
-  empty = "No tasks to show."
+  empty = "No tasks to show.",
+  own = false
 }: {
   tasks: TaskRecord[];
   nameFor: (userId: string) => string;
+  /** With these, assignees are shown as their pictures. */
+  users?: UserRecord[];
   /** Omit when every task belongs to the event already on screen. */
   eventName?: (eventId: string) => string;
   /** Who a task can be given to. Organizers can edit tasks where this is provided. */
@@ -216,6 +172,8 @@ export function TaskTable({
   onSortChange?: (sort: TaskSort) => void;
   onChanged: () => Promise<void>;
   empty?: string;
+  /** Every task is open and the user's own, so who has it and its status go without saying. */
+  own?: boolean;
 }) {
   const { access } = useSignedIn();
   const [ownSort, setOwnSort] = useState(defaultTaskSort);
@@ -234,7 +192,7 @@ export function TaskTable({
       case "title":
         return task.title;
       case "event":
-        return eventName?.(task.eventId) ?? "";
+        return shortEventName(eventName?.(task.eventId) ?? "");
       case "due":
         return task.dueDate ?? "";
       case "assignee":
@@ -270,8 +228,8 @@ export function TaskTable({
             {header("title", "Task")}
             {eventName ? header("event", "Event") : null}
             {header("due", "Due")}
-            {header("assignee", "Assigned to")}
-            {header("status", "Status")}
+            {own ? null : header("assignee", "Assigned to")}
+            {own ? null : header("status", "Status")}
             <TableHeader>
               <span className="sr-only">Actions</span>
             </TableHeader>
@@ -293,19 +251,46 @@ export function TaskTable({
                   ) : (
                     <p className="font-medium">{task.title}</p>
                   )}
-                  {task.description ? <p className="text-zinc-500">{task.description}</p> : null}
-                  <TaskLink task={task} />
+                  {!task.description ? null : task.description.length <= DESCRIPTION_LIMIT ? (
+                    <p className="text-zinc-500">{task.description}</p>
+                  ) : (
+                    <Tip
+                      label={task.description}
+                      content={task.description}
+                      className="cursor-help text-left text-zinc-500"
+                    >
+                      {task.description.slice(0, DESCRIPTION_LIMIT).trimEnd()}…
+                    </Tip>
+                  )}
                 </div>
               </TableCell>
-              {eventName ? <TableCell>{eventName(task.eventId)}</TableCell> : null}
+              {eventName ? (
+                <TableCell>
+                  <span title={eventName(task.eventId)}>
+                    {shortEventName(eventName(task.eventId))}
+                  </span>
+                </TableCell>
+              ) : null}
               <TableCell>
                 {formatDate(task.dueDate)}{" "}
                 {isOverdue(task) ? <Badge color="red">Overdue</Badge> : null}
               </TableCell>
-              <TableCell>{assignees(task) || "Unassigned"}</TableCell>
-              <TableCell>
-                <StatusBadge status={shownStatus(task)} />
-              </TableCell>
+              {own ? null : (
+                <>
+                  <TableCell>
+                    {task.assigneeIds.length === 0 ? (
+                      "Unassigned"
+                    ) : users ? (
+                      <People userIds={task.assigneeIds} users={users} />
+                    ) : (
+                      assignees(task)
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge status={shownStatus(task)} />
+                  </TableCell>
+                </>
+              )}
               <TableCell>
                 <div className="flex justify-end">
                   <TaskActions task={task} onChanged={onChanged} />

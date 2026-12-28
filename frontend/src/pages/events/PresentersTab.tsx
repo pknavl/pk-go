@@ -10,7 +10,7 @@ import clsx from "clsx";
 import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
-import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
+import { Checkbox, CheckboxField, CheckboxGroup } from "../../components/catalyst/checkbox";
 import {
   Dropdown,
   DropdownButton,
@@ -18,7 +18,7 @@ import {
   DropdownLabel,
   DropdownMenu
 } from "../../components/catalyst/dropdown";
-import { Field, Label } from "../../components/catalyst/fieldset";
+import { Field, Fieldset, Label, Legend } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
 import { Select } from "../../components/catalyst/select";
 import {
@@ -32,6 +32,7 @@ import {
 import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
 import { EmptyState, FormDialog, Icon, Panel, StatusBadge } from "../../components/ui";
+import { People } from "../../components/People";
 import { gravatarFor, UserAvatar } from "../../components/UserAvatar";
 import { ConfirmPresenterDialog } from "./ConfirmPresenterDialog";
 import { useAction } from "../../hooks/useAction";
@@ -44,10 +45,11 @@ import {
   ContactEntry,
   PresenterOnEventRecord,
   provisionPresenterTemplate,
-  reorderPresenters,
-  syncPresenterMailchimp
+  removePresenter,
+  reorderPresenters
 } from "../../lib/api";
-import { formatDateTime } from "../../lib/dates";
+import { historyLine } from "../../lib/history";
+import { shownStatus } from "../../lib/tasks";
 import { label } from "../../lib/format";
 import { sanitizeBioHtml } from "../../lib/sanitize";
 import { useEventContext } from "./context";
@@ -62,7 +64,8 @@ const emptyPresenter = {
   pipelineStatus: "prospective"
 };
 const SUGGESTIONS = 5;
-const laterStatuses = ["invited", "confirmed", "declined", "withdrew"];
+// Someone who says no is removed rather than marked, so there is no status for it.
+const statuses = ["prospective", "invited", "confirmed"];
 
 export function rosterOrder(presenters: PresenterOnEventRecord[]): PresenterOnEventRecord[] {
   return [...presenters].sort(
@@ -87,6 +90,7 @@ function Suggestions({
   const search = query.trim().toLowerCase();
   const matches = search
     ? (resource.data?.contacts ?? [])
+        .filter((entry) => !entry.archivedAt)
         .filter(
           (entry) =>
             !exclude.includes(entry.userId) &&
@@ -113,12 +117,7 @@ function Suggestions({
           >
             <span className="block font-medium">{entry.name}</span>
             <span className="block text-zinc-500">
-              {[
-                entry.email,
-                ...entry.history.map((item) => `${label(item.pipelineStatus)} · ${item.eventName}`)
-              ]
-                .filter(Boolean)
-                .join(" — ")}
+              {[entry.email, ...entry.history.map(historyLine)].filter(Boolean).join(" — ")}
             </span>
           </button>
         </li>
@@ -129,7 +128,7 @@ function Suggestions({
 
 export default function PresentersTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, users, nameFor, reload } = useEventContext();
+  const { eventId, dashboard, users, organizerIds, nameFor, reload } = useEventContext();
   const { busy, run } = useAction();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(emptyPresenter);
@@ -140,16 +139,25 @@ export default function PresentersTab() {
     emceeNotes: string;
     internalNotes: string;
     includeInProgram: boolean;
+    organizerIds: string[];
   } | null>(null);
-  const roster = rosterOrder(dashboard.presenters);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const ordered = rosterOrder(dashboard.presenters);
+  const lineup = ordered.filter((p) => p.pipelineStatus === "confirmed");
+  const potential = ordered.filter((p) => ["prospective", "invited"].includes(p.pipelineStatus));
+  const organizersOf = (presenter: PresenterOnEventRecord) =>
+    presenter.organizerIds ?? [presenter.createdBy];
   /** A confirmation waiting for the organizer to agree to it. */
   const [confirming, setConfirming] = useState<{
     name: string;
     email?: string;
     userId?: string;
+    deactivated?: boolean;
     proceed: () => void;
   } | null>(null);
   const emailOf = (userId: string) => users.find((user) => user.userId === userId)?.email;
+  const isDeactivated = (userId: string) =>
+    users.find((user) => user.userId === userId)?.status === "deactivated";
 
   const change = (action: () => Promise<string>) =>
     run(async () => {
@@ -159,7 +167,7 @@ export default function PresentersTab() {
     });
 
   function move(userId: string, toIndex: number) {
-    const ordered = roster.map((presenter) => presenter.userId);
+    const ordered = lineup.map((presenter) => presenter.userId);
     const fromIndex = ordered.indexOf(userId);
     if (fromIndex === -1 || toIndex < 0 || toIndex >= ordered.length || fromIndex === toIndex) {
       return;
@@ -209,247 +217,259 @@ export default function PresentersTab() {
     />
   ) : null;
 
-  return (
-    <Panel
-      title="Presenter roster"
-      description="Drag rows, or use the arrows, to set the program running order."
-      actions={
-        <Button onClick={() => setAdding(true)}>
-          <Icon icon={faPlus} />
-          Add presenter
-        </Button>
-      }
-    >
-      {roster.length === 0 ? (
-        <EmptyState icon={faUsers}>No presenters on this event yet.</EmptyState>
-      ) : (
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableHeader>Order</TableHeader>
-              <TableHeader>Presenter</TableHeader>
-              <TableHeader>Status</TableHeader>
-              <TableHeader>Materials and tasks</TableHeader>
-              <TableHeader>Mailchimp</TableHeader>
-              <TableHeader>
-                <span className="sr-only">Actions</span>
-              </TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {roster.map((presenter, index) => {
-              const { userId } = presenter;
-              const name = nameFor(userId);
-              const user = users.find((entry) => entry.userId === userId);
-              const tasks = dashboard.tasks.filter((task) => task.subjectUserId === userId);
-              const mailing = presenter.mailingListPreferences;
+  const renderRow = (presenter: PresenterOnEventRecord, index?: number) => {
+    const { userId } = presenter;
+    const name = nameFor(userId);
+    const user = users.find((entry) => entry.userId === userId);
+    const tasks = dashboard.tasks.filter((task) => task.subjectUserId === userId);
 
-              return (
-                <TableRow
-                  key={userId}
-                  data-testid={`roster-row-${userId}`}
-                  draggable
-                  onDragStart={() => setDragId(userId)}
-                  onDragEnd={() => setDragId(null)}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={() => {
-                    if (dragId) {
-                      move(dragId, index);
-                    }
-                    setDragId(null);
-                  }}
-                  className={clsx(dragId === userId && "opacity-50")}
+    return (
+      <TableRow
+        key={userId}
+        data-testid={`roster-row-${userId}`}
+        draggable={index !== undefined}
+        onDragStart={() => setDragId(userId)}
+        onDragEnd={() => setDragId(null)}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={() => {
+          if (dragId && index !== undefined) {
+            move(dragId, index);
+          }
+          setDragId(null);
+        }}
+        className={clsx(dragId === userId && "opacity-50")}
+      >
+        {index === undefined ? null : (
+          <TableCell>
+            <div className="flex items-center gap-1">
+              <Icon icon={faGripVertical} className="cursor-grab text-zinc-400" />
+              <span className="w-5 text-center">{index + 1}</span>
+              <Button
+                plain
+                aria-label={`Move ${name} up`}
+                disabled={busy || index === 0}
+                onClick={() => move(userId, index - 1)}
+              >
+                <Icon icon={faArrowUp} />
+              </Button>
+              <Button
+                plain
+                aria-label={`Move ${name} down`}
+                disabled={busy || index === lineup.length - 1}
+                onClick={() => move(userId, index + 1)}
+              >
+                <Icon icon={faArrowDown} />
+              </Button>
+            </div>
+          </TableCell>
+        )}
+        <TableCell>
+          <div className="flex items-center gap-3">
+            <UserAvatar
+              person={user}
+              src={presenter.headshotUrl || user?.photoUrl}
+              gravatar={user && gravatarFor(user)}
+            />
+            <div>
+              <span className="font-medium">{name}</span>
+            </div>
+          </div>
+        </TableCell>
+        <TableCell>
+          <Select
+            aria-label={`Status of ${name}`}
+            className="min-w-36"
+            value={presenter.pipelineStatus}
+            disabled={busy}
+            onChange={(e) => {
+              const status = e.target.value;
+              if (status === "confirmed") {
+                setConfirming({
+                  name,
+                  email: emailOf(userId),
+                  userId,
+                  deactivated: isDeactivated(userId),
+                  proceed: () => setStatus(userId, status)
+                });
+              } else {
+                setStatus(userId, status);
+              }
+            }}
+          >
+            {statuses.map((status) => (
+              <option key={status} value={status}>
+                {label(status)}
+              </option>
+            ))}
+          </Select>
+        </TableCell>
+        <TableCell className="whitespace-normal">
+          {organizersOf(presenter).length > 0 ? (
+            <People userIds={organizersOf(presenter)} users={users} />
+          ) : (
+            "—"
+          )}
+        </TableCell>
+        <TableCell className="whitespace-normal">
+          <div className="min-w-36 space-y-1">
+            {presenter.bio ? (
+              <div
+                className="rich-text line-clamp-3"
+                dangerouslySetInnerHTML={{ __html: sanitizeBioHtml(presenter.bio) }}
+              />
+            ) : (
+              <Text>Bio missing</Text>
+            )}
+            <Text>Photo {presenter.photoSubmittedAt ? "submitted" : "missing"}</Text>
+            {tasks.map((task) => (
+              <p key={task.taskId} className="flex items-center gap-2">
+                <span>{task.title}</span>
+                <StatusBadge status={shownStatus(task)} />
+              </p>
+            ))}
+          </div>
+        </TableCell>
+        <TableCell>
+          <Dropdown>
+            <DropdownButton plain aria-label={`Actions for ${name}`}>
+              <Icon icon={faEllipsis} />
+            </DropdownButton>
+            <DropdownMenu anchor="bottom end">
+              <DropdownItem
+                onClick={() =>
+                  setDetails({
+                    userId,
+                    programDisplayName: presenter.programDisplayName ?? name,
+                    emceeNotes: presenter.emceeNotes ?? "",
+                    internalNotes: presenter.internalNotes ?? "",
+                    includeInProgram: presenter.includeInProgram,
+                    organizerIds: organizersOf(presenter)
+                  })
+                }
+              >
+                <DropdownLabel>Details</DropdownLabel>
+              </DropdownItem>
+              {presenter.pipelineStatus === "confirmed" &&
+              emailOf(userId) &&
+              !isDeactivated(userId) ? (
+                <DropdownItem
+                  disabled={busy}
+                  onClick={() =>
+                    void change(async () => {
+                      const result = await invitePresenter({ ...api, eventId, userId });
+                      return result.invitationSent
+                        ? `Presenter invited: ${name}`
+                        : `${name} already has an account; no email sent`;
+                    })
+                  }
                 >
-                  <TableCell>
-                    <div className="flex items-center gap-1">
-                      <Icon icon={faGripVertical} className="cursor-grab text-zinc-400" />
-                      <span className="w-5 text-center">{index + 1}</span>
-                      <Button
-                        plain
-                        aria-label={`Move ${name} up`}
-                        disabled={busy || index === 0}
-                        onClick={() => move(userId, index - 1)}
-                      >
-                        <Icon icon={faArrowUp} />
-                      </Button>
-                      <Button
-                        plain
-                        aria-label={`Move ${name} down`}
-                        disabled={busy || index === roster.length - 1}
-                        onClick={() => move(userId, index + 1)}
-                      >
-                        <Icon icon={faArrowDown} />
-                      </Button>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-3">
-                      <UserAvatar
-                        src={presenter.headshotUrl || user?.photoUrl}
-                        gravatar={user && gravatarFor(user)}
-                      />
-                      <span className="font-medium">{name}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Select
-                      aria-label={`Status of ${name}`}
-                      className="min-w-36"
-                      value={presenter.pipelineStatus}
-                      disabled={busy}
-                      onChange={(e) => {
-                        const status = e.target.value;
-                        if (status === "confirmed") {
-                          setConfirming({
-                            name,
-                            email: emailOf(userId),
-                            userId,
-                            proceed: () => setStatus(userId, status)
-                          });
-                        } else {
-                          setStatus(userId, status);
-                        }
-                      }}
-                    >
-                      {[...new Set([presenter.pipelineStatus, ...laterStatuses])].map((status) => (
-                        <option key={status} value={status}>
-                          {label(status)}
-                        </option>
-                      ))}
-                    </Select>
-                  </TableCell>
-                  <TableCell className="whitespace-normal">
-                    <div className="min-w-56 space-y-1">
-                      {presenter.bio ? (
-                        <div
-                          className="rich-text line-clamp-3"
-                          dangerouslySetInnerHTML={{ __html: sanitizeBioHtml(presenter.bio) }}
-                        />
-                      ) : (
-                        <Text>Bio missing</Text>
-                      )}
-                      <Text>Photo {presenter.photoSubmittedAt ? "submitted" : "missing"}</Text>
-                      {tasks.map((task) => (
-                        <p key={task.taskId} className="flex items-center gap-2">
-                          <span>{task.title}</span>
-                          <StatusBadge status={task.status} />
-                        </p>
-                      ))}
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    {!mailing ? (
-                      <span className="text-zinc-500">No opt-ins</span>
-                    ) : mailing.lastError ? (
-                      <span className="text-red-600" title={mailing.lastError}>
-                        Sync error
-                      </span>
-                    ) : mailing.syncedAt ? (
-                      <span className="text-zinc-500">
-                        Synced {formatDateTime(mailing.syncedAt)}
-                      </span>
-                    ) : (
-                      <span className="text-zinc-500">Not synced</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Dropdown>
-                      <DropdownButton plain aria-label={`Actions for ${name}`}>
-                        <Icon icon={faEllipsis} />
-                      </DropdownButton>
-                      <DropdownMenu anchor="bottom end">
-                        <DropdownItem
-                          onClick={() =>
-                            setDetails({
-                              userId,
-                              programDisplayName: presenter.programDisplayName ?? "",
-                              emceeNotes: presenter.emceeNotes ?? "",
-                              internalNotes: presenter.internalNotes ?? "",
-                              includeInProgram: presenter.includeInProgram
-                            })
-                          }
-                        >
-                          <DropdownLabel>Details</DropdownLabel>
-                        </DropdownItem>
-                        {presenter.pipelineStatus === "confirmed" && emailOf(userId) ? (
-                          <DropdownItem
-                            disabled={busy}
-                            onClick={() =>
-                              void change(async () => {
-                                const result = await invitePresenter({ ...api, eventId, userId });
-                                return result.invitationSent
-                                  ? `Presenter invited: ${name}`
-                                  : `${name} already has an account; no email sent`;
-                              })
-                            }
-                          >
-                            <DropdownLabel>Resend Invite</DropdownLabel>
-                          </DropdownItem>
-                        ) : null}
-                        <DropdownItem
-                          disabled={busy}
-                          onClick={() =>
-                            void change(async () => {
-                              const result = await provisionPresenterTemplate({
-                                ...api,
-                                eventId,
-                                userId
-                              });
-                              const file = result.presenter.oneDriveTemplateFileName ?? name;
-                              return result.notificationQueued
-                                ? `PowerPoint template created and presenter notified: ${file}`
-                                : `PowerPoint template created (notification will follow once the presenter is onboarded): ${file}`;
-                            })
-                          }
-                        >
-                          <DropdownLabel>
-                            {presenter.oneDriveTemplateUrl
-                              ? "Recreate PPT Template"
-                              : "Create PPT Template"}
-                          </DropdownLabel>
-                        </DropdownItem>
-                        {presenter.oneDriveTemplateUrl ? (
-                          <DropdownItem
-                            href={presenter.oneDriveTemplateUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            <DropdownLabel>Open PPT template</DropdownLabel>
-                          </DropdownItem>
-                        ) : null}
-                        {mailing ? (
-                          <DropdownItem
-                            disabled={busy}
-                            onClick={() =>
-                              void change(async () => {
-                                const result = await syncPresenterMailchimp({
-                                  ...api,
-                                  eventId,
-                                  userId
-                                });
-                                const failure = result.presenter.mailingListPreferences?.lastError;
-                                if (result.skippedReason) {
-                                  return `Mailchimp sync skipped: ${result.skippedReason}`;
-                                }
-                                if (failure) {
-                                  throw new Error(`Mailchimp sync failed: ${failure}`);
-                                }
-                                return `Mailchimp sync completed for ${name}`;
-                              })
-                            }
-                          >
-                            <DropdownLabel>Retry Sync</DropdownLabel>
-                          </DropdownItem>
-                        ) : null}
-                      </DropdownMenu>
-                    </Dropdown>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      )}
+                  <DropdownLabel>Resend Invite</DropdownLabel>
+                </DropdownItem>
+              ) : null}
+              <DropdownItem
+                disabled={busy}
+                onClick={() =>
+                  void change(async () => {
+                    const result = await provisionPresenterTemplate({
+                      ...api,
+                      eventId,
+                      userId
+                    });
+                    const file = result.presenter.oneDriveTemplateFileName ?? name;
+                    return result.notificationQueued
+                      ? `PowerPoint template created and presenter notified: ${file}`
+                      : `PowerPoint template created (notification will follow once the presenter is onboarded): ${file}`;
+                  })
+                }
+              >
+                <DropdownLabel>
+                  {presenter.oneDriveTemplateUrl ? "Recreate PPT Template" : "Create PPT Template"}
+                </DropdownLabel>
+              </DropdownItem>
+              {presenter.oneDriveTemplateUrl ? (
+                <DropdownItem href={presenter.oneDriveTemplateUrl} target="_blank" rel="noreferrer">
+                  <DropdownLabel>Open PPT template</DropdownLabel>
+                </DropdownItem>
+              ) : null}
+              <DropdownItem disabled={busy} onClick={() => setRemoving(userId)}>
+                <DropdownLabel>Remove from event</DropdownLabel>
+              </DropdownItem>
+            </DropdownMenu>
+          </Dropdown>
+        </TableCell>
+      </TableRow>
+    );
+  };
+
+  const table = (presenters: PresenterOnEventRecord[], inOrder: boolean) => (
+    <Table>
+      <TableHead>
+        <TableRow>
+          {inOrder ? <TableHeader>Order</TableHeader> : null}
+          <TableHeader>Presenter</TableHeader>
+          <TableHeader>Status</TableHeader>
+          <TableHeader>Organizers</TableHeader>
+          <TableHeader>Materials and tasks</TableHeader>
+          <TableHeader>
+            <span className="sr-only">Actions</span>
+          </TableHeader>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {presenters.map((presenter, index) => renderRow(presenter, inOrder ? index : undefined))}
+      </TableBody>
+    </Table>
+  );
+
+  return (
+    <div className="space-y-6">
+      <Panel
+        title="Lineup"
+        description="Confirmed presenters. Drag rows, or use the arrows, to set the running order."
+        actions={
+          <Button onClick={() => setAdding(true)}>
+            <Icon icon={faPlus} />
+            Add presenter
+          </Button>
+        }
+      >
+        {lineup.length === 0 ? (
+          <EmptyState icon={faUsers}>Nobody is confirmed yet.</EmptyState>
+        ) : (
+          table(lineup, true)
+        )}
+      </Panel>
+
+      <Panel title="Potential presenters" description="Still being asked.">
+        {potential.length === 0 ? (
+          <EmptyState icon={faUsers}>Nobody is waiting to be confirmed.</EmptyState>
+        ) : (
+          table(potential, false)
+        )}
+      </Panel>
+
+      <FormDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        title="Remove from event"
+        submitLabel="Remove Presenter"
+        busy={busy}
+        onSubmit={() =>
+          void change(async () => {
+            const userId = removing!;
+            await removePresenter({ ...api, eventId, userId });
+            setRemoving(null);
+            return `Presenter removed: ${nameFor(userId)}`;
+          })
+        }
+      >
+        {removing ? (
+          <Text>
+            Remove {nameFor(removing)} from this event? Their open tasks here will close. If they
+            were invited or confirmed, their contact history keeps that.
+          </Text>
+        ) : null}
+      </FormDialog>
 
       <FormDialog
         open={adding}
@@ -463,6 +483,7 @@ export default function PresentersTab() {
               name: form.displayName,
               email: form.email || undefined,
               userId: form.userId || undefined,
+              deactivated: isDeactivated(form.userId),
               proceed: attach
             });
           } else {
@@ -475,6 +496,7 @@ export default function PresentersTab() {
           <Label>Name</Label>
           <Input
             required
+            maxLength={40}
             autoComplete="off"
             value={form.displayName}
             onChange={(e) => setForm({ ...form, userId: "", displayName: e.target.value })}
@@ -483,7 +505,7 @@ export default function PresentersTab() {
         {adding && !form.userId ? (
           <Suggestions
             query={form.displayName}
-            exclude={roster.map((presenter) => presenter.userId)}
+            exclude={[...lineup, ...potential].map((presenter) => presenter.userId)}
             onPick={(entry) =>
               setForm({
                 ...form,
@@ -548,10 +570,15 @@ export default function PresentersTab() {
               eventId,
               userId,
               body: {
-                programDisplayName: draft.programDisplayName,
+                // Left as their own name, it follows their profile.
+                programDisplayName:
+                  draft.programDisplayName.trim() === nameFor(userId)
+                    ? ""
+                    : draft.programDisplayName,
                 emceeNotes: draft.emceeNotes || undefined,
                 internalNotes: draft.internalNotes || undefined,
-                includeInProgram: draft.includeInProgram
+                includeInProgram: draft.includeInProgram,
+                organizerIds: draft.organizerIds
               }
             });
             setDetails(null);
@@ -564,11 +591,31 @@ export default function PresentersTab() {
             <Field>
               <Label>Program Display Name</Label>
               <Input
-                placeholder={nameFor(details.userId)}
                 value={details.programDisplayName}
                 onChange={(e) => setDetails({ ...details, programDisplayName: e.target.value })}
               />
             </Field>
+            <Fieldset>
+              <Legend>Organizers recruiting them</Legend>
+              <CheckboxGroup>
+                {[...new Set([...organizerIds, ...details.organizerIds])].map((organizerId) => (
+                  <CheckboxField key={organizerId}>
+                    <Checkbox
+                      checked={details.organizerIds.includes(organizerId)}
+                      onChange={(checked) =>
+                        setDetails({
+                          ...details,
+                          organizerIds: checked
+                            ? [...details.organizerIds, organizerId]
+                            : details.organizerIds.filter((id) => id !== organizerId)
+                        })
+                      }
+                    />
+                    <Label>{nameFor(organizerId)}</Label>
+                  </CheckboxField>
+                ))}
+              </CheckboxGroup>
+            </Fieldset>
             <CheckboxField>
               <Checkbox
                 checked={details.includeInProgram}
@@ -593,6 +640,6 @@ export default function PresentersTab() {
           </>
         ) : null}
       </FormDialog>
-    </Panel>
+    </div>
   );
 }

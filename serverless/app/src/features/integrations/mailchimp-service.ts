@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { nowIso } from "../../shared/time";
-import type { EventRecord, PresenterOnEvent, User } from "../domain/types";
 
 export interface MailchimpSyncResult {
   syncedAt?: string;
@@ -10,10 +9,11 @@ export interface MailchimpSyncResult {
 
 export interface MailchimpService {
   isConfigured(): boolean;
-  syncPresenterPreferences(input: {
-    user: User;
-    event: EventRecord;
-    presenter: PresenterOnEvent;
+  /** A list left out is not touched. */
+  syncPreferences(input: {
+    email?: string;
+    general?: boolean;
+    presenterAlumni?: boolean;
   }): Promise<MailchimpSyncResult>;
 }
 
@@ -29,10 +29,10 @@ async function upsertAudienceMember(input: {
   baseUrl: string;
   apiKey: string;
   audienceId: string;
-  user: User;
+  email: string;
   subscribed: boolean;
 }): Promise<void> {
-  const email = input.user.email?.trim().toLowerCase();
+  const email = input.email.trim().toLowerCase();
   if (!email) {
     return;
   }
@@ -67,44 +67,37 @@ export function createMailchimpService(): MailchimpService {
   const generalAudienceId = process.env.MAILCHIMP_GENERAL_AUDIENCE_ID?.trim();
   const presenterAlumniAudienceId = process.env.MAILCHIMP_PRESENTER_ALUMNI_AUDIENCE_ID?.trim();
 
-  const configured = Boolean(apiKey && serverPrefix && (generalAudienceId || presenterAlumniAudienceId));
+  const configured = Boolean(
+    apiKey && serverPrefix && (generalAudienceId || presenterAlumniAudienceId)
+  );
 
   return {
     isConfigured() {
       return configured;
     },
 
-    async syncPresenterPreferences({ user, presenter }) {
-      const preferences = presenter.mailingListPreferences;
-      if (!preferences) {
-        return { skippedReason: "presenter has no mailing list preferences" };
-      }
+    async syncPreferences({ email, general, presenterAlumni }) {
       if (!configured || !apiKey || !serverPrefix) {
         return { skippedReason: "mailchimp is not configured for this deployment" };
       }
-      if (!user.email) {
-        return { skippedReason: "presenter has no email address" };
+      if (!email) {
+        return { skippedReason: "they have no email address" };
       }
 
       try {
-        if (generalAudienceId) {
-          await upsertAudienceMember({
-            baseUrl: apiBaseUrl(serverPrefix),
-            apiKey,
-            audienceId: generalAudienceId,
-            user,
-            subscribed: preferences.general === true
-          });
-        }
-
-        if (presenterAlumniAudienceId) {
-          await upsertAudienceMember({
-            baseUrl: apiBaseUrl(serverPrefix),
-            apiKey,
-            audienceId: presenterAlumniAudienceId,
-            user,
-            subscribed: preferences.presenterAlumni === true
-          });
+        for (const [audienceId, subscribed] of [
+          [generalAudienceId, general],
+          [presenterAlumniAudienceId, presenterAlumni]
+        ] as const) {
+          if (audienceId && subscribed !== undefined) {
+            await upsertAudienceMember({
+              baseUrl: apiBaseUrl(serverPrefix),
+              apiKey,
+              audienceId,
+              email,
+              subscribed
+            });
+          }
         }
 
         return { syncedAt: nowIso() };

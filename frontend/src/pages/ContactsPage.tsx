@@ -11,28 +11,33 @@ import {
   TableHeader,
   TableRow
 } from "../components/catalyst/table";
+import { ShowArchived } from "../components/ShowArchived";
 import { EmptyState, Loaded, PageHeader, StatusBadge } from "../components/ui";
 import { useResource } from "../hooks/useResource";
 import { listContacts } from "../lib/api";
-import { label } from "../lib/format";
+import { historyLine } from "../lib/history";
 
 export default function ContactsPage() {
   const { api } = useSignedIn();
   const resource = useResource(() => listContacts(api));
   const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const query = search.trim().toLowerCase();
 
   return (
     <>
       <PageHeader title="Contacts" description="Everyone on record, with or without an account" />
-      <Field className="mb-6 max-w-md">
+      <Field className="mb-4 max-w-md">
         <Label>Search</Label>
         <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
       </Field>
+      <ShowArchived checked={showArchived} onChange={setShowArchived} />
       <Loaded resource={resource}>
         {({ contacts }) => {
-          const shown = contacts.filter((contact) =>
-            `${contact.name} ${contact.email ?? ""}`.toLowerCase().includes(query)
+          const shown = contacts.filter(
+            (contact) =>
+              (showArchived || !contact.archivedAt) &&
+              `${contact.name} ${contact.email ?? ""}`.toLowerCase().includes(query)
           );
 
           return shown.length === 0 ? (
@@ -44,7 +49,7 @@ export default function ContactsPage() {
                   <TableHeader>Name</TableHeader>
                   <TableHeader>Email</TableHeader>
                   <TableHeader>Phone</TableHeader>
-                  <TableHeader>Presentations</TableHeader>
+                  <TableHeader>History</TableHeader>
                   <TableHeader>Account</TableHeader>
                 </TableRow>
               </TableHead>
@@ -59,12 +64,15 @@ export default function ContactsPage() {
                     <TableCell className="text-zinc-500">{contact.email ?? "—"}</TableCell>
                     <TableCell>{contact.phone ?? "—"}</TableCell>
                     <TableCell className="whitespace-normal">
-                      {contact.history
-                        .map((item) => `${item.eventName} (${label(item.pipelineStatus)})`)
-                        .join(", ") || "—"}
+                      {contact.history.length === 0
+                        ? "—"
+                        : contact.history.map((item) => (
+                            <div key={item.eventId}>{historyLine(item)}</div>
+                          ))}
                     </TableCell>
                     <TableCell>
                       <StatusBadge status={contact.status} />
+                      {contact.archivedAt ? <StatusBadge status="archived" /> : null}
                     </TableCell>
                   </TableRow>
                 ))}

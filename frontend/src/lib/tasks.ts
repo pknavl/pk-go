@@ -13,6 +13,35 @@ export interface TaskFilters {
 
 export const rsvpTemplateId = "presenter-rsvp-rehearsals";
 
+export interface TaskAction {
+  name: string;
+  href: string;
+  /** Carried out by an organizer on someone's behalf, not by the assignee. */
+  forOrganizers?: boolean;
+}
+
+/** What has to be done to complete a task that can't simply be ticked off. */
+export function taskActionFor(task: TaskRecord): TaskAction | undefined {
+  switch (task.templateId) {
+    case "presenter-submit-bio":
+      return { name: "Add bio", href: "/profile" };
+    case "presenter-submit-photo":
+      return { name: "Add headshot", href: `/presentations?event=${task.eventId}#headshot` };
+    case rsvpTemplateId:
+      return { name: "Open RSVP", href: `/presentations/${task.eventId}/rsvp` };
+    case "presenter-mailing-lists":
+      return { name: "Choose lists", href: "/settings#mailing-lists" };
+    case "presenter-add-email":
+      return {
+        name: "Add email",
+        href: `/users/${task.generatorId?.split(":")[1]}`,
+        forOrganizers: true
+      };
+    default:
+      return undefined;
+  }
+}
+
 /** Never done, and no longer worth doing. */
 export function isExpired(task: TaskRecord, now = new Date().toISOString()): boolean {
   return (
@@ -40,7 +69,12 @@ export function isOpen(task: TaskRecord): boolean {
 }
 
 export function shownStatus(task: TaskRecord): string {
-  return isExpired(task) ? "expired" : task.status;
+  if (isExpired(task)) {
+    return "expired";
+  }
+
+  // Older tasks were marked claimed. Having an assignee says as much.
+  return task.status === "claimed" ? "open" : task.status;
 }
 
 export function isMine(task: TaskRecord, userId: string): boolean {
@@ -54,12 +88,6 @@ export function isAvailable(task: TaskRecord, userId: string): boolean {
 export function isOverdue(task: TaskRecord, today = localDayKey(new Date())): boolean {
   const due = dayKey(task.dueDate);
   return isOpen(task) && due !== "" && due < today;
-}
-
-/** Snoozing is for tasks that are due or overdue. Any other date is simply edited. */
-export function canSnooze(task: TaskRecord, today = localDayKey(new Date())): boolean {
-  const due = dayKey(task.dueDate);
-  return isOpen(task) && due !== "" && due <= today;
 }
 
 export function sortByDueDate(tasks: TaskRecord[]): TaskRecord[] {
@@ -96,7 +124,8 @@ export function sortTasks(
   return [...tasks].sort((left, right) => {
     const a = text(left, sort.key);
     const b = text(right, sort.key);
-    const order = !a || !b ? Number(!a) - Number(!b) : sign * a.localeCompare(b);
+    const order =
+      !a || !b ? Number(!a) - Number(!b) : sign * a.localeCompare(b, undefined, { numeric: true });
     return order || left.title.localeCompare(right.title);
   });
 }

@@ -243,11 +243,45 @@ describe("organizer areas", () => {
       await press("Create Account & Invite");
       await screen.findByText("Invitation sent or resent to pat@example.org");
       await press("Send Password Reset");
-      await press("Disable Sign-In");
 
-      await waitFor(() => expect(apiMock.disableUserAccount).toHaveBeenCalled());
+      await waitFor(() => expect(apiMock.resetUserPassword).toHaveBeenCalled());
       expect(apiMock.inviteUser).toHaveBeenCalled();
-      expect(apiMock.resetUserPassword).toHaveBeenCalled();
+    });
+
+    it("offers organizers neither deactivation nor archiving of an active user", async () => {
+      renderApp("/users/presenter-1");
+      await screen.findByRole("button", { name: "Send Password Reset" });
+      expect(screen.queryByRole("button", { name: "Deactivate" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    });
+
+    it("lets an admin deactivate after confirming", async () => {
+      const me = await apiMock.getMe();
+      apiMock.getMe.mockResolvedValue({
+        ...me,
+        grants: [{ ...me.grants[0]!, role: "admin" }]
+      } as any);
+      renderApp("/users/presenter-1");
+      await press("Deactivate");
+      await press("Deactivate User");
+
+      await waitFor(() =>
+        expect(apiMock.deactivateUser).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: "presenter-1" })
+        )
+      );
+    });
+
+    it("lets organizers archive a contact", async () => {
+      apiMock.getUser.mockResolvedValue({
+        ok: true,
+        user: { ...pat, status: "contact" },
+        grants: []
+      } as any);
+      renderApp("/users/presenter-1");
+      await press("Archive");
+
+      await waitFor(() => expect(apiMock.archiveUser).toHaveBeenCalled());
     });
 
     it("lets only an admin change the email of an active account", async () => {
@@ -258,7 +292,7 @@ describe("organizer areas", () => {
         groups: []
       } as any);
       const organizerView = renderApp("/users/presenter-1");
-      await screen.findByRole("button", { name: "Disable Sign-In" });
+      await screen.findByRole("button", { name: "Send Password Reset" });
       expect(screen.queryByRole("button", { name: "Change Email" })).not.toBeInTheDocument();
       organizerView.unmount();
 
@@ -332,7 +366,9 @@ describe("organizer areas", () => {
       fireEvent.click(await screen.findByRole("link", { name: "View audit log" }));
 
       expect(await screen.findByRole("cell", { name: "invite" })).toBeInTheDocument();
-      expect(screen.getByRole("cell", { name: "Alex Organizer" })).toBeInTheDocument();
+      expect(
+        within(screen.getByRole("table")).getByRole("button", { name: "Alex Organizer" })
+      ).toBeInTheDocument();
       expect(apiMock.listAudit).toHaveBeenCalledWith(
         expect.objectContaining({ entityType: "User", entityId: "presenter-1" })
       );

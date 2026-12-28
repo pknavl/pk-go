@@ -1,5 +1,7 @@
 import { faCamera } from "@fortawesome/free-solid-svg-icons";
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router";
+import { BioEditor } from "../components/BioEditor";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../components/catalyst/checkbox";
@@ -23,12 +25,23 @@ export default function ProfilePage() {
   const { busy, run } = useAction();
   const toast = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
+  // A new person is taken on to Settings, which they might not otherwise find.
+  const onboarding = useRef(me.user.dietaryRestrictions === undefined);
+  const moveOn = () => {
+    if (onboarding.current) {
+      void navigate("/settings", { state: { welcome: true } });
+    }
+  };
 
   const [form, setForm] = useState({
     firstName: me.user.firstName ?? "",
     lastName: me.user.lastName ?? "",
     displayName: me.user.displayName,
     email: me.user.email ?? "",
+    pronouns: me.user.pronouns ?? "",
+    instagram: me.user.socialLinks?.instagram ?? "",
+    bio: me.user.bio ?? "",
     phone: formatPhone(me.user.phone ?? ""),
     dietaryRestrictions: me.user.dietaryRestrictions ?? ""
   });
@@ -61,6 +74,9 @@ export default function ProfilePage() {
     form.lastName.trim() !== (me.user.lastName ?? "") ||
     form.displayName.trim() !== me.user.displayName ||
     formatPhone(form.phone.trim()) !== formatPhone(me.user.phone ?? "") ||
+    form.pronouns.trim() !== (me.user.pronouns ?? "") ||
+    form.instagram.trim() !== (me.user.socialLinks?.instagram ?? "") ||
+    form.bio !== (me.user.bio ?? "") ||
     (noRestrictions ? "" : form.dietaryRestrictions.trim()) !== me.user.dietaryRestrictions;
 
   const bind = (key: keyof typeof form) => ({
@@ -74,12 +90,14 @@ export default function ProfilePage() {
     await syncMyEmail(api);
     await refreshMe();
     setPending(null);
+    moveOn();
   }
 
   // The new address was never saved, so the field goes back to the one that is.
   function cancelEmailChange() {
     setPending(null);
     setForm((current) => ({ ...current, email: me.user.email ?? "" }));
+    moveOn();
   }
 
   const save = () =>
@@ -88,11 +106,20 @@ export default function ProfilePage() {
         await checkMyEmail({ ...api, email });
       }
 
-      const { firstName, lastName, displayName, phone } = form;
+      const { firstName, lastName, displayName, phone, pronouns, instagram, bio } = form;
       const dietaryRestrictions = noRestrictions ? "" : form.dietaryRestrictions;
       const { user } = await patchMe({
         ...api,
-        body: { firstName, lastName, displayName, phone, dietaryRestrictions }
+        body: {
+          firstName,
+          lastName,
+          displayName,
+          phone,
+          dietaryRestrictions,
+          pronouns,
+          socialLinks: { instagram },
+          bio
+        }
       });
       setForm((current) => ({
         ...current,
@@ -103,6 +130,7 @@ export default function ProfilePage() {
       await refreshMe();
 
       if (!emailChanged) {
+        moveOn();
         return "Profile saved";
       }
 
@@ -166,6 +194,7 @@ export default function ProfilePage() {
         <Panel title="Photo">
           <div className="flex flex-wrap items-center gap-4">
             <UserAvatar
+              person={me.user}
               src={me.user.photoUrl}
               gravatar={gravatarFor(me.user)}
               className="size-16 text-2xl"
@@ -226,7 +255,12 @@ export default function ProfilePage() {
               </div>
               <Field>
                 <Label>Display Name</Label>
-                <Input required invalid={Boolean(nameError)} {...bind("displayName")} />
+                <Input
+                  required
+                  maxLength={40}
+                  invalid={Boolean(nameError)}
+                  {...bind("displayName")}
+                />
                 {nameError ? <ErrorMessage>{nameError}</ErrorMessage> : null}
               </Field>
               <Field>
@@ -271,6 +305,26 @@ export default function ProfilePage() {
                   <ErrorMessage>Enter any restrictions, or check “None”.</ErrorMessage>
                 ) : null}
               </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <Label>Pronouns</Label>
+                  <Input {...bind("pronouns")} />
+                </Field>
+                <Field>
+                  <Label>Instagram</Label>
+                  <Input {...bind("instagram")} />
+                </Field>
+              </div>
+              <div>
+                <BioEditor
+                  label="Bio (900 characters max)"
+                  value={form.bio}
+                  // The editor writes an empty box as an empty paragraph.
+                  onChange={(bio) =>
+                    setForm((current) => ({ ...current, bio: bio === "<p></p>" ? "" : bio }))
+                  }
+                />
+              </div>
               <Button
                 type="submit"
                 disabled={

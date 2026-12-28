@@ -82,13 +82,6 @@ export function fromDateInput(value: string): string {
   return value ? `${value}T12:00:00.000Z` : "";
 }
 
-/** The due date for a task snoozed by some days from today. */
-export function snoozedDueDate(days: number, today = localDayKey(new Date())) {
-  const date = new Date(fromDateInput(today));
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString();
-}
-
 /** Like fromDateInput, for limits that include the whole of the chosen day. */
 export function fromExpiryInput(value: string): string {
   return value ? `${value}T23:59:59.999Z` : "";

@@ -225,18 +225,20 @@ delivery job. Twilio (or SNS) can be added later behind the same
 
 ## Mailchimp
 
-Presenter mailing-list opt-ins sync to Mailchimp audiences.
+People's mailing-list choices, made under **Settings**, sync to Mailchimp
+audiences.
 
 Set the `MAILCHIMP_*` [integration secrets](#integration-secrets).
 
 Behavior:
 
-- Sync runs best-effort whenever a presenter (or organizer on their behalf)
-  updates `mailingListPreferences`.
-- Results are recorded on `PresenterOnEvent.mailingListPreferences`
-  (`syncedAt`, `lastError`) and surfaced in the organizer roster with a
-  per-presenter "Retry Sync" action
-  (`POST /v1/events/{eventId}/presenters/{userId}/mailchimp-sync`).
+- A checked box subscribes. Unchecking a box unsubscribes; a box that was never
+  checked changes nothing in Mailchimp.
+- The presenter alumni list is offered only to people who have presented.
+- The day after an event, its presenters who aren't on both lists get a task to
+  choose. Saving the choices completes it.
+- Results are recorded on `User.mailingListPreferences` (`syncedAt`,
+  `lastError`). After a failure, saving again retries.
 - When unconfigured, sync attempts report an explicit
   "mailchimp is not configured" skip reason instead of failing silently.
 

@@ -145,7 +145,15 @@ export default function OverviewTab() {
 
   return (
     <div className="space-y-6">
-      <Counts title="Presenters" counts={dashboard.presenterCounts} />
+      <Counts
+        title="Presenters"
+        counts={{
+          confirmed: presenters.length,
+          pending: dashboard.presenters.filter((p) =>
+            ["prospective", "invited"].includes(p.pipelineStatus)
+          ).length
+        }}
+      />
       {sessions.length === 0 ? (
         <Panel title="Attendance">
           <Text>No sessions are collecting RSVPs.</Text>
@@ -179,6 +187,7 @@ export default function OverviewTab() {
             5
           )}
           nameFor={nameFor}
+          users={users}
           organizerIds={organizerIds}
           onChanged={reload}
           empty="No open tasks."

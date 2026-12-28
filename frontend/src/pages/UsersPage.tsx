@@ -15,6 +15,7 @@ import {
 } from "../components/catalyst/table";
 import { EmptyState, FormDialog, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
+import { ShowArchived } from "../components/ShowArchived";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { useDirectory } from "../hooks/useDirectory";
@@ -28,6 +29,7 @@ export default function UsersPage() {
   const navigate = useNavigate();
   const { busy, run } = useAction();
   const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState(emptyUser);
   const query = search.trim().toLowerCase();
@@ -71,16 +73,17 @@ export default function UsersPage() {
         </Button>
       </PageHeader>
 
-      <Field className="mb-6 max-w-md">
+      <Field className="mb-4 max-w-md">
         <Label>Search</Label>
         <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
       </Field>
+      <ShowArchived checked={showArchived} onChange={setShowArchived} />
 
       <Loaded resource={directory}>
         {({ users }) => {
           const shown = users.filter(
             (user) =>
-              user.status !== "archived" &&
+              (showArchived || !user.archivedAt) &&
               // Contacts are listed on their own page until they become users.
               user.status !== "contact" &&
               (!query ||
@@ -108,13 +111,18 @@ export default function UsersPage() {
                   >
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <UserAvatar src={user.photoUrl} gravatar={gravatarFor(user)} />
+                        <UserAvatar
+                          person={user}
+                          src={user.photoUrl}
+                          gravatar={gravatarFor(user)}
+                        />
                         <span className="font-medium">{user.displayName}</span>
                       </div>
                     </TableCell>
                     <TableCell className="text-zinc-500">{user.email ?? "—"}</TableCell>
                     <TableCell>
                       <StatusBadge status={user.status} />
+                      {user.archivedAt ? <StatusBadge status="archived" /> : null}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -143,6 +151,7 @@ export default function UsersPage() {
         <Field>
           <Label>Display Name</Label>
           <Input
+            maxLength={40}
             value={form.displayName}
             onChange={(e) => setForm({ ...form, displayName: e.target.value })}
           />

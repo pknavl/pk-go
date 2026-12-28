@@ -11,7 +11,7 @@ const type = (scope: ReturnType<typeof within>, label: string | RegExp, value: s
 const dialog = async (name: string | RegExp) => within(await screen.findByRole("dialog", { name }));
 
 const tabHeadings = {
-  "/presenters": "Presenter roster",
+  "/presenters": "Lineup",
   "/sessions": "Sessions",
   "/program": "Event program",
   "/marketing": "Posters"
@@ -219,7 +219,7 @@ describe("event management", () => {
 
   it("lists contacts with their presentations", async () => {
     renderApp("/contacts");
-    expect(await screen.findByText("Vol. 41 (Confirmed)")).toBeInTheDocument();
+    expect(await screen.findByText("Presented at Vol. 41")).toBeInTheDocument();
   });
 
   it("asks before confirming, and does nothing if cancelled", async () => {
@@ -332,12 +332,66 @@ describe("event management", () => {
   it("advances a presenter's pipeline status", async () => {
     await openTab("/presenters");
     fireEvent.change(await screen.findByLabelText("Status of Pat Presenter"), {
-      target: { value: "withdrew" }
+      target: { value: "invited" }
     });
 
     await waitFor(() =>
       expect(apiMock.patchPresenter).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: "presenter-1", body: { pipelineStatus: "withdrew" } })
+        expect.objectContaining({ userId: "presenter-1", body: { pipelineStatus: "invited" } })
+      )
+    );
+  });
+
+  it("lists those still being asked apart from the lineup, without anyone removed", async () => {
+    const response = await apiMock.getEventDashboard();
+    const [first, second] = response.dashboard.presenters;
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: {
+        ...response.dashboard,
+        presenters: [
+          { ...first!, pipelineStatus: "invited" },
+          { ...second!, pipelineStatus: "declined" }
+        ] as any
+      }
+    });
+    await openTab("/presenters");
+    const potential = within(
+      screen.getByRole("heading", { name: "Potential presenters" }).closest("section")!
+    );
+
+    expect(
+      within(potential.getByTestId("roster-row-presenter-1")).getByRole("button", {
+        name: "Alex Organizer"
+      })
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("roster-row-presenter-2")).not.toBeInTheDocument();
+    expect(screen.getByText("Nobody is confirmed yet.")).toBeInTheDocument();
+  });
+
+  it("names an organizer's picture when it is tapped", async () => {
+    await openTab("/presenters");
+    const row = within(screen.getByTestId("roster-row-presenter-1"));
+    const picture = row.getByRole("button", { name: "Alex Organizer" });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+
+    fireEvent.click(picture);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Alex Organizer");
+
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("removes a presenter once confirmed", async () => {
+    await openTab("/presenters");
+    await rosterMenu("Pat Presenter", "Remove from event");
+    const confirm = await dialog("Remove from event");
+    expect(apiMock.removePresenter).not.toHaveBeenCalled();
+    fireEvent.click(confirm.getByRole("button", { name: "Remove Presenter" }));
+
+    await waitFor(() =>
+      expect(apiMock.removePresenter).toHaveBeenCalledWith(
+        expect.objectContaining({ eventId: "event-1", userId: "presenter-1" })
       )
     );
   });

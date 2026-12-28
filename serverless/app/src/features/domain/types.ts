@@ -4,7 +4,7 @@ export const allRoles = ["admin", "organizer", "presenter", "emcee", "volunteer"
 
 export const grantKinds = ["org", "event", "standing"] as const;
 // A contact is someone on record with no role and no sign-in account.
-export const userStatuses = ["active", "contact", "deactivated", "archived"] as const;
+export const userStatuses = ["active", "contact", "deactivated"] as const;
 export const eventStatuses = ["draft", "planned", "in_progress", "completed", "cancelled"] as const;
 export const sessionKinds = [
   "rehearsal_1",
@@ -102,12 +102,16 @@ export interface User {
   socialLinks?: SocialLinks;
   notificationPreferences?: NotificationPreferences;
   appearance?: AppearancePreferences;
+  /** Absent until they have answered. */
+  mailingListPreferences?: MailingListPreferences;
   slackUserId?: string;
   /** When Slack last confirmed that slackUserId is a member of the workspace. */
   slackVerifiedAt?: string;
   /** Lets someone who is not an organizer link Slack. */
   slackEnabled?: boolean;
   status: UserStatus;
+  /** Set while hidden from lists and suggestions; separate from the account status. */
+  archivedAt?: string;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
@@ -211,6 +215,8 @@ export interface PresenterOnEvent {
   eventId: string;
   userId: string;
   pipelineStatus: PresenterPipelineStatus;
+  /** Who is recruiting them, and so who to ask about where things stand. */
+  organizerIds?: string[];
   invitedAt?: string;
   confirmedAt?: string;
   programDisplayName?: string;
@@ -233,7 +239,6 @@ export interface PresenterOnEvent {
   dietaryRestrictions?: string;
   rsvpBySession?: Record<string, string>;
   rsvpNotesBySession?: Record<string, string>;
-  mailingListPreferences?: MailingListPreferences;
   videoProofApprovedAt?: string;
   includeInProgram: boolean;
   createdAt: string;
@@ -289,7 +294,6 @@ export interface TaskRecord {
   targetAnchor?: string;
   nextReminderAt?: string;
   reminderStepIndex?: number;
-  snoozedUntil?: string;
   createdAt: string;
   createdBy: string;
   updatedAt: string;

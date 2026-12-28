@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppError } from "../src/shared/app-error";
 import { participants } from "../src/features/app/rsvp";
+import { requestMailingListChoices } from "../src/features/app/mailing-lists";
 import { createAppService } from "../src/features/app/service";
 import type { AppRepository } from "../src/features/data/repository";
 import type { IdentityService } from "../src/features/auth/identity";
@@ -598,6 +599,57 @@ describe("app service MVP flows", () => {
     expect((await rsvp()).status).toBe("completed");
   });
 
+  it("keeps the history of anyone who was asked when they leave a roster", async () => {
+    const organizer = makeUser();
+    const event = makeEvent({ date: "2099-06-01T12:00:00.000Z" });
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+    const add = (email: string, pipelineStatus: string) =>
+      service.createPresenter(context, event.eventId, { email, pipelineStatus });
+    const asked = await add("asked@example.org", "invited");
+    const considered = await add("considered@example.org", "prospective");
+    expect(asked.presenter.organizerIds).toEqual([organizer.userId]);
+
+    for (const { user } of [asked, considered]) {
+      await service.deletePresenter(context, event.eventId, user.userId);
+    }
+
+    const history = async (userId: string) =>
+      (await service.listContacts(context)).contacts.find((entry) => entry.userId === userId)!
+        .history;
+    expect(await history(asked.user.userId)).toMatchObject([{ outcome: "invited" }]);
+    expect(await history(considered.user.userId)).toEqual([]);
+
+    const again = await add("asked@example.org", "confirmed");
+    expect(again.presenter).toMatchObject({
+      pipelineStatus: "confirmed",
+      invitedAt: asked.presenter.invitedAt,
+      createdAt: asked.presenter.createdAt
+    });
+  });
+
+  it("keeps display names to 40 characters", async () => {
+    const organizer = makeUser();
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]])
+    });
+    const service = createAppService(repository);
+    const context = makeContext({ actor: organizer });
+
+    await expect(service.createUser(context, { displayName: "x".repeat(41) })).rejects.toThrow(
+      "at most 40"
+    );
+    // A name made up from a long address is shortened rather than refused.
+    const { user } = await service.createUser(context, {
+      email: `${"a".repeat(60)}@example.org`
+    });
+    expect(user.displayName).toHaveLength(40);
+  });
+
   it("asks each person once, and again only for rehearsals added after they answer", async () => {
     const organizer = makeUser();
     const event = makeEvent({ date: "2099-06-01T00:00:00.000Z" });
@@ -839,7 +891,7 @@ describe("app service MVP flows", () => {
     expect(result.task.completionEvidence?.note).toBe("Using prior-year poster");
   });
 
-  it("clears, reschedules and unassigns an edited task, and only snoozes dated ones", async () => {
+  it("clears, reschedules and unassigns an edited task", async () => {
     const context = makeContext();
     const seeded = createMemoryRepository({
       users: new Map([[context.actor.userId, context.actor]])
@@ -865,10 +917,6 @@ describe("app service MVP flows", () => {
     expect(moved.task.nextReminderAt).toBe("2099-05-13T12:00:00.000Z");
     expect(moved.task.description).toBe("Call them");
 
-    await expect(app.patchTask(context, task.taskId, { snoozeDays: 2 })).rejects.toThrow(
-      "not yet due"
-    );
-
     const cleared = await app.patchTask(context, task.taskId, {
       dueDate: "",
       description: "",
@@ -879,13 +927,6 @@ describe("app service MVP flows", () => {
     expect(cleared.task.dueDate).toBeUndefined();
     expect(cleared.task.description).toBeUndefined();
     expect(cleared.task.nextReminderAt).toBeUndefined();
-
-    await expect(app.patchTask(context, task.taskId, { snoozeDays: 2 })).rejects.toThrow(
-      "without a due date"
-    );
-    await expect(app.patchTask(context, task.taskId, { snoozeDays: 1.5 })).rejects.toThrow(
-      "positive whole number"
-    );
   });
 
   it("lets a volunteer claim a claimable task visible through a standing grant", async () => {
@@ -921,8 +962,39 @@ describe("app service MVP flows", () => {
       task.taskId
     );
 
-    expect(result.task.status).toBe("claimed");
+    expect(result.task.status).toBe("open");
     expect(result.task.assigneeIds).toContain(volunteer.userId);
+  });
+
+  it("lets an assignee take back a completion, but not dismiss or reschedule", async () => {
+    const presenter = makeUser({ userId: "user-presenter", email: "presenter@example.org" });
+    const event = makeEvent();
+    const task = makeTask({
+      taskId: "task-own",
+      eventId: event.eventId,
+      assigneeIds: [presenter.userId],
+      status: "completed"
+    });
+    const service = createAppService(
+      createMemoryRepository({
+        users: new Map([[presenter.userId, presenter]]),
+        events: new Map([[event.eventId, event]]),
+        tasks: new Map([[event.eventId, [task]]])
+      })
+    );
+    const context = makeContext({
+      actor: presenter,
+      grants: [makeGrant({ userId: presenter.userId, kind: "event", role: "presenter" })]
+    });
+    context.grants[0]!.eventId = event.eventId;
+
+    for (const body of [{ status: "dismissed" }, { dueDate: "2099-01-01" }, { snoozeDays: 2 }]) {
+      await expect(service.patchTask(context, task.taskId, body)).rejects.toMatchObject({
+        code: "GRANT_REQUIRED"
+      });
+    }
+    const reopened = await service.patchTask(context, task.taskId, { status: "open" });
+    expect(reopened.task.status).toBe("open");
   });
 
   it("filters event tasks for a presenter down to subject-visible tasks", async () => {
@@ -1008,28 +1080,66 @@ describe("app service MVP flows", () => {
       event.eventId,
       {
         programDisplayName: "Speaker One",
-        preferredPronouns: "they/them",
-        bio: "Short presenter bio",
         headshotUrl: "https://example.org/photo.jpg",
-        socialLinks: { instagram: "speakergram" },
         presentationUploadUrl: "https://example.org/upload",
         externalPresentationUrl: "https://example.org/slides.pdf",
         rsvpBySession: { sessionA: "yes" },
-        dietaryRestrictions: "Vegetarian",
-        videoProofApproved: true
+        dietaryRestrictions: "Vegetarian"
       }
     );
 
     expect(result.presenter.programDisplayName).toBe("Speaker One");
-    expect(result.presenter.preferredPronouns).toBe("they/them");
-    expect(result.presenter.bio).toBe("Short presenter bio");
     expect(result.presenter.headshotUrl).toBe("https://example.org/photo.jpg");
-    expect(result.presenter.socialLinks?.instagram).toBe("speakergram");
     expect(result.presenter.presentationUploadUrl).toBe("https://example.org/upload");
     expect(result.presenter.externalPresentationUrl).toBe("https://example.org/slides.pdf");
     expect(result.presenter.rsvpBySession).toEqual({ sessionA: "yes" });
     expect(result.presenter.dietaryRestrictions).toBe("Vegetarian");
-    expect(result.presenter.videoProofApprovedAt).toBeTruthy();
+  });
+
+  it("carries profile edits to events ahead and leaves past programs alone", async () => {
+    const actor = makeUser({
+      userId: "user-presenter",
+      displayName: "Old Name",
+      pronouns: "he/him",
+      bio: "Old bio"
+    });
+    const past = makeEvent({ eventId: "event-past", date: "2020-01-01T12:00:00.000Z" });
+    const next = makeEvent({ eventId: "event-next", date: "2099-01-01T12:00:00.000Z" });
+    const onEvent = (eventId: string) =>
+      makePresenter({
+        eventId,
+        userId: actor.userId,
+        pipelineStatus: "confirmed",
+        preferredPronouns: "he/him",
+        bio: "Old bio"
+      });
+    const repository = createMemoryRepository({
+      users: new Map([[actor.userId, actor]]),
+      events: new Map([
+        [past.eventId, past],
+        [next.eventId, next]
+      ]),
+      presenters: new Map([
+        [past.eventId, [onEvent(past.eventId)]],
+        [next.eventId, [onEvent(next.eventId)]]
+      ])
+    });
+
+    await createAppService(repository).patchMe(makeContext({ actor }), {
+      displayName: "New Name",
+      pronouns: "",
+      bio: "New bio"
+    });
+
+    expect(await repository.findPresenterOnEvent(past.eventId, actor.userId)).toMatchObject({
+      programDisplayName: "Old Name",
+      preferredPronouns: "he/him",
+      bio: "Old bio"
+    });
+    const ahead = await repository.findPresenterOnEvent(next.eventId, actor.userId);
+    expect(ahead).toMatchObject({ bio: "New bio" });
+    expect(ahead?.preferredPronouns).toBeUndefined();
+    expect(ahead?.programDisplayName).toBeUndefined();
   });
 
   it("invites a user through the identity service and records audit state", async () => {
@@ -1094,50 +1204,50 @@ describe("app service MVP flows", () => {
     expect(identity.resetPassword).toHaveBeenCalledWith(invited, expect.any(Array));
   });
 
-  it("disables a user's Cognito account through the identity service", async () => {
-    const organizer = makeUser();
-    const invited = makeUser({ userId: "user-invite", email: "invitee@example.org" });
+  it("lets only admins deactivate, and reactivating restores the account and unarchives", async () => {
+    const admin = makeUser();
+    const target = makeUser({ userId: "user-2", email: "two@example.org" });
     const repository = createMemoryRepository({
       users: new Map([
-        [organizer.userId, organizer],
-        [invited.userId, invited]
-      ]),
-      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+        [admin.userId, admin],
+        [target.userId, target]
+      ])
     });
     const identity = createIdentityStub();
     const service = createAppService(repository, undefined, identity);
+    const asAdmin = makeContext({ actor: admin, grants: [makeGrant({ role: "admin" })] });
+    const asOrganizer = makeContext({ actor: admin });
 
-    const result = await service.disableUserAccount(
-      makeContext({ actor: organizer }),
-      invited.userId
-    );
+    await expect(service.deactivateUser(asOrganizer, target.userId)).rejects.toThrow("Admin");
+    await expect(service.archiveUser(asOrganizer, target.userId)).rejects.toThrow("deactivate");
+    await expect(service.deactivateUser(asAdmin, admin.userId)).rejects.toThrow("your own");
 
-    expect(result.accountUpdated).toBe(true);
-    expect(result.enabled).toBe(false);
-    expect(identity.disableAccount).toHaveBeenCalledWith(invited, expect.any(Array));
+    await service.deactivateUser(asAdmin, target.userId);
+    expect(identity.disableAccount).toHaveBeenCalled();
+    await expect(service.inviteUser(asOrganizer, target.userId)).rejects.toThrow("reactivate");
+    const archived = await service.archiveUser(asOrganizer, target.userId);
+    expect(archived.user).toMatchObject({ status: "deactivated" });
+    expect(archived.user.archivedAt).toBeDefined();
+    await expect(service.reactivateUser(asOrganizer, target.userId)).rejects.toThrow("Admin");
+
+    const restored = await service.reactivateUser(asAdmin, target.userId);
+    expect(restored.user.status).toBe("active");
+    expect(restored.user.archivedAt).toBeUndefined();
+    expect(identity.enableAccount).toHaveBeenCalled();
   });
 
-  it("enables a user's Cognito account through the identity service", async () => {
-    const organizer = makeUser();
-    const invited = makeUser({ userId: "user-invite", email: "invitee@example.org" });
-    const repository = createMemoryRepository({
-      users: new Map([
-        [organizer.userId, organizer],
-        [invited.userId, invited]
-      ]),
-      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+  it("archives and unarchives a contact without giving them an account", async () => {
+    const contact = makeUser({ userId: "user-2", status: "contact" });
+    const repository = createMemoryRepository({ users: new Map([[contact.userId, contact]]) });
+    const service = createAppService(repository);
+
+    await service.archiveUser(makeContext(), contact.userId);
+    expect((await repository.findUserById(contact.userId))?.archivedAt).toBeDefined();
+    await service.unarchiveUser(makeContext(), contact.userId);
+    expect(await repository.findUserById(contact.userId)).toMatchObject({
+      status: "contact",
+      archivedAt: undefined
     });
-    const identity = createIdentityStub();
-    const service = createAppService(repository, undefined, identity);
-
-    const result = await service.enableUserAccount(
-      makeContext({ actor: organizer }),
-      invited.userId
-    );
-
-    expect(result.accountUpdated).toBe(true);
-    expect(result.enabled).toBe(true);
-    expect(identity.enableAccount).toHaveBeenCalledWith(invited, expect.any(Array));
   });
 
   it("grants presenter access and sends the invitation on confirmation", async () => {
@@ -1385,7 +1495,7 @@ describe("app service MVP flows", () => {
     ).rejects.toThrow("from your Profile");
   });
 
-  it("revokes a user's sessions when their account is disabled", async () => {
+  it("revokes a user's sessions when they are deactivated", async () => {
     const organizer = makeUser();
     const target = makeUser({ userId: "user-target", email: "target@example.org" });
     const repository = createMemoryRepository({
@@ -1402,7 +1512,10 @@ describe("app service MVP flows", () => {
       close
     );
 
-    await service.disableUserAccount(makeContext({ actor: organizer }), target.userId);
+    await service.deactivateUser(
+      makeContext({ actor: organizer, grants: [makeGrant({ role: "admin" })] }),
+      target.userId
+    );
 
     expect((await repository.findUserById(target.userId))?.sessionsRevokedAt).toBeDefined();
     expect(close).toHaveBeenCalledWith(target.userId);
@@ -1486,8 +1599,7 @@ describe("app service MVP flows", () => {
       internalNotes: "internal",
       emceeNotes: "say it right",
       oneDriveTemplateUrl: "https://1drv.ms/edit-link",
-      presentationUploadUrl: "s3-private://private/presenter-assets/e/u/presentation/1-deck.pptx",
-      mailingListPreferences: { general: true }
+      presentationUploadUrl: "s3-private://private/presenter-assets/e/u/presentation/1-deck.pptx"
     });
     const viewerUser = makeUser({ userId: "user-viewer", email: "viewer@example.org" });
     const repository = createMemoryRepository({
@@ -1525,7 +1637,6 @@ describe("app service MVP flows", () => {
     expect(record.emceeNotes).toBeUndefined();
     expect(record.oneDriveTemplateUrl).toBeUndefined();
     expect(record.presentationUploadUrl).toBeUndefined();
-    expect(record.mailingListPreferences).toBeUndefined();
     expect(record.invitedAt).toBeUndefined();
 
     const emceeView = await service.listPresenters(
@@ -1760,74 +1871,99 @@ describe("app service MVP flows", () => {
     ).rejects.toMatchObject({ code: "ONEDRIVE_NOT_CONFIGURED" });
   });
 
-  it("re-runs mailchimp sync for a presenter and records the result", async () => {
-    const organizer = makeUser();
-    const event = makeEvent();
-    const presenterUser = makeUser({ userId: "user-2", email: "speaker@example.org" });
-    const presenter = makePresenter({
-      userId: presenterUser.userId,
-      mailingListPreferences: { general: true, lastError: "previous failure" }
+  it("unsubscribes only what was unchecked, and completes the task asking", async () => {
+    const actor = makeUser({ userId: "user-2", email: "speaker@example.org" });
+    const event = makeEvent({ date: "2020-01-01T12:00:00.000Z" });
+    const task = makeTask({
+      eventId: event.eventId,
+      templateId: "presenter-mailing-lists",
+      subjectUserId: actor.userId,
+      assigneeIds: [actor.userId]
     });
     const repository = createMemoryRepository({
-      users: new Map([
-        [organizer.userId, organizer],
-        [presenterUser.userId, presenterUser]
-      ]),
+      users: new Map([[actor.userId, actor]]),
       events: new Map([[event.eventId, event]]),
-      presenters: new Map([[event.eventId, [presenter]]])
+      presenters: new Map([
+        [event.eventId, [makePresenter({ userId: actor.userId, pipelineStatus: "confirmed" })]]
+      ]),
+      tasks: new Map([[event.eventId, [task]]])
     });
     const mailchimp = {
       isConfigured: () => true,
-      syncPresenterPreferences: vi.fn(async () => ({ syncedAt: "2026-07-11T00:00:00.000Z" }))
+      syncPreferences: vi.fn(async () => ({ syncedAt: "2026-07-11T00:00:00.000Z" }))
     };
     const service = createAppService(repository, undefined, undefined, mailchimp);
+    const save = async (general: boolean, presenterAlumni: boolean) => {
+      const user = (await repository.findUserById(actor.userId))!;
+      return service.patchMe(makeContext({ actor: user }), {
+        mailingListPreferences: { general, presenterAlumni }
+      });
+    };
 
-    const result = await service.syncPresenterMailchimp(
-      makeContext({ actor: organizer }),
-      event.eventId,
-      presenterUser.userId
-    );
+    await save(false, true);
+    expect(mailchimp.syncPreferences).toHaveBeenLastCalledWith({
+      email: actor.email,
+      general: undefined,
+      presenterAlumni: true
+    });
+    expect(await repository.findTaskById(task.taskId)).toMatchObject({ status: "completed" });
 
-    expect(result.configured).toBe(true);
-    expect(result.presenter.mailingListPreferences?.syncedAt).toBe("2026-07-11T00:00:00.000Z");
-    expect(result.presenter.mailingListPreferences?.lastError).toBeUndefined();
-    expect(mailchimp.syncPresenterPreferences).toHaveBeenCalled();
+    await save(false, false);
+    expect(mailchimp.syncPreferences).toHaveBeenLastCalledWith({
+      email: actor.email,
+      general: undefined,
+      presenterAlumni: false
+    });
   });
 
-  it("reports skip reasons when mailchimp sync is not applicable", async () => {
-    const organizer = makeUser();
-    const event = makeEvent();
-    const presenterUser = makeUser({ userId: "user-2", email: "speaker@example.org" });
-    const presenter = makePresenter({ userId: presenterUser.userId });
+  it("asks a past event's presenters about mailing lists once", async () => {
+    const actor = makeUser({ userId: "user-2" });
+    const event = makeEvent({ date: "2026-07-01T12:00:00.000Z" });
     const repository = createMemoryRepository({
-      users: new Map([
-        [organizer.userId, organizer],
-        [presenterUser.userId, presenterUser]
-      ]),
+      users: new Map([[actor.userId, actor]]),
       events: new Map([[event.eventId, event]]),
-      presenters: new Map([[event.eventId, [presenter]]])
+      presenters: new Map([
+        [event.eventId, [makePresenter({ userId: actor.userId, pipelineStatus: "confirmed" })]]
+      ])
     });
-    const mailchimp = {
-      isConfigured: () => false,
-      syncPresenterPreferences: vi.fn(async () => ({
-        skippedReason: "mailchimp is not configured for this deployment"
-      }))
-    };
-    const service = createAppService(repository, undefined, undefined, mailchimp);
 
-    const result = await service.syncPresenterMailchimp(
-      makeContext({ actor: organizer }),
-      event.eventId,
-      presenterUser.userId
-    );
+    await requestMailingListChoices(repository, "2026-07-01T18:00:00.000Z");
+    expect(await repository.listTasksForEvent(event.eventId)).toHaveLength(0);
 
-    expect(result.configured).toBe(false);
-    expect(result.skippedReason).toContain("not configured");
+    await requestMailingListChoices(repository, "2026-07-03T18:00:00.000Z");
+    await requestMailingListChoices(repository, "2026-07-04T18:00:00.000Z");
+    expect(await repository.listTasksForEvent(event.eventId)).toMatchObject([
+      { templateId: "presenter-mailing-lists", subjectUserId: actor.userId, status: "open" }
+    ]);
   });
 });
 
 describe("events feature", () => {
   const event = () => new Map([["event-1", makeEvent()]]);
+
+  it("won't tick off a task that needs an action, and clears a reopened one", async () => {
+    const service = createAppService(createMemoryRepository());
+    const context = makeContext();
+    const { task } = await service.createTask(context, "general", { title: "Renew domain" });
+    await service.completeTask(context, task.taskId, {});
+
+    const reopened = await service.patchTask(context, task.taskId, { status: "open" });
+    expect(reopened.task.completedAt).toBeUndefined();
+    expect(reopened.task.completedBy).toBeUndefined();
+
+    const bio = makeTask({
+      eventId: "event-1",
+      templateId: "presenter-submit-bio",
+      assigneeIds: [context.actor.userId]
+    });
+    const blocked = createAppService(
+      createMemoryRepository({ events: event(), tasks: new Map([["event-1", [bio]]]) })
+    );
+    await expect(blocked.completeTask(context, bio.taskId, {})).rejects.toThrow("doing what");
+    await expect(blocked.patchTask(context, bio.taskId, { status: "completed" })).rejects.toThrow(
+      "doing what"
+    );
+  });
 
   it("files general tasks under no event and lets them be completed", async () => {
     const service = createAppService(createMemoryRepository());

@@ -1,5 +1,6 @@
 import { formatDateTime, formatTime, setTimeFormat } from "../src/lib/dates";
 import { formatPhone, isPhone } from "../src/lib/contact";
+import { shortEventName } from "../src/lib/format";
 import { assignSlots } from "../src/lib/posters";
 import { clampCrop, initialCrop } from "../src/lib/crop";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,11 +12,10 @@ import {
   fromDateInput,
   fromDateTimeInput,
   fromExpiryInput,
-  toDateTimeInput,
-  snoozedDueDate
+  toDateTimeInput
 } from "../src/lib/dates";
 import { sanitizeBioHtml } from "../src/lib/sanitize";
-import { canSnooze, filterTasks, isOverdue, sortTasks, TaskFilters } from "../src/lib/tasks";
+import { filterTasks, isOverdue, sortTasks, TaskFilters } from "../src/lib/tasks";
 
 const task = (values: Partial<TaskRecord>): TaskRecord =>
   ({
@@ -96,12 +96,10 @@ describe("tasks", () => {
     expect(order("desc")).toEqual(["late", "soon", "none"]);
   });
 
-  it("offers snooze only once a task is due, counting from today", () => {
-    expect(canSnooze(task({}), "2026-03-09")).toBe(false);
-    expect(canSnooze(task({}), "2026-03-10")).toBe(true);
-    expect(canSnooze(task({}), "2026-03-11")).toBe(true);
-    expect(canSnooze(task({ dueDate: undefined }), "2026-03-11")).toBe(false);
-    expect(snoozedDueDate(1, "2026-03-31")).toBe("2026-04-01T12:00:00.000Z");
+  it("shortens numbered nights and leaves other names alone", () => {
+    expect(shortEventName("PechaKucha Night Asheville vol 1")).toBe("PKN V1");
+    expect(shortEventName("Pecha Kucha Night Vol. 42")).toBe("PKN V42");
+    expect(shortEventName("PechaKucha Night: Water")).toBe("PechaKucha Night: Water");
   });
 
   it("is overdue only when open and past its day", () => {

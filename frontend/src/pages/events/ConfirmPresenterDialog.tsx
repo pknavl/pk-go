@@ -9,6 +9,7 @@ export function ConfirmPresenterDialog({
   name,
   email,
   userId,
+  deactivated,
   onClose,
   onConfirm
 }: {
@@ -16,6 +17,7 @@ export function ConfirmPresenterDialog({
   email?: string;
   /** Absent for someone not on record yet. */
   userId?: string;
+  deactivated?: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -37,11 +39,13 @@ export function ConfirmPresenterDialog({
       onSubmit={onConfirm}
     >
       <Text>
-        {!email
-          ? `${name} has no email address yet. A task will be added to get one, and the invitation is emailed when the address is added.`
-          : signedUp
-            ? `${name} already has an account, so no invitation will be emailed.`
-            : `${name} will receive an email invitation at ${email}.`}
+        {deactivated
+          ? `${name} is deactivated, so no invitation will be emailed. An admin can reactivate them.`
+          : !email
+            ? `${name} has no email address yet. A task will be added to get one, and the invitation is emailed when the address is added.`
+            : signedUp
+              ? `${name} already has an account, so no invitation will be emailed.`
+              : `${name} will receive an email invitation at ${email}.`}
       </Text>
     </FormDialog>
   );

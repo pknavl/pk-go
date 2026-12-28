@@ -13,7 +13,7 @@ import { useEventContext } from "./context";
 
 export default function TasksTab() {
   const { access } = useSignedIn();
-  const { eventId, dashboard, organizerIds, nameFor, reload } = useEventContext();
+  const { eventId, dashboard, organizerIds, nameFor, users, reload } = useEventContext();
   const [status, setStatus] = useState<TaskStatusFilter>("open");
   const [audience, setAudience] = useState<TaskAudience>("all");
   const [creating, setCreating] = useState(false);
@@ -50,6 +50,7 @@ export default function TasksTab() {
       <TaskTable
         tasks={tasks}
         nameFor={nameFor}
+        users={users}
         organizerIds={organizerIds}
         onChanged={reload}
         empty="No tasks to show."

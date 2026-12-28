@@ -15,6 +15,7 @@ import {
   TableRow
 } from "../components/catalyst/table";
 import { EmptyState, Loaded, PageHeader } from "../components/ui";
+import { People } from "../components/People";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
 import { listAudit, listEvents } from "../lib/api";
@@ -122,7 +123,9 @@ export default function AuditPage() {
                     <TableRow key={entry.auditId}>
                       <TableCell>{formatDateTime(entry.timestamp)}</TableCell>
                       <TableCell>{entry.action}</TableCell>
-                      <TableCell>{directory.nameFor(entry.actorUserId)}</TableCell>
+                      <TableCell>
+                        <People userIds={[entry.actorUserId]} users={directory.users} />
+                      </TableCell>
                       <TableCell className="font-mono text-xs break-all whitespace-normal">
                         {compactJson(entry.after)}
                       </TableCell>

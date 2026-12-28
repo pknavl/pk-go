@@ -182,26 +182,24 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
     }
 
     if (
-      segments.length === 5 &&
+      segments.length === 4 &&
       segments[0] === "v1" &&
       segments[1] === "users" &&
-      segments[3] === "account" &&
-      segments[4] === "disable"
+      segments[3] === "reactivate"
     ) {
       if (method === "POST") {
-        return ok(await service.disableUserAccount(context, segments[2]!));
+        return ok(await service.reactivateUser(context, segments[2]!));
       }
     }
 
     if (
-      segments.length === 5 &&
+      segments.length === 4 &&
       segments[0] === "v1" &&
       segments[1] === "users" &&
-      segments[3] === "account" &&
-      segments[4] === "enable"
+      segments[3] === "unarchive"
     ) {
       if (method === "POST") {
-        return ok(await service.enableUserAccount(context, segments[2]!));
+        return ok(await service.unarchiveUser(context, segments[2]!));
       }
     }
 
@@ -436,18 +434,6 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
     ) {
       if (method === "POST") {
         return ok(await service.invitePresenter(context, segments[2]!, segments[4]!));
-      }
-    }
-
-    if (
-      segments.length === 6 &&
-      segments[0] === "v1" &&
-      segments[1] === "events" &&
-      segments[3] === "presenters" &&
-      segments[5] === "mailchimp-sync"
-    ) {
-      if (method === "POST") {
-        return ok(await service.syncPresenterMailchimp(context, segments[2]!, segments[4]!));
       }
     }
 

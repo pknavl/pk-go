@@ -1,5 +1,8 @@
-import { conflict } from "../../shared/app-error";
+import { badRequest, conflict } from "../../shared/app-error";
 import type { AppRepository } from "../data/repository";
+
+/** Short enough to sit in a table or a menu. */
+export const DISPLAY_NAME_LIMIT = 40;
 
 export function cleanDisplayName(name: string): string {
   return name.trim().replace(/\s+/g, " ");
@@ -21,6 +24,12 @@ export async function claimDisplayName(
   exceptUserId?: string
 ): Promise<string> {
   const cleaned = cleanDisplayName(name);
+  if (cleaned.length > DISPLAY_NAME_LIMIT) {
+    throw badRequest(
+      "VALIDATION_FAILED",
+      `Display names can be at most ${DISPLAY_NAME_LIMIT} characters`
+    );
+  }
   if ((await takenNames(repository, exceptUserId)).has(cleaned.toLowerCase())) {
     throw conflict("DISPLAY_NAME_TAKEN", `The display name '${cleaned}' is already taken`);
   }
@@ -36,9 +45,11 @@ export async function availableDisplayName(
 ): Promise<string> {
   const taken = await takenNames(repository, exceptUserId);
   const cleaned = cleanDisplayName(base);
-  let candidate = cleaned;
+  const shortened = (tail: string) =>
+    `${cleaned.slice(0, DISPLAY_NAME_LIMIT - tail.length).trimEnd()}${tail}`;
+  let candidate = shortened("");
   for (let suffix = 2; taken.has(candidate.toLowerCase()); suffix += 1) {
-    candidate = `${cleaned} ${suffix}`;
+    candidate = shortened(` ${suffix}`);
   }
 
   return candidate;
