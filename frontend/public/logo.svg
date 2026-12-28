@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- The browser tab can't read the app's styles: keep these the same as the accent in styles.css. -->
+  <!-- The tab icon until lib/appearance.ts applies the chosen accent: keep these the same as styles.css. -->
   <style>
     rect { fill: #2563eb; }
     path { fill: #fff; }

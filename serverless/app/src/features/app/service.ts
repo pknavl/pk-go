@@ -66,6 +66,8 @@ import {
   taskAssignmentModes,
   taskStatuses,
   userStatuses,
+  accentColors,
+  themes,
   verificationKinds
 } from "../domain/types";
 
@@ -650,6 +652,26 @@ async function changedDisplayName(
     : current.displayName;
 }
 
+function appearanceUpdate(current: User, value: unknown): User["appearance"] {
+  const requested = optionalRecord(value, "appearance");
+  if (!requested) {
+    return current.appearance;
+  }
+
+  const next = { ...current.appearance };
+  if (requested.theme != null) {
+    next.theme = assertEnumValue(requested.theme, "appearance.theme", themes);
+  }
+  if (requested.accentColor != null) {
+    next.accentColor = assertEnumValue(
+      requested.accentColor,
+      "appearance.accentColor",
+      accentColors
+    );
+  }
+  return next;
+}
+
 // A new or removed number has to be confirmed again.
 function phoneUpdate(current: User, value: unknown): Pick<User, "phone" | "phoneConfirmedAt"> {
   const requested = value === undefined ? current.phone : optionalString(value, "phone");
@@ -1010,6 +1032,7 @@ export function createAppService(
             payload.notificationPreferences,
             "notificationPreferences"
           ) as User["notificationPreferences"]) ?? current.notificationPreferences,
+        appearance: appearanceUpdate(current, payload.appearance),
         updatedAt: nowIso()
       };
 

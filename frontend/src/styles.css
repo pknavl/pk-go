@@ -1,18 +1,20 @@
 @import "tailwindcss";
 
-/* The accent is a lighter blue in dark mode to stay legible. */
+/* Dark mode is a class so that people can choose it; see lib/appearance.ts. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* lib/appearance.ts overrides these with the chosen accent color. */
 @theme {
   --color-accent: #2563eb;
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-accent: #60a5fa;
-  }
+:root.dark {
+  color-scheme: dark;
+  --color-accent: #60a5fa;
 }
 
 body {

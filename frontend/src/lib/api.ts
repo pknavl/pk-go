@@ -26,6 +26,10 @@ export interface UserRecord {
     channels?: Record<string, unknown>;
     perEventType?: Record<string, unknown>;
   };
+  appearance?: {
+    theme?: "light" | "dark" | "system";
+    accentColor?: string;
+  };
   slackUserId?: string;
   status: "active" | "deactivated" | "archived";
   createdAt: string;

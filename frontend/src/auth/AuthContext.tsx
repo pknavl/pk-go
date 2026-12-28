@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Access, getAccess } from "../lib/access";
 import { configureAmplify } from "../lib/amplify";
+import { accentFor, saveAppearance } from "../lib/appearance";
 import { CurrentMeResponse, getMe, SESSION_REVOKED_EVENT } from "../lib/api";
 import { getSessionIdentity, logout, SessionIdentity } from "../lib/auth";
 import { getConfig } from "../lib/config";
@@ -37,6 +38,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<CurrentMeResponse | null>(null);
   const [loadError, setLoadError] = useState("");
   const [signedOutReason, setSignedOutReason] = useState("");
+
+  const appearance = me?.user.appearance;
+  const userId = me?.user.userId;
+  // Signed out, the last person's choice stays for the sign-in page.
+  useEffect(() => {
+    if (userId) {
+      saveAppearance({ ...appearance, accentColor: accentFor({ userId, appearance }).id });
+    }
+  }, [userId, appearance]);
 
   const reset = useCallback((reason: string) => {
     setSession(null);

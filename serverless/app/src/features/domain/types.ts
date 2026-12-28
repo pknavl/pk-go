@@ -49,6 +49,23 @@ export interface NotificationPreferences {
   perEventType?: Record<string, unknown>;
 }
 
+export const themes = ["light", "dark", "system"] as const;
+export const accentColors = [
+  "blue",
+  "indigo",
+  "violet",
+  "pink",
+  "red",
+  "orange",
+  "green",
+  "teal"
+] as const;
+
+export interface AppearancePreferences {
+  theme?: (typeof themes)[number];
+  accentColor?: (typeof accentColors)[number];
+}
+
 export interface SocialLinks {
   instagram?: string;
   bluesky?: string;
@@ -78,6 +95,7 @@ export interface User {
   bio?: string;
   socialLinks?: SocialLinks;
   notificationPreferences?: NotificationPreferences;
+  appearance?: AppearancePreferences;
   slackUserId?: string;
   status: UserStatus;
   createdAt: string;

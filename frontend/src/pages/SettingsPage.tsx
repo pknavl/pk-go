@@ -9,6 +9,7 @@ import { Input } from "../components/catalyst/input";
 import { FormDialog, Icon, PageHeader, Panel } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { linkSlack, linkSlackByEmail, patchMe, unlinkSlack } from "../lib/api";
+import { AppearancePanel } from "./settings/AppearancePanel";
 import { changePassword, confirmPasswordReset, requestPasswordReset } from "../lib/auth";
 
 export default function SettingsPage() {
@@ -200,6 +201,7 @@ export default function SettingsPage() {
             </FieldGroup>
           </form>
         </Panel>
+        <AppearancePanel />
       </div>
 
       <FormDialog
