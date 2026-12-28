@@ -35,7 +35,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Logo } from "../components/Logo";
 import { useToast } from "../components/toast";
 import { Icon, Loading } from "../components/ui";
-import { UserAvatar } from "../components/UserAvatar";
+import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { accountNav, NavItem, organizerNav, workspaceNav } from "./nav";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { useShortcuts } from "./useShortcuts";
@@ -188,7 +188,11 @@ function SidebarContent({
         <Dropdown>
           <DropdownButton as={SidebarItem} aria-label="Account menu">
             <span className="flex min-w-0 items-center gap-3">
-              <UserAvatar src={me.user.photoUrl} className={collapsed ? "size-8" : undefined} />
+              <UserAvatar
+                src={me.user.photoUrl}
+                gravatar={gravatarFor(me.user)}
+                className={collapsed ? "size-8" : undefined}
+              />
               <span className={clsx("min-w-0 text-left", collapsed && "sr-only")}>
                 <span className="block truncate text-sm/5 font-medium">{me.user.displayName}</span>
                 <span className="block truncate text-xs/5 font-normal text-zinc-500">

@@ -70,6 +70,8 @@ export interface User {
   lastName?: string;
   pronouns?: string;
   photoUrl?: string;
+  /** They removed their photo, so no Gravatar is shown in its place. */
+  photoRemoved?: boolean;
   email?: string;
   phone?: string;
   phoneConfirmedAt?: string;

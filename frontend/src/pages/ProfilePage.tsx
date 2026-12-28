@@ -8,8 +8,9 @@ import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { PhotoEditor } from "../components/PhotoEditor";
 import { useToast } from "../components/toast";
 import { FormDialog, Icon, PageHeader, Panel } from "../components/ui";
-import { UserAvatar } from "../components/UserAvatar";
+import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
+import { useGravatar } from "../hooks/useGravatar";
 import { checkMyEmail, patchMe, syncMyEmail } from "../lib/api";
 import { confirmEmailChange, refreshSession, startEmailChange } from "../lib/auth";
 import { formatPhone, isEmail } from "../lib/contact";
@@ -30,6 +31,11 @@ export default function ProfilePage() {
     phone: formatPhone(me.user.phone ?? "")
   });
   const [image, setImage] = useState<ImageBitmap | null>(null);
+  // Loading it is how we learn whether their address has one.
+  const gravatar = useGravatar(me.user.email);
+  const [foundGravatar, setFoundGravatar] = useState("");
+  const hasGravatar = Boolean(gravatar) && foundGravatar === gravatar;
+  const showingGravatar = hasGravatar && !me.user.photoUrl && !me.user.photoRemoved;
   /** Set while a new address awaits its code; "confirmed" once Cognito has accepted it. */
   const [pending, setPending] = useState<{ code: string; confirmed: boolean } | null>(null);
 
@@ -116,6 +122,13 @@ export default function ProfilePage() {
       return "Photo removed";
     });
 
+  const chooseGravatar = () =>
+    void run(async () => {
+      await patchMe({ ...api, body: { useGravatar: true } });
+      await refreshMe();
+      return "Now using your Gravatar";
+    });
+
   return (
     <>
       <PageHeader title="Profile" />
@@ -123,14 +136,27 @@ export default function ProfilePage() {
       <div className="max-w-xl space-y-6">
         <Panel title="Photo">
           <div className="flex flex-wrap items-center gap-4">
-            <UserAvatar src={me.user.photoUrl} className="size-16 text-2xl" />
+            <UserAvatar
+              src={me.user.photoUrl}
+              gravatar={gravatarFor(me.user)}
+              className="size-16 text-2xl"
+            />
+            {gravatar ? (
+              <img src={gravatar} alt="" hidden onLoad={() => setFoundGravatar(gravatar)} />
+            ) : null}
             <Button outline disabled={busy} onClick={() => fileInput.current?.click()}>
               <Icon icon={faCamera} />
               {me.user.photoUrl ? "Change photo" : "Upload photo"}
             </Button>
-            {me.user.photoUrl ? (
+            {me.user.photoUrl || showingGravatar ? (
               <Button outline disabled={busy} onClick={removePhoto}>
                 Remove photo
+              </Button>
+            ) : null}
+            {hasGravatar && !showingGravatar ? (
+              <Button outline disabled={busy} onClick={chooseGravatar}>
+                <img src={gravatar} alt="" className="size-5 rounded-full" />
+                Use Gravatar
               </Button>
             ) : null}
             <input

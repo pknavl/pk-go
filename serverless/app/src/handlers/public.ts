@@ -41,6 +41,23 @@ export async function publicHandler(event: APIGatewayProxyEventV2) {
       return { ...response, headers: { ...response.headers, ...cacheHeaders } };
     }
 
+    if (segments.length === 3 && segments[0] === "public" && segments[1] === "headshots") {
+      const image = await publicSiteService.getHeadshot(decodeURIComponent(segments[2]!));
+      if (!image) {
+        return errorResponse({ statusCode: 404, code: "NOT_FOUND", message: "No headshot" });
+      }
+      return {
+        statusCode: 200,
+        headers: {
+          "content-type": image.contentType,
+          "x-content-type-options": "nosniff",
+          ...cacheHeaders
+        },
+        body: image.data.toString("base64"),
+        isBase64Encoded: true
+      };
+    }
+
     return errorResponse({
       statusCode: 404,
       code: "NOT_FOUND",

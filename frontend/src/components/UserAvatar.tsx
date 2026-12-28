@@ -1,13 +1,35 @@
 import { faUser } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import clsx from "clsx";
+import { useState } from "react";
+import { useGravatar } from "../hooks/useGravatar";
 import { isWebUrl } from "../lib/format";
 import { Avatar } from "./catalyst/avatar";
 
-/** A profile photo, or a silhouette when there is none. */
-export function UserAvatar({ src, className }: { src?: string; className?: string }) {
-  if (isWebUrl(src)) {
-    return <Avatar src={src} alt="" className={clsx("size-9 object-cover", className)} />;
+/** A profile photo, their Gravatar if allowed and found, or else a silhouette. */
+export function UserAvatar({
+  src,
+  gravatar,
+  className
+}: {
+  src?: string;
+  /** The address to look up when there is no photo. */
+  gravatar?: string;
+  className?: string;
+}) {
+  const fallback = useGravatar(isWebUrl(src) ? undefined : gravatar);
+  const url = isWebUrl(src) ? src : fallback;
+  const [failed, setFailed] = useState<string>();
+
+  if (url && url !== failed) {
+    return (
+      <Avatar
+        src={url}
+        alt=""
+        className={clsx("size-9 object-cover", className)}
+        onErrorCapture={() => setFailed(url)}
+      />
+    );
   }
 
   return (
@@ -24,3 +46,7 @@ export function UserAvatar({ src, className }: { src?: string; className?: strin
     </span>
   );
 }
+
+/** The address to use for Gravatar, unless they have removed their photo. */
+export const gravatarFor = (user: { email?: string; photoRemoved?: boolean }) =>
+  user.photoRemoved ? undefined : user.email;

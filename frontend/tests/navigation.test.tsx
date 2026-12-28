@@ -100,7 +100,8 @@ describe("navigation", () => {
   });
 
   it("shows a silhouette when there is no profile photo", async () => {
-    await signInAs([grant("organizer")]);
+    // Removed, so that no Gravatar is looked up in its place.
+    await signInAs([grant("organizer")], { photoRemoved: true });
     renderApp();
     await heading(/Welcome/);
 

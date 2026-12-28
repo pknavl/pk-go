@@ -6,7 +6,8 @@ import {
   getSubscribeUrl,
   type PublicEventDetail,
   type PublicEventSummary,
-  type PublicSitePayload
+  type PublicSitePayload,
+  getPublicApiUrl
 } from "./lib/api";
 
 type Route =
@@ -57,10 +58,7 @@ function prettyDate(value: string): string {
 
 function RichHtml({ html }: { html: string }) {
   return (
-    <div
-      className="rich-body"
-      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }}
-    />
+    <div className="rich-body" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />
   );
 }
 
@@ -195,9 +193,18 @@ function EventView({ slug }: { slug: string }) {
               <article key={presenter.displayName} className="presenter-card">
                 {presenter.headshotUrl ? (
                   <img
-                    src={presenter.headshotUrl}
+                    // A path is served by the public API.
+                    src={
+                      presenter.headshotUrl.startsWith("/")
+                        ? `${getPublicApiUrl()}${presenter.headshotUrl}`
+                        : presenter.headshotUrl
+                    }
                     alt={`${presenter.displayName} headshot`}
                     loading="lazy"
+                    // They may have no Gravatar.
+                    onError={(event) => {
+                      event.currentTarget.hidden = true;
+                    }}
                   />
                 ) : null}
                 <h3>

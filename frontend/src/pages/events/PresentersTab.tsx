@@ -32,7 +32,7 @@ import {
 import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
 import { EmptyState, FormDialog, Icon, Panel, StatusBadge } from "../../components/ui";
-import { UserAvatar } from "../../components/UserAvatar";
+import { gravatarFor, UserAvatar } from "../../components/UserAvatar";
 import { useAction } from "../../hooks/useAction";
 import {
   createPresenter,
@@ -65,7 +65,7 @@ export function rosterOrder(presenters: PresenterOnEventRecord[]): PresenterOnEv
 
 export default function PresentersTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, nameFor, reload } = useEventContext();
+  const { eventId, dashboard, users, nameFor, reload } = useEventContext();
   const { busy, run } = useAction();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(emptyPresenter);
@@ -132,6 +132,7 @@ export default function PresentersTab() {
             {roster.map((presenter, index) => {
               const { userId } = presenter;
               const name = nameFor(userId);
+              const user = users.find((entry) => entry.userId === userId);
               const tasks = dashboard.tasks.filter((task) => task.subjectUserId === userId);
               const mailing = presenter.mailingListPreferences;
 
@@ -175,7 +176,10 @@ export default function PresentersTab() {
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-3">
-                      <UserAvatar src={presenter.headshotUrl} />
+                      <UserAvatar
+                        src={presenter.headshotUrl || user?.photoUrl}
+                        gravatar={user && gravatarFor(user)}
+                      />
                       <span className="font-medium">{name}</span>
                     </div>
                   </TableCell>
