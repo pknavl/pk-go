@@ -75,6 +75,7 @@ export default function SessionsTab() {
     counts[key] = (counts[key] ?? 0) + 1;
     return counts;
   }, {});
+  const mainSession = dashboard.sessions.find((s) => s.kind === "event");
 
   const queue = (sessionId?: string) =>
     void run(async () => {
@@ -279,14 +280,18 @@ export default function SessionsTab() {
             <Field>
               <Label>Kind</Label>
               <Select
+                // The event's own session stays what it is, and there is only one.
+                disabled={mainSession !== undefined && mainSession.sessionId === form.sessionId}
                 value={form.kind}
                 onChange={(e) => set({ kind: e.target.value as SessionRecord["kind"] })}
               >
-                {kinds.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {label(kind)}
-                  </option>
-                ))}
+                {kinds
+                  .filter((kind) => kind !== "event" || !mainSession || form.kind === "event")
+                  .map((kind) => (
+                    <option key={kind} value={kind}>
+                      {label(kind)}
+                    </option>
+                  ))}
               </Select>
             </Field>
             <Field>
