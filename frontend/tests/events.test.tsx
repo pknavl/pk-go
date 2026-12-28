@@ -56,6 +56,58 @@ describe("event management", () => {
     );
   });
 
+  it("fills the slug and name from the volume number", async () => {
+    renderApp("/events");
+    fireEvent.click(await screen.findByRole("button", { name: "New event" }));
+    const form = await dialog("New event");
+    type(form, "Volume number", "3");
+
+    expect(form.getByLabelText("Slug")).toHaveValue("pkn-v03");
+    expect(form.getByLabelText("Name")).toHaveValue("PechaKucha Night Asheville vol 3");
+    expect(form.queryByRole("checkbox")).not.toBeInTheDocument();
+
+    type(form, "Slug", "special");
+    type(form, "Volume number", "4");
+    expect(form.getByLabelText("Slug")).toHaveValue("special");
+    expect(form.getByLabelText("Name")).toHaveValue("PechaKucha Night Asheville vol 4");
+  });
+
+  it("hides past events until asked, and sorts by a column", async () => {
+    const { events } = await apiMock.listEvents();
+    apiMock.listEvents.mockResolvedValue({
+      ok: true,
+      events: [
+        ...events,
+        { ...events[0]!, eventId: "event-2", name: "Alpha Night", date: "2099-01-01T12:00:00.000Z" }
+      ]
+    });
+    renderApp("/events");
+    await screen.findAllByRole("link", { name: "Alpha Night" });
+    expect(screen.queryByText("PechaKucha Night Vol. 42")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Include past events" }));
+    const names = () =>
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.querySelector("td")!.textContent);
+    expect(names()).toEqual(["Alpha Night", "PechaKucha Night Vol. 42"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Name" }));
+    fireEvent.click(screen.getByRole("button", { name: "Name" }));
+    expect(screen.getByRole("columnheader", { name: /Name/ })).toHaveAttribute(
+      "aria-sort",
+      "descending"
+    );
+    expect(names()).toEqual(["PechaKucha Night Vol. 42", "Alpha Night"]);
+  });
+
+  it("explains what a slug is", async () => {
+    renderApp("/events?past=1");
+    fireEvent.focus(await screen.findByRole("button", { name: "What is a slug?" }));
+    expect(screen.getByText(/web address of the event's page/)).toBeInTheDocument();
+  });
+
   it("adds a venue from the new event dialog", async () => {
     renderApp("/events");
     fireEvent.click(await screen.findByRole("button", { name: "New event" }));
@@ -69,8 +121,23 @@ describe("event management", () => {
     expect(apiMock.createEvent).not.toHaveBeenCalled();
   });
 
+  it("edits an event's details", async () => {
+    renderApp("/events/event-1");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit event" }));
+    const form = await dialog("Edit event");
+    await form.findByRole("option", { name: "Eulogy" });
+    type(form, "Venue", "Eulogy");
+    type(form, "Volume number", "");
+    fireEvent.click(form.getByRole("button", { name: "Save Event" }));
+
+    expect(await screen.findByText("Event saved")).toBeInTheDocument();
+    const { body } = (apiMock.patchEvent.mock.calls[0] as any)[0];
+    expect(body).toMatchObject({ venueName: "Eulogy", volumeNumber: null, isVolume: false });
+    expect(body.date).toBeUndefined();
+  });
+
   it("opens an event from the list and switches sections", async () => {
-    renderApp("/events");
+    renderApp("/events?past=1");
     // Catalyst puts the row's link in every cell; only the first is in the tab order.
     const links = await screen.findAllByRole("link", { name: "PechaKucha Night Vol. 42" });
     fireEvent.click(links[0]!);

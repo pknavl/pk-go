@@ -1,7 +1,8 @@
-import { faChevronLeft } from "@fortawesome/free-solid-svg-icons";
-import { Suspense } from "react";
+import { faChevronLeft, faPencil } from "@fortawesome/free-solid-svg-icons";
+import { Suspense, useState } from "react";
 import { Outlet, useLocation, useParams } from "react-router";
 import { useSignedIn } from "../../auth/AuthContext";
+import { Button } from "../../components/catalyst/button";
 import { Link } from "../../components/catalyst/link";
 import { Icon, Loaded, Loading, PageHeader, StatusBadge, Tabs } from "../../components/ui";
 import { useDirectory } from "../../hooks/useDirectory";
@@ -9,6 +10,7 @@ import { useResource } from "../../hooks/useResource";
 import { getEventDashboard } from "../../lib/api";
 import { formatDate } from "../../lib/dates";
 import type { EventContext } from "./context";
+import { EditEventDialog } from "./EditEventDialog";
 
 const tabs = [
   { path: "", name: "Overview" },
@@ -25,6 +27,11 @@ export default function EventLayout() {
   const directory = useDirectory();
   const resource = useResource(() => getEventDashboard({ ...api, eventId }), eventId);
   const base = `/events/${eventId}`;
+  const [editing, setEditing] = useState(false);
+  // Someone just added to the event has to be nameable too.
+  const reload = async () => {
+    await Promise.all([resource.reload(), directory.reload()]);
+  };
 
   return (
     <>
@@ -37,7 +44,7 @@ export default function EventLayout() {
           const context: EventContext = {
             eventId,
             dashboard,
-            reload: resource.reload,
+            reload,
             users: directory.users,
             organizerIds: directory.organizerIds,
             nameFor: directory.nameFor
@@ -51,6 +58,10 @@ export default function EventLayout() {
                 description={`${formatDate(event.date)} · ${event.venueName}`}
               >
                 <StatusBadge status={event.status} />
+                <Button outline aria-label="Edit event" onClick={() => setEditing(true)}>
+                  <Icon icon={faPencil} />
+                  Edit
+                </Button>
               </PageHeader>
               <Tabs
                 label="Event sections"
@@ -61,6 +72,9 @@ export default function EventLayout() {
                 {/* Remount per event so that drafts never carry over between events. */}
                 <Outlet key={eventId} context={context} />
               </Suspense>
+              {editing ? (
+                <EditEventDialog event={event} onClose={() => setEditing(false)} onSaved={reload} />
+              ) : null}
             </>
           );
         }}

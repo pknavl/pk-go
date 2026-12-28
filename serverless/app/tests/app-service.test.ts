@@ -1732,4 +1732,23 @@ describe("events feature", () => {
 
     expect((await repository.findEventById("event-1"))?.venueName).toBe("Devil's Foot");
   });
+
+  it("moves the due dates that follow the event date when it changes", async () => {
+    const repository = createMemoryRepository();
+    const service = createAppService(repository);
+    const { event, createdTasks } = await service.createEvent(makeContext(), {
+      slug: "v43",
+      date: "2030-06-15T12:00:00.000Z"
+    });
+    await service.patchTask(makeContext(), createdTasks[0]!.taskId, {
+      dueDate: "2030-01-01T12:00:00.000Z"
+    });
+
+    await service.patchEvent(makeContext(), event.eventId, { date: "2030-07-15T12:00:00.000Z" });
+
+    const tasks = await repository.listTasksForEvent(event.eventId);
+    const due = (templateId: string) => tasks.find((t) => t.templateId === templateId)?.dueDate;
+    expect(due(createdTasks[0]!.templateId!)).toBe("2030-01-01T12:00:00.000Z");
+    expect(due("event-confirm-emcee")).toBe("2030-06-24T12:00:00.000Z");
+  });
 });
