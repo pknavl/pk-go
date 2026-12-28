@@ -60,6 +60,8 @@ const base = [
   // Inner highlight shadow
   'after:absolute after:inset-0 after:rounded-[calc(0.3125rem-1px)] after:shadow-[inset_0_1px_--theme(--color-white/15%)]',
   'dark:after:-inset-px dark:after:hidden dark:after:rounded-[0.3125rem] dark:group-data-checked:after:block dark:group-data-indeterminate:after:block',
+  // Invalid state
+  'group-data-invalid:border-red-500 group-data-invalid:group-data-hover:border-red-500 dark:group-data-invalid:border-red-600 dark:group-data-invalid:group-data-hover:border-red-600',
   // Focus ring
   'group-data-focus:outline-2 group-data-focus:outline-offset-2 group-data-focus:outline-accent',
   // Disabled state
@@ -121,15 +123,19 @@ type Color = keyof typeof colors
 export function Checkbox({
   color = 'accent',
   className,
+  invalid,
   ...props
 }: {
   color?: Color
   className?: string
+  invalid?: boolean
 } & Omit<Headless.CheckboxProps, 'as' | 'className'>) {
   return (
     <Headless.Checkbox
       data-slot="control"
       {...props}
+      data-invalid={invalid ? '' : undefined}
+      aria-invalid={invalid || undefined}
       className={clsx(className, 'group inline-flex focus:outline-hidden')}
     >
       <span className={clsx([base, colors[color]])}>

@@ -409,6 +409,13 @@ function mergeMailingListPreferences(
   };
 }
 
+/** Unlike other profile text, a blank is kept: it says there are no restrictions. */
+function dietaryUpdate(current: User, value: unknown): string | undefined {
+  return value == null
+    ? current.dietaryRestrictions
+    : (optionalString(value, "dietaryRestrictions") ?? "");
+}
+
 function changedSessionIds(
   current: Record<string, string> | undefined,
   next: Record<string, string> | undefined
@@ -1023,6 +1030,7 @@ export function createAppService(
         firstName: namePart(current.firstName, payload.firstName, "firstName"),
         lastName: namePart(current.lastName, payload.lastName, "lastName"),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
+        dietaryRestrictions: dietaryUpdate(current, payload.dietaryRestrictions),
         photoUrl: removingPhoto || useGravatar ? undefined : (photoUrl ?? current.photoUrl),
         photoRemoved: removingPhoto || (photoUrl || useGravatar ? false : current.photoRemoved),
         ...phoneUpdate(current, payload.phone),
@@ -2837,6 +2845,7 @@ export function createAppService(
       const updatedUser: User = {
         ...currentUser,
         pronouns: optionalString(payload.pronouns, "pronouns") ?? currentUser.pronouns,
+        dietaryRestrictions: dietaryUpdate(currentUser, payload.dietaryRestrictions),
         socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? currentUser.socialLinks,
         updatedAt: now
       };

@@ -53,7 +53,13 @@ describe("profile and settings", () => {
     await waitFor(() =>
       expect(apiMock.patchMe).toHaveBeenCalledWith(
         expect.objectContaining({
-          body: { firstName: "", lastName: "", displayName: "Alex O", phone: "828-555-0123" }
+          body: {
+            firstName: "",
+            lastName: "",
+            displayName: "Alex O",
+            phone: "828-555-0123",
+            dietaryRestrictions: ""
+          }
         })
       )
     );

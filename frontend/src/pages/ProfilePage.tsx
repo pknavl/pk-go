@@ -2,6 +2,7 @@ import { faCamera } from "@fortawesome/free-solid-svg-icons";
 import { useRef, useState } from "react";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
+import { Checkbox, CheckboxField } from "../components/catalyst/checkbox";
 import { ErrorMessage, Field, FieldGroup, Label } from "../components/catalyst/fieldset";
 import { Input } from "../components/catalyst/input";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
@@ -28,8 +29,12 @@ export default function ProfilePage() {
     lastName: me.user.lastName ?? "",
     displayName: me.user.displayName,
     email: me.user.email ?? "",
-    phone: formatPhone(me.user.phone ?? "")
+    phone: formatPhone(me.user.phone ?? ""),
+    dietaryRestrictions: me.user.dietaryRestrictions ?? ""
   });
+  // A saved blank means "none". Someone never asked has to say which it is.
+  const [noRestrictions, setNoRestrictions] = useState(me.user.dietaryRestrictions === "");
+  const dietaryMissing = !noRestrictions && !form.dietaryRestrictions.trim();
   const [image, setImage] = useState<ImageBitmap | null>(null);
   // Loading it is how we learn whether their address has one.
   const gravatar = useGravatar(me.user.email);
@@ -55,7 +60,8 @@ export default function ProfilePage() {
     form.firstName.trim() !== (me.user.firstName ?? "") ||
     form.lastName.trim() !== (me.user.lastName ?? "") ||
     form.displayName.trim() !== me.user.displayName ||
-    formatPhone(form.phone.trim()) !== formatPhone(me.user.phone ?? "");
+    formatPhone(form.phone.trim()) !== formatPhone(me.user.phone ?? "") ||
+    (noRestrictions ? "" : form.dietaryRestrictions.trim()) !== me.user.dietaryRestrictions;
 
   const bind = (key: keyof typeof form) => ({
     value: form[key],
@@ -83,9 +89,10 @@ export default function ProfilePage() {
       }
 
       const { firstName, lastName, displayName, phone } = form;
+      const dietaryRestrictions = noRestrictions ? "" : form.dietaryRestrictions;
       const { user } = await patchMe({
         ...api,
-        body: { firstName, lastName, displayName, phone }
+        body: { firstName, lastName, displayName, phone, dietaryRestrictions }
       });
       setForm((current) => ({
         ...current,
@@ -146,7 +153,14 @@ export default function ProfilePage() {
 
   return (
     <>
-      <PageHeader title="Profile" />
+      <PageHeader
+        title="Profile"
+        description={
+          me.user.dietaryRestrictions === undefined
+            ? "Welcome! Check your details, then save."
+            : undefined
+        }
+      />
 
       <div className="max-w-xl space-y-6">
         <Panel title="Photo">
@@ -194,7 +208,7 @@ export default function ProfilePage() {
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (!nameError && !emailError && !phoneError) {
+              if (!nameError && !emailError && !phoneError && !dietaryMissing) {
                 save();
               }
             }}
@@ -231,9 +245,42 @@ export default function ProfilePage() {
                 saved={me.user.phone}
                 onChange={(phone) => setForm((current) => ({ ...current, phone }))}
               />
+              <Field>
+                <Label>Dietary restrictions</Label>
+                <div data-slot="control" className="flex items-center gap-6">
+                  <Input
+                    disabled={noRestrictions}
+                    invalid={dietaryMissing}
+                    {...bind("dietaryRestrictions")}
+                  />
+                  <CheckboxField className="shrink-0">
+                    <Checkbox
+                      invalid={dietaryMissing}
+                      checked={noRestrictions}
+                      onChange={(checked) => {
+                        setNoRestrictions(checked);
+                        if (checked) {
+                          setForm((current) => ({ ...current, dietaryRestrictions: "" }));
+                        }
+                      }}
+                    />
+                    <Label>None</Label>
+                  </CheckboxField>
+                </div>
+                {dietaryMissing ? (
+                  <ErrorMessage>Enter any restrictions, or check “None”.</ErrorMessage>
+                ) : null}
+              </Field>
               <Button
                 type="submit"
-                disabled={busy || !dirty || Boolean(nameError) || Boolean(emailError) || phoneError}
+                disabled={
+                  busy ||
+                  !dirty ||
+                  Boolean(nameError) ||
+                  dietaryMissing ||
+                  Boolean(emailError) ||
+                  phoneError
+                }
               >
                 Save Profile
               </Button>
