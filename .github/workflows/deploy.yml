@@ -157,8 +157,9 @@ jobs:
 
   deploy-frontend:
     name: Deploy Frontend
-    needs: [resolve, terraform-env]
-    if: always() && needs.terraform-env.result == 'success'
+    # After the backend, so new pages never call an API that isn't deployed yet.
+    needs: [resolve, terraform-env, deploy-backend]
+    if: always() && needs.deploy-backend.result == 'success'
     runs-on: ubuntu-latest
     environment: ${{ needs.resolve.outputs.stage }}
     env:
