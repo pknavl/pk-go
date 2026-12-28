@@ -579,6 +579,22 @@ describe("notification service", () => {
     expect(state.notifications[0]?.channel).toBe("slack");
   });
 
+  it("queues nothing for a deactivated assignee", async () => {
+    const state: State = {
+      users: [makeUser({ status: "deactivated" })],
+      grants: [makeGrant()],
+      tasks: [makeTask({ assigneeIds: ["user-1"], nextReminderAt: "2026-03-08T12:00:00.000Z" })],
+      notifications: [],
+      events: []
+    };
+    const service = createNotificationService(createRepository(state));
+
+    const result = await service.dispatchDueReminders("2026-03-08T12:01:00.000Z");
+
+    expect(result).toEqual({ processedTaskCount: 1, queuedNotificationCount: 0 });
+    expect(state.notifications).toHaveLength(0);
+  });
+
   it("sends each task reminder once and schedules only times still ahead", async () => {
     const state: State = {
       users: [makeUser()],
