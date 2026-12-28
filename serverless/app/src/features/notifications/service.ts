@@ -76,7 +76,8 @@ async function queueNotifications(input: {
   allowedChannels?: NotificationChannel[];
   dedupeKey?: string;
 }) {
-  for (const user of input.users) {
+  // Delivery would skip them anyway, so nothing is queued in the first place.
+  for (const user of input.users.filter((entry) => entry.status !== "deactivated")) {
     for (const channel of await channelsForUser(input.repository, user, input.allowedChannels)) {
       if (input.dedupeKey) {
         const existing = await input.repository.listNotificationsForUser(user.userId);
