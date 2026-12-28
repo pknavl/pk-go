@@ -240,6 +240,7 @@ Set repository variables:
 - `PROD_DEPLOY_ROLE_ARN` (example `arn:aws:iam::<PROD_ACCOUNT_ID>:role/pk-go-prod-github-deploy`)
 - `ORG_ROUTE53_ROLE_ARN` (example `arn:aws:iam::<ORG_ACCOUNT_ID>:role/pk-go-route53-manager`)
 - `AWS_SIGNIN_START_URL` (optional; set only when using aws.<domain> redirect feature)
+- `SES_SENDING_ENABLED` (optional; set to `true` on the `dev` or `prod` environment once that account has SES production access; see [`docs/deployment.md`](docs/deployment.md#email-delivery-ses))
 
 Optional but recommended:
 

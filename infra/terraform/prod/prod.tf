@@ -23,4 +23,6 @@ module "main" {
   slack_client_id                        = var.slack_client_id
   slack_client_secret                    = var.slack_client_secret
   slack_signing_secret                   = var.slack_signing_secret
+
+  ses_sending_enabled = var.ses_sending_enabled
 }

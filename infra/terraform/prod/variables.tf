@@ -134,3 +134,9 @@ variable "slack_signing_secret" {
   default     = ""
   sensitive   = true
 }
+
+variable "ses_sending_enabled" {
+  description = "Send sign-in and notification email through SES; needs SES production access"
+  type        = bool
+  default     = false
+}

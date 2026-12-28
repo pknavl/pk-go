@@ -140,23 +140,45 @@ so the value is not kept in state. GitHub is the source of truth:
 
 ## Email delivery (SES)
 
-Queued `email` notifications are delivered by the scheduled `processReminders`
-function through SES.
+Two things send email: Cognito (sign-in codes, invitations, email and password
+verification) and the scheduled `processReminders` function (queued `email`
+notifications). Cognito's built-in sender is capped at roughly 50 emails a day,
+and AWS documents that email one-time codes require SES.
 
-- Secret: `NOTIFICATIONS_EMAIL_FROM` — the From address, e.g. `no-reply@pechakuchaavl.org`
-- SES setup (one-time, per account/region):
-  1. Verify the sending domain (or address) in SES.
-  2. If the account is in the SES sandbox, request production access or verify
-     recipient addresses for testing.
-- When unset, email notifications stay in `queued` state (deferred) and are
-  delivered automatically once the sender is configured.
+Cognito's invitation and code emails are worded in
+`infra/terraform/main/email/` (subjects are in `main.tf`). Everyone is invited
+without a password and signs in with an emailed code.
 
-Sign-in email (OTP codes, invitations) is delivered by Cognito itself and is
-configured separately from the notification sender above. Cognito's built-in
-sender is capped at roughly 50 emails per day, which will not carry OTP
-sign-in beyond early testing. Point the pool at SES with the Terraform
-variables `cognito_ses_source_arn` (verified identity ARN) and
-`cognito_from_email_address`; leaving them empty keeps the default sender.
+Terraform creates, in each account:
+
+- an SES identity for the domain
+- its three DKIM records
+- a custom MAIL FROM subdomain (`bounce.<domain>` in prod, `bounce-dev.<domain>`
+  in dev) with its MX and SPF records
+
+The domain's own SPF and DMARC records are not managed.
+
+### First-time setup, per account
+
+1. Re-apply `infra/terraform/bootstrap` (see the root README) so the deploy role
+   can manage SES. The next deploy fails without this.
+2. If the domain was already added to SES by hand in that account, delete that
+   identity or import it, or the apply fails:
+   `aws sesv2 list-email-identities --region us-east-2`
+3. Deploy, then wait until the identity shows as verified:
+   `aws sesv2 get-email-identity --email-identity <domain> --region us-east-2`
+4. Request [production access](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html)
+   in the SES console. AWS reviews the request. Until it is granted, SES only
+   delivers to verified addresses.
+5. Set the GitHub **environment variable** `SES_SENDING_ENABLED` to `true` and
+   deploy again. Cognito switches to SES, and notification email is turned on.
+
+Mail is sent from `no-reply@<domain>`. Set the `NOTIFICATIONS_EMAIL_FROM`
+[integration secret](#integration-secrets) to use another address on the same
+domain.
+
+While `SES_SENDING_ENABLED` is off, Terraform leaves Cognito's email settings as
+they are, and queued notifications wait unless `NOTIFICATIONS_EMAIL_FROM` is set.
 
 ## Slack
 

@@ -487,24 +487,47 @@ resource "aws_cognito_user_pool" "main" {
   # tier is pinned explicitly rather than left to the provider default.
   user_pool_tier = "ESSENTIALS"
 
+  # Everyone is invited without a password and signs in with an emailed code, so one
+  # invitation suits all. The AWS provider still insists on {####}, the password, so
+  # invitation.html holds it in a comment where nobody sees it.
   admin_create_user_config {
     allow_admin_create_user_only = true
+
+    invite_message_template {
+      email_subject = "Welcome to PK GO, PechaKucha Night Asheville"
+      email_message = templatefile("${path.module}/email/invitation.html", {
+        app_url = "https://${local.app_domain_name}"
+      })
+      # Never sent, as invitations go by email, but the API rejects an empty one and the
+      # provider wants both placeholders.
+      sms_message = "PK GO: sign in at https://${local.app_domain_name} as {username}. {####}"
+    }
+  }
+
+  # Password resets and new email addresses.
+  verification_message_template {
+    default_email_option = "CONFIRM_WITH_CODE"
+    email_subject        = "Your PK GO code"
+    email_message = templatefile("${path.module}/email/code.html", {
+      app_url = "https://${local.app_domain_name}"
+    })
   }
 
   sign_in_policy {
     allowed_first_auth_factors = ["PASSWORD", "EMAIL_OTP"]
   }
 
-  # Cognito's built-in sender is capped at ~50 emails/day, which is not enough
-  # for OTP sign-in. Point the pool at SES once a sending identity is verified;
-  # leaving the variables empty keeps the default sender for early dev.
+  # Cognito's built-in sender is capped at ~50 emails a day, and AWS documents
+  # that email one-time codes need SES.
+  # Switch this on only once the account has SES production access, because the
+  # SES sandbox delivers to verified addresses alone.
   dynamic "email_configuration" {
-    for_each = var.cognito_ses_source_arn == "" ? [] : [1]
+    for_each = var.ses_sending_enabled ? [1] : []
 
     content {
       email_sending_account = "DEVELOPER"
-      source_arn            = var.cognito_ses_source_arn
-      from_email_address    = var.cognito_from_email_address
+      source_arn            = aws_sesv2_email_identity.domain.arn
+      from_email_address    = local.sender_address
     }
   }
 
