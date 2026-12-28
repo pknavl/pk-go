@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPublicSiteService } from "../src/features/public/service";
 import type { AppRepository } from "../src/features/data/repository";
 import type {
@@ -293,5 +293,57 @@ describe("public site service", () => {
 
     const service = createPublicSiteService(repository);
     expect(await service.getEventBySlug("v43")).toBeUndefined();
+  });
+});
+
+describe("presenter headshots", () => {
+  const user: User = {
+    userId: "user-2",
+    displayName: "Pat",
+    email: "Pat@Example.org",
+    status: "active",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    createdBy: "user-1",
+    updatedAt: "2026-01-01T00:00:00.000Z"
+  };
+  const service = (overrides: Partial<User> = {}, published = true) =>
+    createPublicSiteService({
+      ...createStubRepository({}),
+      listEvents: async () => [
+        makeEvent({ programPublishedAt: published ? "2026-06-01T00:00:00.000Z" : undefined })
+      ],
+      listPresentersForEvent: async () => [makePresenter()],
+      listUsers: async () => [{ ...user, ...overrides }],
+      findUserById: async () => ({ ...user, ...overrides })
+    });
+  const headshot = async (overrides?: Partial<User>) =>
+    (await service(overrides).getEventBySlug("v42"))!.presenters[0]!.headshotUrl;
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("falls back to the profile photo, then Gravatar, unless removed", async () => {
+    expect(await headshot({ photoUrl: "https://example.org/me.jpg" })).toBe(
+      "https://example.org/me.jpg"
+    );
+    expect(await headshot()).toBe("/public/headshots/user-2");
+    expect(await headshot({ photoRemoved: true })).toBeUndefined();
+  });
+
+  it("fetches Gravatar itself, only for people in a published program", async () => {
+    const fetched = vi.fn(
+      async () => new Response("png", { headers: { "content-type": "image/png" } })
+    );
+    vi.stubGlobal("fetch", fetched);
+
+    await expect(service().getHeadshot("user-2")).resolves.toMatchObject({
+      contentType: "image/png"
+    });
+    expect(fetched).toHaveBeenCalledWith(
+      expect.stringMatching(/avatar\/[0-9a-f]{64}\?s=512&d=404$/),
+      expect.anything()
+    );
+    await expect(service({}, false).getHeadshot("user-2")).resolves.toBeUndefined();
+    await expect(service({ photoRemoved: true }).getHeadshot("user-2")).resolves.toBeUndefined();
+    expect(fetched).toHaveBeenCalledTimes(1);
   });
 });

@@ -28,7 +28,7 @@ import {
   Panel,
   StatusBadge
 } from "../components/ui";
-import { UserAvatar } from "../components/UserAvatar";
+import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { useResource } from "../hooks/useResource";
 import {
@@ -159,7 +159,11 @@ function PresentationForm({
             onChange={(bio) => set({ bio })}
           />
           <div className="flex items-start gap-4">
-            <UserAvatar src={form.headshotUrl} className="size-20 text-3xl" />
+            <UserAvatar
+              src={form.headshotUrl || me.user.photoUrl}
+              gravatar={gravatarFor(me.user)}
+              className="size-20 text-3xl"
+            />
             <div className="min-w-0 flex-1 space-y-4">
               {text("headshotUrl", "Headshot URL")}
               <FileField

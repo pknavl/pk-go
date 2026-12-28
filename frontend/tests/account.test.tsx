@@ -108,6 +108,44 @@ describe("profile and settings", () => {
     );
   });
 
+  const gravatar = (selector: string) =>
+    document.querySelector<HTMLImageElement>(`main ${selector}[src^="https://gravatar.com/"]`);
+  const probe = () => gravatar("img[hidden]");
+
+  it("shows a Gravatar that can be removed, and a silhouette when there is none", async () => {
+    await openProfile();
+    await waitFor(() => expect(probe()).not.toBeNull());
+    // SHA-256 of organizer@example.org, asking for a 404 when there is no picture.
+    expect(probe()!.src).toMatch(/avatar\/[0-9a-f]{64}\?s=256&d=404$/);
+    expect(screen.queryByRole("button", { name: "Remove photo" })).not.toBeInTheDocument();
+
+    fireEvent.load(probe()!);
+    expect(screen.getByRole("button", { name: "Remove photo" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use Gravatar" })).not.toBeInTheDocument();
+    fireEvent.error(gravatar("img:not([hidden])")!);
+    expect(gravatar("img:not([hidden])")).toBeNull();
+  });
+
+  it.each([
+    ["the photo was removed", { photoRemoved: true }],
+    ["a photo was uploaded", { photoUrl: "https://uploads.example.org/me.jpg" }]
+  ])("offers to go back to Gravatar after %s", async (_when, user) => {
+    await signInAs([grant("organizer")], user);
+    await openProfile();
+    await waitFor(() => expect(probe()).not.toBeNull());
+    // Nothing is offered until there is known to be a picture.
+    expect(screen.queryByRole("button", { name: "Use Gravatar" })).not.toBeInTheDocument();
+
+    fireEvent.load(probe()!);
+    await press("Use Gravatar");
+
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { useGravatar: true } })
+      )
+    );
+  });
+
   it("uploads the photo from the editor", async () => {
     vi.stubGlobal(
       "createImageBitmap",

@@ -861,7 +861,10 @@ describe("app service MVP flows", () => {
       user: { photoUrl: actor.photoUrl }
     });
     await expect(service.patchMe(context, { photoUrl: "" })).resolves.toMatchObject({
-      user: { photoUrl: undefined }
+      user: { photoUrl: undefined, photoRemoved: true }
+    });
+    await expect(service.patchMe(context, { useGravatar: true })).resolves.toMatchObject({
+      user: { photoUrl: undefined, photoRemoved: false }
     });
   });
 

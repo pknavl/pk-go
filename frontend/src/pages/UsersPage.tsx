@@ -15,7 +15,7 @@ import {
 } from "../components/catalyst/table";
 import { EmptyState, FormDialog, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
-import { UserAvatar } from "../components/UserAvatar";
+import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { useDirectory } from "../hooks/useDirectory";
 import { createUser } from "../lib/api";
@@ -106,7 +106,7 @@ export default function UsersPage() {
                   >
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <UserAvatar src={user.photoUrl} />
+                        <UserAvatar src={user.photoUrl} gravatar={gravatarFor(user)} />
                         <span className="font-medium">{user.displayName}</span>
                       </div>
                     </TableCell>

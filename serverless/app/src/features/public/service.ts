@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AppRepository } from "../data/repository";
 import type {
   EventRecord,
@@ -61,6 +62,7 @@ export interface PublicSitePayload {
 export interface PublicSiteService {
   getSite(now?: string): Promise<PublicSitePayload>;
   getEventBySlug(slug: string): Promise<PublicEventDetail | undefined>;
+  getHeadshot(userId: string): Promise<{ contentType: string; data: Buffer } | undefined>;
 }
 
 function isPublished(event: EventRecord): boolean {
@@ -104,11 +106,28 @@ function toPublicPage(page: SitePageRecord): PublicSitePage {
   };
 }
 
+function isListed(presenter: PresenterOnEvent): boolean {
+  return presenter.includeInProgram === true && presenter.pipelineStatus === "confirmed";
+}
+
+/**
+ * The event headshot, else the profile photo, else their Gravatar. Gravatar is fetched
+ * through this API: its address holds a hash of the email, which mustn't be published.
+ */
+function headshotFor(presenter: PresenterOnEvent, user: User | undefined): string | undefined {
+  const uploaded = presenter.headshotUrl || user?.photoUrl;
+  if (uploaded || !user?.email || user.photoRemoved) {
+    return uploaded;
+  }
+
+  return `/public/headshots/${encodeURIComponent(user.userId)}`;
+}
+
 function toPublicPresenter(
   presenter: PresenterOnEvent,
   user: User | undefined
 ): PublicPresenter | undefined {
-  if (!presenter.includeInProgram || presenter.pipelineStatus !== "confirmed") {
+  if (!isListed(presenter)) {
     return undefined;
   }
 
@@ -121,7 +140,7 @@ function toPublicPresenter(
     displayName,
     pronouns: presenter.preferredPronouns,
     bio: presenter.bio,
-    headshotUrl: presenter.headshotUrl,
+    headshotUrl: headshotFor(presenter, user),
     socialLinks: presenter.socialLinks,
     orderIndex: presenter.orderIndex
   };
@@ -168,14 +187,39 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
       const publicPresenters = presenters
         .map((presenter) => toPublicPresenter(presenter, usersById.get(presenter.userId)))
         .filter((presenter): presenter is PublicPresenter => Boolean(presenter))
-        .sort((left, right) =>
-          (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999")
-        );
+        .sort((left, right) => (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999"));
 
       return {
         ...toSummary(event),
         presenters: publicPresenters
       };
+    },
+
+    async getHeadshot(userId) {
+      const user = await repository.findUserById(userId);
+      if (!user?.email || user.photoRemoved) {
+        return undefined;
+      }
+
+      // Only for people the public program already names.
+      const events = (await repository.listEvents()).filter(isPublished);
+      const rosters = await Promise.all(
+        events.map((event) => repository.listPresentersForEvent(event.eventId))
+      );
+      if (!rosters.flat().some((entry) => entry.userId === userId && isListed(entry))) {
+        return undefined;
+      }
+
+      const hash = createHash("sha256").update(user.email.trim().toLowerCase()).digest("hex");
+      const response = await fetch(`https://gravatar.com/avatar/${hash}?s=512&d=404`, {
+        signal: AbortSignal.timeout(5000)
+      });
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!response.ok || !contentType.startsWith("image/")) {
+        return undefined;
+      }
+
+      return { contentType, data: Buffer.from(await response.arrayBuffer()) };
     }
   };
 }

@@ -993,6 +993,7 @@ export function createAppService(
       // An empty string removes the photo; leaving it out keeps it.
       const photoUrl = optionalString(payload.photoUrl, "photoUrl");
       const removingPhoto = payload.photoUrl === "";
+      const useGravatar = payload.useGravatar === true;
 
       const updated: User = {
         ...current,
@@ -1000,7 +1001,8 @@ export function createAppService(
         firstName: namePart(current.firstName, payload.firstName, "firstName"),
         lastName: namePart(current.lastName, payload.lastName, "lastName"),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
-        photoUrl: removingPhoto ? undefined : (photoUrl ?? current.photoUrl),
+        photoUrl: removingPhoto || useGravatar ? undefined : (photoUrl ?? current.photoUrl),
+        photoRemoved: removingPhoto || (photoUrl || useGravatar ? false : current.photoRemoved),
         ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
         notificationPreferences:

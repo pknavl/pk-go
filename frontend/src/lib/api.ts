@@ -19,6 +19,7 @@ export interface UserRecord {
   phoneConfirmedAt?: string;
   bio?: string;
   photoUrl?: string;
+  photoRemoved?: boolean;
   pronouns?: string;
   socialLinks?: SocialLinksRecord;
   notificationPreferences?: {
@@ -285,7 +286,11 @@ export function getMe(input: { baseUrl: string; token: string }) {
   return request<CurrentMeResponse>({ ...input, path: "/v1/me" });
 }
 
-export function patchMe(input: { baseUrl: string; token: string; body: Partial<UserRecord> }) {
+export function patchMe(input: {
+  baseUrl: string;
+  token: string;
+  body: Partial<UserRecord> & { useGravatar?: boolean };
+}) {
   return request<CurrentMeResponse>({
     ...input,
     path: "/v1/me",
