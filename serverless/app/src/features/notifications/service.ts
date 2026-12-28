@@ -1,5 +1,6 @@
 import { makeId } from "../../shared/ids";
 import { addDays, nowIso } from "../../shared/time";
+import { canUseSlack } from "../auth/access";
 import type { AppRepository } from "../data/repository";
 import type {
   AppRequestContext,
@@ -27,14 +28,13 @@ async function channelsForUser(
   allowedChannels?: NotificationChannel[]
 ): Promise<NotificationChannel[]> {
   const grants = await repository.listGrantsForUser(user.userId);
-  const allowSlack = grants.some(
-    (grant) => grant.kind === "org" && (grant.role === "organizer" || grant.role === "admin")
-  );
+  const allowSlack = canUseSlack(user, grants);
   const channels: NotificationChannel[] = [];
   if (
     (!allowedChannels || allowedChannels.includes("slack")) &&
     allowSlack &&
     user.slackUserId &&
+    user.slackVerifiedAt &&
     isChannelEnabled(user, "slack")
   ) {
     channels.push("slack");

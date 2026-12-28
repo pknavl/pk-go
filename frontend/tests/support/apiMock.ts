@@ -418,7 +418,16 @@ const apiMock = {
     processedSessionCount: 1,
     queuedNotificationCount: 2
   })),
-  linkSlack: vi.fn(async () => ({ ok: true, verified: false, user: { slackUserId: "U123" } })),
+  getSlackStatus: vi.fn(async () => ({
+    ok: true,
+    workspaceConfigured: true,
+    signInConfigured: true
+  })),
+  startSlackSignIn: vi.fn(async () => ({ ok: true, url: "https://slack.com/openid/connect" })),
+  completeSlackSignIn: vi.fn(async () => ({ ok: true, verified: true, user: {} })),
+  setSlackAccess: vi.fn(async () => ({ ok: true, user: {} })),
+  linkUserSlack: vi.fn(async () => ({ ok: true, verified: true, user: {} })),
+  unlinkUserSlack: vi.fn(async () => ({ ok: true, user: {} })),
   linkSlackByEmail: vi.fn(async () => ({
     ok: true,
     verified: true,

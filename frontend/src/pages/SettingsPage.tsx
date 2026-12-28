@@ -1,16 +1,15 @@
-import { faEnvelope } from "@fortawesome/free-solid-svg-icons";
-import { faHashtag } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
 import { Checkbox, CheckboxField, CheckboxGroup } from "../components/catalyst/checkbox";
-import { Description, Field, FieldGroup, Label } from "../components/catalyst/fieldset";
-import { Input } from "../components/catalyst/input";
-import { Icon, PageHeader, Panel } from "../components/ui";
+import { Description, Label } from "../components/catalyst/fieldset";
+import { PageHeader, Panel } from "../components/ui";
 import { useAction } from "../hooks/useAction";
-import { linkSlack, linkSlackByEmail, patchMe, unlinkSlack } from "../lib/api";
+import { useResource } from "../hooks/useResource";
+import { getSlackStatus, patchMe } from "../lib/api";
 import { AppearancePanel } from "./settings/AppearancePanel";
 import { PasswordPanel } from "./settings/PasswordPanel";
+import { SlackPanel } from "./settings/SlackPanel";
 
 export default function SettingsPage() {
   const { me, access, api } = useSignedIn();
@@ -18,12 +17,17 @@ export default function SettingsPage() {
   const { busy, run } = useAction();
   const channels = me.user.notificationPreferences?.channels;
 
-  const [slackUserId, setSlackUserId] = useState(me.user.slackUserId ?? "");
   const [prefs, setPrefs] = useState({
     email: channels?.email !== false,
     sms: channels?.sms !== false,
     slack: channels?.slack !== false
   });
+  const slack = useResource(async () =>
+    access.canUseSlack ? getSlackStatus(api) : undefined
+  );
+  const slackConnected = Boolean(
+    slack.data?.workspaceConfigured && me.user.slackUserId && me.user.slackVerifiedAt
+  );
 
   const save = (change: () => Promise<string>) =>
     void run(async () => {
@@ -56,13 +60,14 @@ export default function SettingsPage() {
                 <Description>Needs a confirmed phone number.</Description>
               )}
             </CheckboxField>
-            {access.isOrganizer ? (
-              <CheckboxField>
+            {access.canUseSlack ? (
+              <CheckboxField disabled={!slackConnected}>
                 <Checkbox
-                  checked={prefs.slack}
+                  checked={slackConnected && prefs.slack}
                   onChange={(value) => setPrefs({ ...prefs, slack: value })}
                 />
                 <Label>Slack reminders</Label>
+                {slackConnected ? null : <Description>Needs a connected Slack account.</Description>}
               </CheckboxField>
             ) : null}
           </CheckboxGroup>
@@ -72,7 +77,7 @@ export default function SettingsPage() {
             onClick={() =>
               save(async () => {
                 const next: Record<string, boolean> = { email: prefs.email, sms: prefs.sms };
-                if (access.isOrganizer) {
+                if (access.canUseSlack) {
                   next.slack = prefs.slack;
                 }
                 await patchMe({ ...api, body: { notificationPreferences: { channels: next } } });
@@ -84,66 +89,7 @@ export default function SettingsPage() {
           </Button>
         </Panel>
 
-        {access.isOrganizer ? (
-          <Panel title="Slack" description="Link your account to receive reminders.">
-            <FieldGroup>
-              <Field>
-                <Label>Slack Member ID or Mention</Label>
-                <Input
-                  value={slackUserId}
-                  onChange={(e) => setSlackUserId(e.target.value)}
-                  placeholder="U123ABC or <@U123ABC>"
-                />
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  disabled={busy || !slackUserId}
-                  onClick={() =>
-                    save(async () => {
-                      const result = await linkSlack({ ...api, slackUserId });
-                      const name = result.slackProfile?.displayName;
-                      return result.verified
-                        ? `Slack account linked and verified${name ? ` as ${name}` : ""}`
-                        : "Slack account linked (workspace verification unavailable)";
-                    })
-                  }
-                >
-                  <Icon icon={faHashtag} />
-                  Link Slack
-                </Button>
-                <Button
-                  outline
-                  disabled={busy}
-                  onClick={() =>
-                    save(async () => {
-                      const result = await linkSlackByEmail(api);
-                      setSlackUserId(result.user.slackUserId ?? "");
-                      const name = result.slackProfile?.displayName;
-                      return `Slack account linked via workspace email lookup${name ? ` as ${name}` : ""}`;
-                    })
-                  }
-                >
-                  <Icon icon={faEnvelope} />
-                  Find My Slack by Email
-                </Button>
-                <Button
-                  plain
-                  disabled={busy}
-                  onClick={() =>
-                    save(async () => {
-                      await unlinkSlack(api);
-                      setSlackUserId("");
-                      return "Slack account unlinked";
-                    })
-                  }
-                >
-                  Unlink Slack
-                </Button>
-              </div>
-            </FieldGroup>
-          </Panel>
-        ) : null}
-
+        {access.canUseSlack ? <SlackPanel status={slack} /> : null}
         <PasswordPanel />
         <AppearancePanel />
       </div>

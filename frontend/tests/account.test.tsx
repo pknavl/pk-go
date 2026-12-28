@@ -196,8 +196,12 @@ describe("profile and settings", () => {
   });
 
   it("saves notification preferences", async () => {
-    await signInAs([grant("organizer")], { phoneConfirmedAt: "2026-01-01T00:00:00.000Z" });
+    await signInAs([grant("organizer")], {
+      phoneConfirmedAt: "2026-01-01T00:00:00.000Z",
+      slackVerifiedAt: "2026-01-01T00:00:00.000Z"
+    });
     await openSettings();
+    await screen.findByText("Connected");
     fireEvent.click(screen.getByRole("checkbox", { name: "SMS reminders" }));
     await press("Save Notification Preferences");
 
@@ -217,7 +221,7 @@ describe("profile and settings", () => {
     await openSettings();
 
     expect(screen.queryByRole("checkbox", { name: "Slack reminders" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Slack Member ID or Mention")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Slack" })).not.toBeInTheDocument();
     await press("Save Notification Preferences");
 
     await waitFor(() =>
@@ -229,21 +233,58 @@ describe("profile and settings", () => {
     );
   });
 
-  it("links Slack using a mention, by email, and unlinks", async () => {
+  it("keeps Slack reminders off until Slack is confirmed", async () => {
     await openSettings();
-    type("Slack Member ID or Mention", "<@U123ABC|alex>");
-    await press("Link Slack");
-    await waitFor(() =>
-      expect(apiMock.linkSlack).toHaveBeenCalledWith(
-        expect.objectContaining({ slackUserId: "<@U123ABC|alex>" })
-      )
-    );
-    await press("Find My Slack by Email");
-    expect(
-      await screen.findByText(/linked via workspace email lookup as Alice/)
-    ).toBeInTheDocument();
-    await press("Unlink Slack");
+
+    await screen.findByRole("button", { name: "Connect Slack" });
+    const reminders = screen.getByRole("checkbox", { name: "Slack reminders" });
+    expect(reminders).toHaveAttribute("aria-disabled", "true");
+    expect(reminders).not.toBeChecked();
+  });
+
+  it("connects by email and disconnects", async () => {
+    await openSettings();
+    await press("Connect Slack");
+    expect(await screen.findByText("Slack connected as Alice")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in with Slack" })).not.toBeInTheDocument();
+
+    await signInAs([grant("organizer")], { slackVerifiedAt: "2026-01-01T00:00:00.000Z" });
+    await press("Connect Slack");
+    await press("Disconnect");
     await waitFor(() => expect(apiMock.unlinkSlack).toHaveBeenCalled());
+  });
+
+  it("offers Sign in with Slack once the email match fails", async () => {
+    apiMock.linkSlackByEmail.mockRejectedValue(new Error("No Slack workspace member"));
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, origin: "https://app.example.org", assign });
+    await openSettings();
+    await press("Connect Slack");
+    await press("Sign in with Slack");
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://slack.com/openid/connect"));
+    expect(apiMock.startSlackSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ redirectUri: "https://app.example.org/settings" })
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it("finishes Sign in with Slack on the way back", async () => {
+    renderApp("/settings?code=abc&state=xyz");
+
+    expect(await screen.findByText("Slack connected")).toBeInTheDocument();
+    expect(apiMock.completeSlackSignIn).toHaveBeenCalledTimes(1);
+    expect(apiMock.completeSlackSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "abc", state: "xyz" })
+    );
+  });
+
+  it("shows Slack to someone it has been switched on for", async () => {
+    await signInAs([grant("emcee")], { slackEnabled: true });
+    await openSettings();
+
+    expect(await screen.findByRole("button", { name: "Connect Slack" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Slack reminders" })).toBeInTheDocument();
   });
 
   it("lets someone without a password add one", async () => {

@@ -1,5 +1,5 @@
 import { forbidden } from "../../shared/app-error";
-import type { AppRequestContext, EventRole, Grant, Role } from "../domain/types";
+import type { AppRequestContext, EventRole, Grant, Role, User } from "../domain/types";
 
 function hasActiveGrant(grants: Grant[], predicate: (grant: Grant) => boolean): boolean {
   const now = new Date().toISOString();
@@ -11,6 +11,17 @@ function hasActiveGrant(grants: Grant[], predicate: (grant: Grant) => boolean): 
 
     return predicate(grant);
   });
+}
+
+/** Organizers and admins always have Slack; anyone else needs it switched on. */
+export function canUseSlack(user: User, grants: Grant[]): boolean {
+  return (
+    user.slackEnabled === true ||
+    hasActiveGrant(
+      grants,
+      (grant) => grant.kind === "org" && (grant.role === "organizer" || grant.role === "admin")
+    )
+  );
 }
 
 export function hasOrgRole(context: AppRequestContext, roles: Role[]): boolean {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createSlackService } from "../src/features/integrations/slack-service";
+import { createSlackSignIn } from "../src/features/integrations/slack-sign-in";
+import type { SlackClient } from "../src/features/integrations/slack-client";
 import type { AppRepository } from "../src/features/data/repository";
 import type {
   AppRequestContext,
@@ -34,8 +36,8 @@ function createRepository(users: User[]): AppRepository {
     async saveUser(user) {
       currentUsers = [...currentUsers.filter((entry) => entry.userId !== user.userId), user];
     },
-    async listGrantsForUser() {
-      return [] as Grant[];
+    async listGrantsForUser(userId) {
+      return userId === "user-1" ? makeContext(makeUser()).grants : ([] as Grant[]);
     },
     async listAllGrants() {
       return [] as Grant[];
@@ -155,135 +157,191 @@ function makeContext(actor: User): AppRequestContext {
   };
 }
 
+function slack(overrides: Partial<SlackClient> = {}): SlackClient {
+  return {
+    isConfigured: () => true,
+    getUserById: async (slackUserId) => ({ slackUserId }),
+    findUserByEmail: async () => undefined,
+    getTeamId: async () => "T1",
+    ...overrides
+  };
+}
+
+/** Sign in with Slack against a fake Slack that reports the given workspace. */
+function signIn(teamId = "T1", now?: () => number) {
+  return createSlackSignIn({
+    clientId: "client",
+    clientSecret: "secret",
+    now,
+    fetchImpl: (async (url: string) =>
+      new Response(
+        JSON.stringify(
+          url.endsWith("openid.connect.token")
+            ? { ok: true, access_token: "xoxp" }
+            : {
+                ok: true,
+                "https://slack.com/user_id": "UALICE1",
+                "https://slack.com/team_id": teamId
+              }
+        )
+      )) as typeof fetch
+  });
+}
+
+const redirectUri = "https://app.example.org/settings";
+
+function setUp(users: User[], client = slack(), oidc = signIn()) {
+  const repository = createRepository(users);
+  return { repository, service: createSlackService(repository, client, oidc) };
+}
+
+const asMember = (actor: User): AppRequestContext => ({ ...makeContext(actor), grants: [] });
+
+const asAdmin = (actor: User): AppRequestContext => ({
+  ...makeContext(actor),
+  grants: makeContext(actor).grants.map((grant) => ({ ...grant, role: "admin" as const }))
+});
+
+async function startState(service: ReturnType<typeof createSlackService>, actor: User) {
+  const { url } = await service.startSignIn(makeContext(actor), { redirectUri });
+  return new URL(url).searchParams.get("state")!;
+}
+
 describe("slack service", () => {
-  it("links and unlinks the current user slack identity", async () => {
-    const actor = makeUser();
-    const service = createSlackService(createRepository([actor]));
+  const actor = makeUser();
+  const member = makeUser({ userId: "user-2", email: "emcee@example.org" });
+  const found = slack({ findUserByEmail: async () => ({ slackUserId: "UALICE1" }) });
 
-    const linked = await service.linkCurrentUser(makeContext(actor), { slackUserId: "U123" });
-    expect(linked.user.slackUserId).toBe("U123");
+  it("links by email as verified, then unlinks", async () => {
+    const { service } = setUp([actor], found);
 
-    const unlinked = await service.unlinkCurrentUser(makeContext(linked.user));
+    const linked = await service.linkCurrentUserByEmail(makeContext(actor));
+    expect(linked.user.slackUserId).toBe("UALICE1");
+    expect(linked.user.slackVerifiedAt).toBeTruthy();
+
+    const unlinked = await service.unlinkCurrentUser(makeContext(actor));
     expect(unlinked.user.slackUserId).toBeUndefined();
+    expect(unlinked.user.slackVerifiedAt).toBeUndefined();
   });
 
-  it("rejects linking a slack user that is already taken", async () => {
-    const actor = makeUser({ userId: "user-1" });
-    const other = makeUser({ userId: "user-2", slackUserId: "U123" });
-    const service = createSlackService(createRepository([actor, other]));
+  it("reports an email nobody in the workspace uses", async () => {
+    const { service } = setUp([actor]);
 
-    await expect(
-      service.linkCurrentUser(makeContext(actor), { slackUserId: "U123" })
-    ).rejects.toMatchObject({
+    await expect(service.linkCurrentUserByEmail(makeContext(actor))).rejects.toMatchObject({
+      code: "SLACK_USER_NOT_FOUND"
+    });
+  });
+
+  it("rejects bots, deactivated members and IDs someone else holds", async () => {
+    for (const profile of [{ isBot: true }, { deleted: true }]) {
+      const { service } = setUp(
+        [actor],
+        slack({ findUserByEmail: async () => ({ slackUserId: "U1BAD", ...profile }) })
+      );
+      await expect(service.linkCurrentUserByEmail(makeContext(actor))).rejects.toMatchObject({
+        code: "SLACK_USER_UNAVAILABLE"
+      });
+    }
+
+    const { service } = setUp([actor, { ...member, slackUserId: "UALICE1" }], found);
+    await expect(service.linkCurrentUserByEmail(makeContext(actor))).rejects.toMatchObject({
       code: "SLACK_ALREADY_LINKED"
     });
   });
 
-  it("normalizes Slack mentions into member IDs", async () => {
-    const actor = makeUser();
-    const service = createSlackService(createRepository([actor]));
+  it("needs a bot token to connect", async () => {
+    const { service } = setUp([actor], slack({ isConfigured: () => false }));
 
-    const linked = await service.linkCurrentUser(makeContext(actor), {
-      slackUserId: "<@u123abc|alex>"
+    expect(service.status()).toMatchObject({
+      workspaceConfigured: false,
+      signInConfigured: false
     });
-
-    expect(linked.user.slackUserId).toBe("U123ABC");
-  });
-
-  it("requires organizer access to link Slack", async () => {
-    const actor = makeUser();
-    const service = createSlackService(createRepository([actor]));
-
-    await expect(
-      service.linkCurrentUser(
-        {
-          ...makeContext(actor),
-          grants: [],
-          cognitoGroups: ["presenter"]
-        },
-        { slackUserId: "U123ABC" }
-      )
-    ).rejects.toMatchObject({
-      code: "GRANT_REQUIRED"
-    });
-  });
-
-  it("verifies the member against the workspace when a bot token is configured", async () => {
-    const actor = makeUser();
-    const service = createSlackService(createRepository([actor]), {
-      isConfigured: () => true,
-      async getUserById(slackUserId) {
-        return slackUserId === "U123ABC"
-          ? { slackUserId, displayName: "Alice", email: "alice@example.org" }
-          : undefined;
-      },
-      async findUserByEmail() {
-        return undefined;
-      }
-    });
-
-    const linked = await service.linkCurrentUser(makeContext(actor), { slackUserId: "U123ABC" });
-    expect(linked.verified).toBe(true);
-    expect(linked.slackProfile?.displayName).toBe("Alice");
-
-    await expect(
-      service.linkCurrentUser(makeContext(actor), { slackUserId: "U999ZZZ" })
-    ).rejects.toMatchObject({ code: "SLACK_USER_NOT_FOUND" });
-  });
-
-  it("rejects deactivated or bot workspace members", async () => {
-    const actor = makeUser();
-    const service = createSlackService(createRepository([actor]), {
-      isConfigured: () => true,
-      async getUserById(slackUserId) {
-        return { slackUserId, deleted: slackUserId === "U1DELETED", isBot: slackUserId === "U2BOT" };
-      },
-      async findUserByEmail() {
-        return undefined;
-      }
-    });
-
-    await expect(
-      service.linkCurrentUser(makeContext(actor), { slackUserId: "U1DELETED" })
-    ).rejects.toMatchObject({ code: "SLACK_USER_UNAVAILABLE" });
-    await expect(
-      service.linkCurrentUser(makeContext(actor), { slackUserId: "U2BOT" })
-    ).rejects.toMatchObject({ code: "SLACK_USER_UNAVAILABLE" });
-  });
-
-  it("links by workspace email lookup", async () => {
-    const actor = makeUser({ email: "alice@example.org" });
-    const service = createSlackService(createRepository([actor]), {
-      isConfigured: () => true,
-      async getUserById() {
-        return undefined;
-      },
-      async findUserByEmail(email) {
-        return email === "alice@example.org"
-          ? { slackUserId: "UALICE1", displayName: "Alice", email }
-          : undefined;
-      }
-    });
-
-    const linked = await service.linkCurrentUserByEmail(makeContext(actor));
-    expect(linked.user.slackUserId).toBe("UALICE1");
-    expect(linked.verified).toBe(true);
-  });
-
-  it("refuses email lookup when the bot token is not configured", async () => {
-    const actor = makeUser();
-    const service = createSlackService(createRepository([actor]), {
-      isConfigured: () => false,
-      async getUserById() {
-        return undefined;
-      },
-      async findUserByEmail() {
-        return undefined;
-      }
-    });
-
     await expect(service.linkCurrentUserByEmail(makeContext(actor))).rejects.toMatchObject({
       code: "SLACK_NOT_CONFIGURED"
     });
+  });
+
+  it("gives Slack to others only once it is switched on for them", async () => {
+    const { service } = setUp([actor, member], found);
+
+    await expect(service.linkCurrentUserByEmail(asMember(member))).rejects.toMatchObject({
+      code: "SLACK_NOT_ENABLED"
+    });
+    await expect(
+      service.setAccess(asMember(member), member.userId, { enabled: true })
+    ).rejects.toMatchObject({ code: "GRANT_REQUIRED" });
+
+    await service.setAccess(makeContext(actor), member.userId, { enabled: true });
+    const linked = await service.linkCurrentUserByEmail(asMember(member));
+    expect(linked.user.slackUserId).toBe("UALICE1");
+  });
+
+  it("lets only an admin enter someone's member ID", async () => {
+    const { service } = setUp([actor, { ...member, slackEnabled: true }]);
+
+    await expect(
+      service.linkUser(makeContext(actor), member.userId, { slackUserId: "U123ABC" })
+    ).rejects.toMatchObject({ code: "GRANT_REQUIRED" });
+
+    const linked = await service.linkUser(asAdmin(actor), member.userId, {
+      slackUserId: "<@u123abc|alex>"
+    });
+    expect(linked.user.slackUserId).toBe("U123ABC");
+    expect(linked.verified).toBe(true);
+    await expect(
+      service.linkUser(asAdmin(actor), member.userId, { slackUserId: "alex" })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+
+    const unlinked = await service.unlinkUser(asAdmin(actor), member.userId);
+    expect(unlinked.user.slackUserId).toBeUndefined();
+  });
+
+  it("keeps an admin's entry unverified without a bot token", async () => {
+    const { service } = setUp([actor], slack({ isConfigured: () => false }));
+
+    const linked = await service.linkUser(asAdmin(actor), actor.userId, { slackUserId: "U123" });
+    expect(linked.verified).toBe(false);
+    expect(linked.user.slackVerifiedAt).toBeUndefined();
+  });
+
+  it("links through Sign in with Slack", async () => {
+    const { service } = setUp([actor]);
+    const state = await startState(service, actor);
+
+    const linked = await service.completeSignIn(makeContext(actor), {
+      code: "code",
+      state,
+      redirectUri
+    });
+
+    expect(linked.user.slackUserId).toBe("UALICE1");
+    expect(linked.user.slackVerifiedAt).toBeTruthy();
+  });
+
+  it("rejects another user's state, a stale one and another workspace", async () => {
+    let time = 0;
+    const { service } = setUp(
+      [actor, { ...member, slackEnabled: true }],
+      slack(),
+      signIn("T1", () => time)
+    );
+    const state = await startState(service, actor);
+    const body = { code: "code", state, redirectUri };
+
+    await expect(service.completeSignIn(asMember(member), body)).rejects.toMatchObject({
+      code: "SLACK_SIGN_IN_EXPIRED"
+    });
+    time = 11 * 60 * 1000;
+    await expect(service.completeSignIn(makeContext(actor), body)).rejects.toMatchObject({
+      code: "SLACK_SIGN_IN_EXPIRED"
+    });
+
+    const other = setUp([actor], slack(), signIn("T-OTHER"));
+    await expect(
+      other.service.completeSignIn(makeContext(actor), {
+        ...body,
+        state: await startState(other.service, actor)
+      })
+    ).rejects.toMatchObject({ code: "SLACK_WRONG_WORKSPACE" });
   });
 });

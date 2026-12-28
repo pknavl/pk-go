@@ -24,6 +24,8 @@ provider:
     MAILCHIMP_PRESENTER_ALUMNI_AUDIENCE_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/mailchimp/presenter-alumni-audience-id, ''}
     NOTIFICATIONS_EMAIL_FROM: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/notifications/email-from, ''}
     SLACK_BOT_TOKEN: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/slack/bot-token, ''}
+    SLACK_CLIENT_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/slack/client-id, ''}
+    SLACK_CLIENT_SECRET: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/slack/client-secret, ''}
     MSGRAPH_TENANT_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/msgraph/tenant-id, ''}
     MSGRAPH_CLIENT_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/msgraph/client-id, ''}
     MSGRAPH_CLIENT_SECRET: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/msgraph/client-secret, ''}

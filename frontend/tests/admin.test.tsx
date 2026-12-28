@@ -182,6 +182,37 @@ describe("organizer areas", () => {
       } as any);
     });
 
+    it("switches Slack on for someone who is not an organizer", async () => {
+      renderApp("/users/presenter-1");
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Allow Slack linking" }));
+
+      await waitFor(() =>
+        expect(apiMock.setSlackAccess).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: "presenter-1", enabled: true })
+        )
+      );
+      expect(screen.queryByLabelText("Slack member ID")).not.toBeInTheDocument();
+    });
+
+    it("lets an admin enter a member ID", async () => {
+      await signInAs([grant("admin")]);
+      apiMock.getUser.mockResolvedValue({
+        ok: true,
+        user: { ...pat, slackEnabled: true },
+        grants: [grant("presenter")]
+      } as any);
+      renderApp("/users/presenter-1");
+      await screen.findByLabelText("Slack member ID");
+      type("Slack member ID", "U123ABC");
+      await press("Save Member ID");
+
+      await waitFor(() =>
+        expect(apiMock.linkUserSlack).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: "presenter-1", slackUserId: "U123ABC" })
+        )
+      );
+    });
+
     it("searches the directory and opens a user", async () => {
       renderApp("/users");
       await screen.findAllByRole("link", { name: "Alex Organizer" });

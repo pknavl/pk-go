@@ -97,6 +97,10 @@ export interface User {
   notificationPreferences?: NotificationPreferences;
   appearance?: AppearancePreferences;
   slackUserId?: string;
+  /** When Slack last confirmed that slackUserId is a member of the workspace. */
+  slackVerifiedAt?: string;
+  /** Lets someone who is not an organizer link Slack. */
+  slackEnabled?: boolean;
   status: UserStatus;
   createdAt: string;
   createdBy: string;

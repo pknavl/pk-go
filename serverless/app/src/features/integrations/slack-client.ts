@@ -10,6 +10,8 @@ export interface SlackClient {
   isConfigured(): boolean;
   getUserById(slackUserId: string): Promise<SlackProfile | undefined>;
   findUserByEmail(email: string): Promise<SlackProfile | undefined>;
+  /** The workspace the bot token belongs to. */
+  getTeamId(): Promise<string>;
 }
 
 interface SlackUserPayload {
@@ -50,7 +52,7 @@ export function createSlackClient(options: {
   async function callSlack(
     method: string,
     params: Record<string, string>
-  ): Promise<{ ok: boolean; error?: string; user?: SlackUserPayload }> {
+  ): Promise<{ ok: boolean; error?: string; user?: SlackUserPayload; team_id?: string }> {
     const response = await fetchImpl(`https://slack.com/api/${method}`, {
       method: "POST",
       headers: {
@@ -64,7 +66,7 @@ export function createSlackClient(options: {
       throw new Error(`slack api '${method}' returned status ${response.status}`);
     }
 
-    return (await response.json()) as { ok: boolean; error?: string; user?: SlackUserPayload };
+    return (await response.json()) as Awaited<ReturnType<typeof callSlack>>;
   }
 
   async function lookup(
@@ -93,6 +95,14 @@ export function createSlackClient(options: {
 
     async findUserByEmail(email) {
       return lookup("users.lookupByEmail", { email });
+    },
+
+    async getTeamId() {
+      const payload = await callSlack("auth.test", {});
+      if (!payload.ok || !payload.team_id) {
+        throw new Error(`slack api 'auth.test' failed: ${payload.error ?? "unknown error"}`);
+      }
+      return payload.team_id;
     }
   };
 }
