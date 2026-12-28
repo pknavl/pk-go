@@ -81,6 +81,22 @@ jobs:
             -backend-config="encrypt=true"
 
       - name: Terraform apply
+        env:
+          TF_VAR_mailchimp_api_key: ${{ secrets.MAILCHIMP_API_KEY }}
+          TF_VAR_mailchimp_server_prefix: ${{ secrets.MAILCHIMP_SERVER_PREFIX }}
+          TF_VAR_mailchimp_general_audience_id: ${{ secrets.MAILCHIMP_GENERAL_AUDIENCE_ID }}
+          TF_VAR_mailchimp_presenter_alumni_audience_id: ${{ secrets.MAILCHIMP_PRESENTER_ALUMNI_AUDIENCE_ID }}
+          TF_VAR_msgraph_tenant_id: ${{ secrets.MSGRAPH_TENANT_ID }}
+          TF_VAR_msgraph_client_id: ${{ secrets.MSGRAPH_CLIENT_ID }}
+          TF_VAR_msgraph_client_secret: ${{ secrets.MSGRAPH_CLIENT_SECRET }}
+          TF_VAR_onedrive_drive_id: ${{ secrets.ONEDRIVE_DRIVE_ID }}
+          TF_VAR_onedrive_template_path: ${{ secrets.ONEDRIVE_TEMPLATE_PATH }}
+          TF_VAR_onedrive_events_root_path: ${{ secrets.ONEDRIVE_EVENTS_ROOT_PATH }}
+          TF_VAR_notifications_email_from: ${{ secrets.NOTIFICATIONS_EMAIL_FROM }}
+          TF_VAR_slack_bot_token: ${{ secrets.SLACK_BOT_TOKEN }}
+          TF_VAR_slack_client_id: ${{ secrets.SLACK_CLIENT_ID }}
+          TF_VAR_slack_client_secret: ${{ secrets.SLACK_CLIENT_SECRET }}
+          TF_VAR_slack_signing_secret: ${{ secrets.SLACK_SIGNING_SECRET }}
         run: |
           terraform -chdir="infra/terraform/${STAGE}" apply -auto-approve \
             -var "project_name=${PROJECT_SLUG}" \
