@@ -15,7 +15,7 @@ locals {
     "integrations/onedrive/drive-id"                      = var.onedrive_drive_id
     "integrations/onedrive/template-path"                 = var.onedrive_template_path
     "integrations/onedrive/events-root-path"              = var.onedrive_events_root_path
-    "notifications/email-from"                            = var.notifications_email_from
+    "notifications/email-from"                            = var.ses_sending_enabled ? local.sender_address : var.notifications_email_from
     "integrations/slack/bot-token"                        = var.slack_bot_token
     "integrations/slack/client-id"                        = var.slack_client_id
     "integrations/slack/client-secret"                    = var.slack_client_secret

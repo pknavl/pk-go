@@ -28,17 +28,10 @@ variable "org_route53_role_arn" {
   type        = string
 }
 
-
-variable "cognito_ses_source_arn" {
-  description = "Verified SES identity arn used by Cognito to send sign-in emails; empty uses the default Cognito sender"
-  type        = string
-  default     = ""
-}
-
-variable "cognito_from_email_address" {
-  description = "From address for Cognito emails; required when cognito_ses_source_arn is set"
-  type        = string
-  default     = ""
+variable "ses_sending_enabled" {
+  description = "Send sign-in and notification email through SES; needs SES production access"
+  type        = bool
+  default     = false
 }
 
 variable "mailchimp_api_key" {

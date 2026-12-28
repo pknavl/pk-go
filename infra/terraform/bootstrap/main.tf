@@ -173,6 +173,26 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
+    sid    = "SesDomainIdentity"
+    effect = "Allow"
+    actions = [
+      "ses:CreateEmailIdentity",
+      "ses:DeleteEmailIdentity",
+      "ses:GetEmailIdentity",
+      "ses:ListTagsForResource",
+      "ses:PutEmailIdentityConfigurationSetAttributes",
+      "ses:PutEmailIdentityDkimAttributes",
+      "ses:PutEmailIdentityDkimSigningAttributes",
+      "ses:PutEmailIdentityMailFromAttributes",
+      "ses:TagResource",
+      "ses:UntagResource"
+    ]
+    resources = [
+      "arn:aws:ses:${var.region}:${data.aws_caller_identity.current.account_id}:identity/*"
+    ]
+  }
+
+  statement {
     sid    = "SsmParameters"
     effect = "Allow"
     actions = [
@@ -260,7 +280,8 @@ data "aws_iam_policy_document" "github_deploy" {
       variable = "iam:AWSServiceName"
       values = [
         "ops.apigateway.amazonaws.com",
-        "apigateway.amazonaws.com"
+        "apigateway.amazonaws.com",
+        "email.cognito-idp.amazonaws.com"
       ]
     }
   }

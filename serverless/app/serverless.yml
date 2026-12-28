@@ -57,6 +57,7 @@ provider:
         - Effect: Allow
           Action:
             - cognito-idp:AdminCreateUser
+            - cognito-idp:AdminDeleteUser
             - cognito-idp:AdminGetUser
             - cognito-idp:AdminAddUserToGroup
             - cognito-idp:AdminRemoveUserFromGroup

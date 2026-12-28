@@ -145,6 +145,7 @@ jobs:
           TF_VAR_slack_client_id: ${{ secrets.SLACK_CLIENT_ID }}
           TF_VAR_slack_client_secret: ${{ secrets.SLACK_CLIENT_SECRET }}
           TF_VAR_slack_signing_secret: ${{ secrets.SLACK_SIGNING_SECRET }}
+          TF_VAR_ses_sending_enabled: ${{ vars.SES_SENDING_ENABLED || 'false' }}
         run: |
           terraform -chdir=infra/terraform/dev plan \
             -var "project_name=${PROJECT_SLUG}" \
@@ -208,6 +209,7 @@ jobs:
           TF_VAR_slack_client_id: ${{ secrets.SLACK_CLIENT_ID }}
           TF_VAR_slack_client_secret: ${{ secrets.SLACK_CLIENT_SECRET }}
           TF_VAR_slack_signing_secret: ${{ secrets.SLACK_SIGNING_SECRET }}
+          TF_VAR_ses_sending_enabled: ${{ vars.SES_SENDING_ENABLED || 'false' }}
         run: |
           terraform -chdir=infra/terraform/prod plan \
             -var "project_name=${PROJECT_SLUG}" \

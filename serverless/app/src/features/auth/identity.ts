@@ -1,6 +1,7 @@
 import {
   AdminAddUserToGroupCommand,
   AdminCreateUserCommand,
+  AdminDeleteUserCommand,
   AdminDisableUserCommand,
   AdminEnableUserCommand,
   AdminGetUserCommand,
@@ -13,7 +14,6 @@ import {
   CognitoIdentityProviderClient,
   UserNotFoundException
 } from "@aws-sdk/client-cognito-identity-provider";
-import { randomInt } from "node:crypto";
 import { conflict } from "../../shared/app-error";
 import type { Grant, User } from "../domain/types";
 
@@ -52,20 +52,6 @@ export interface IdentityService {
   resetPassword(user: User, grants: Grant[]): Promise<IdentityPasswordResetResult>;
   disableAccount(user: User, grants: Grant[]): Promise<IdentityAccountToggleResult>;
   enableAccount(user: User, grants: Grant[]): Promise<IdentityAccountToggleResult>;
-}
-
-function isPasswordlessEligible(grants: Grant[]): boolean {
-  const now = new Date().toISOString();
-  const activeGrants = grants.filter((grant) => activeGrant(grant, now));
-
-  return (
-    activeGrants.length > 0 &&
-    activeGrants.every(
-      (grant) =>
-        grant.kind === "event" &&
-        (grant.role === "presenter" || grant.role === "emcee" || grant.role === "volunteer")
-    )
-  );
 }
 
 function activeGrant(grant: Grant, now: string): boolean {
@@ -110,29 +96,6 @@ function userAttributes(user: User) {
   }
 
   return attributes;
-}
-
-function generateTemporaryPassword(): string {
-  const lower = "abcdefghjkmnpqrstuvwxyz";
-  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  const digits = "23456789";
-  const all = `${lower}${upper}${digits}`;
-  const password = [
-    lower[randomInt(lower.length)],
-    upper[randomInt(upper.length)],
-    digits[randomInt(digits.length)]
-  ];
-
-  while (password.length < 16) {
-    password.push(all[randomInt(all.length)]);
-  }
-
-  for (let index = password.length - 1; index > 0; index -= 1) {
-    const swapIndex = randomInt(index + 1);
-    [password[index], password[swapIndex]] = [password[swapIndex]!, password[index]!];
-  }
-
-  return password.join("");
 }
 
 export function createIdentityService(): IdentityService {
@@ -313,29 +276,27 @@ export function createIdentityService(): IdentityService {
       const email = user.email.trim().toLowerCase();
       const existing = await lookupUser(email);
       let invitationSent = false;
-      const passwordlessEligible = isPasswordlessEligible(grants);
+      // No password: they sign in with an emailed code and may add one later.
+      const invitation = {
+        UserPoolId: COGNITO_USER_POOL_ID,
+        Username: email,
+        DesiredDeliveryMediums: ["EMAIL" as const],
+        UserAttributes: userAttributes({ ...user, email })
+      };
 
       if (!existing) {
-        await client.send(
-          new AdminCreateUserCommand({
-            UserPoolId: COGNITO_USER_POOL_ID,
-            Username: email,
-            DesiredDeliveryMediums: ["EMAIL"],
-            UserAttributes: userAttributes({ ...user, email }),
-            ...(passwordlessEligible ? {} : { TemporaryPassword: generateTemporaryPassword() })
-          })
-        );
+        await client.send(new AdminCreateUserCommand(invitation));
         invitationSent = true;
       } else if (existing.UserStatus === "FORCE_CHANGE_PASSWORD") {
+        await client.send(new AdminCreateUserCommand({ ...invitation, MessageAction: "RESEND" }));
+        invitationSent = true;
+      } else if (!user.authSubject) {
+        // Cognito only resends to accounts with a temporary password. Nobody has signed in
+        // to this one, so making it again is how the invitation goes out again.
         await client.send(
-          new AdminCreateUserCommand({
-            UserPoolId: COGNITO_USER_POOL_ID,
-            Username: email,
-            DesiredDeliveryMediums: ["EMAIL"],
-            UserAttributes: userAttributes({ ...user, email }),
-            MessageAction: "RESEND"
-          })
+          new AdminDeleteUserCommand({ UserPoolId: COGNITO_USER_POOL_ID, Username: email })
         );
+        await client.send(new AdminCreateUserCommand(invitation));
         invitationSent = true;
       }
 
