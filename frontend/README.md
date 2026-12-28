@@ -10,7 +10,7 @@ Tailwind Plus Catalyst components, deployed to S3 + CloudFront.
 - `src/pages/`: one file per page; `pages/events/` holds the tabs of an event.
 - `src/components/catalyst/`: vendored from the Tailwind Plus Catalyst kit and subject to the
   [Tailwind Plus license](https://tailwindcss.com/plus/license). Only `link.tsx` is modified.
-- `src/components/Logo.tsx` and `public/logo-placeholder.svg`: logo placeholders to replace.
+- `src/components/Logo.tsx` and `public/logo.svg`: the application logo and browser tab icon.
 - `src/lib/`: API client, sign-in, and helpers for dates, money, tasks and the calendar.
 
 Hiding a page is a convenience only. The API enforces permissions.

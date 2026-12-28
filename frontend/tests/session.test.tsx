@@ -28,12 +28,12 @@ describe("sign in and session", () => {
     expect(screen.queryByRole("button", { name: "Sign In" })).not.toBeInTheDocument();
   });
 
-  it("starts with empty credentials and a logo placeholder", async () => {
+  it("starts with empty credentials and the logo", async () => {
     await openSignIn();
 
     expect(screen.getByLabelText("Email")).toHaveValue("");
     expect(screen.getByLabelText("Password")).toHaveValue("");
-    expect(screen.getByRole("img", { name: "Logo placeholder" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "PK GO logo" })).toBeInTheDocument();
   });
 
   it("signs in with the password form", async () => {
