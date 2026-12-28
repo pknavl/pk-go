@@ -20,11 +20,7 @@ import {
   privateAssetKeyFromValue,
   type PresenterUploadAssetKind
 } from "../features/uploads/service";
-import {
-  buildExpensesCsv,
-  buildExpensesPdf,
-  filterExpenses
-} from "../features/expenses/export";
+import { buildExpensesCsv, buildExpensesPdf, filterExpenses } from "../features/expenses/export";
 import { created, errorResponse, ok, parseJsonBody } from "../shared/http";
 import { requireEventAccess, requireOrganizer } from "../features/auth/access";
 import { badRequest } from "../shared/app-error";
@@ -285,9 +281,7 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
 
         if (format === "pdf") {
           const pdfBytes = await buildExpensesPdf(filtered, {
-            title: filters.eventId
-              ? `Expense Report - ${filters.eventId}`
-              : "Expense Report",
+            title: filters.eventId ? `Expense Report - ${filters.eventId}` : "Expense Report",
             displayNames
           });
           return {

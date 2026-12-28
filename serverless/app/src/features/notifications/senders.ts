@@ -8,11 +8,7 @@ export interface SendOutcome {
 
 export interface EmailSender {
   isConfigured(): boolean;
-  send(input: {
-    toAddress: string;
-    subject: string;
-    bodyText: string;
-  }): Promise<SendOutcome>;
+  send(input: { toAddress: string; subject: string; bodyText: string }): Promise<SendOutcome>;
 }
 
 export interface SlackSender {
@@ -38,10 +34,12 @@ export function emailAddressForUser(user: User): string | undefined {
   return email && email.length > 0 ? email : undefined;
 }
 
-export function createSesEmailSender(options: {
-  fromAddress?: string;
-  client?: SESv2Client;
-} = {}): EmailSender {
+export function createSesEmailSender(
+  options: {
+    fromAddress?: string;
+    client?: SESv2Client;
+  } = {}
+): EmailSender {
   const fromAddress = (options.fromAddress ?? process.env.NOTIFICATIONS_EMAIL_FROM ?? "").trim();
   let client: SESv2Client | undefined = options.client;
 
@@ -80,10 +78,12 @@ export function createSesEmailSender(options: {
   };
 }
 
-export function createSlackWebSender(options: {
-  botToken?: string;
-  fetchImpl?: typeof fetch;
-} = {}): SlackSender {
+export function createSlackWebSender(
+  options: {
+    botToken?: string;
+    fetchImpl?: typeof fetch;
+  } = {}
+): SlackSender {
   const botToken = (options.botToken ?? process.env.SLACK_BOT_TOKEN ?? "").trim();
   const fetchImpl = options.fetchImpl ?? fetch;
 
