@@ -101,6 +101,27 @@ describe("home, tasks and calendar", () => {
     expect(apiMock.dismissTask).toHaveBeenCalled();
   });
 
+  it("holds a new user on their profile until they answer about diet", async () => {
+    await signInAs([grant("organizer")], { dietaryRestrictions: undefined });
+    renderApp("/tasks");
+
+    await heading("Profile");
+    const save = screen.getByRole("button", { name: "Save Profile" });
+    expect(save).toBeDisabled();
+    const none = screen.getByRole("checkbox", { name: "None" });
+    expect(none).toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(none);
+    expect(none).not.toHaveAttribute("aria-invalid");
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ dietaryRestrictions: "" }) })
+      )
+    );
+  });
+
   it("reports a failed task action", async () => {
     apiMock.completeTask.mockRejectedValueOnce(new Error("Verification note required"));
     renderApp("/tasks?scope=all");

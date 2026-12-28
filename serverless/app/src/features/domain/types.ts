@@ -81,6 +81,8 @@ export interface MailingListPreferences {
 }
 
 export interface User {
+  /** Kept on the profile. Blank means none; absent means never asked. */
+  dietaryRestrictions?: string;
   userId: string;
   displayName: string;
   firstName?: string;

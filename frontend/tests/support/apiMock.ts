@@ -14,7 +14,8 @@ const apiMock = {
       createdAt: "2026-01-01T00:00:00.000Z",
       createdBy: "system",
       updatedAt: "2026-01-01T00:00:00.000Z",
-      slackUserId: "U123"
+      slackUserId: "U123",
+      dietaryRestrictions: ""
     },
     grants: [
       {

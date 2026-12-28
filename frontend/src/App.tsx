@@ -1,5 +1,5 @@
 import { lazy, ReactNode, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AuthProvider, useAuth, useSignedIn } from "./auth/AuthContext";
 import { Button } from "./components/catalyst/button";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -56,6 +56,7 @@ function AccountUnavailable({ message }: { message: string }) {
 
 function AppRoutes() {
   const { restoring, session, me, loadError } = useAuth();
+  const { pathname } = useLocation();
 
   if (restoring) {
     return <Loading what="Checking your session" />;
@@ -76,6 +77,11 @@ function AppRoutes() {
   }
 
   const organizerOnly = (page: ReactNode) => <Require when={organizers}>{page}</Require>;
+
+  // Nothing else opens until a new user has saved their profile.
+  if (me.user.dietaryRestrictions === undefined && pathname !== "/profile") {
+    return <Navigate to="/profile" replace />;
+  }
 
   return (
     <Routes>
