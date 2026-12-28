@@ -56,6 +56,36 @@ export function sortByDueDate(tasks: TaskRecord[]): TaskRecord[] {
   );
 }
 
+export type TaskSortKey = "title" | "event" | "due" | "assignee" | "status";
+
+export interface TaskSort {
+  key: TaskSortKey;
+  direction: "asc" | "desc";
+}
+
+export const defaultTaskSort: TaskSort = { key: "due", direction: "asc" };
+
+/** A click on the sorted column reverses it; a click on another starts it ascending. */
+export function nextSort(sort: TaskSort, key: TaskSortKey): TaskSort {
+  return { key, direction: sort.key === key && sort.direction === "asc" ? "desc" : "asc" };
+}
+
+/** `text` is what the column shows. Tasks without a value stay last in either direction. */
+export function sortTasks(
+  tasks: TaskRecord[],
+  sort: TaskSort,
+  text: (task: TaskRecord, key: TaskSortKey) => string
+): TaskRecord[] {
+  const sign = sort.direction === "asc" ? 1 : -1;
+
+  return [...tasks].sort((left, right) => {
+    const a = text(left, sort.key);
+    const b = text(right, sort.key);
+    const order = !a || !b ? Number(!a) - Number(!b) : sign * a.localeCompare(b);
+    return order || left.title.localeCompare(right.title);
+  });
+}
+
 function hasStatus(task: TaskRecord, status: TaskStatusFilter): boolean {
   switch (status) {
     case "all":

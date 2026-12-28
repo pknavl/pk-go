@@ -11,7 +11,7 @@ import { NewTaskDialog } from "../components/NewTaskDialog";
 import { TaskTable } from "../components/TaskTable";
 import { ErrorNotice, Icon, Loaded, PageHeader } from "../components/ui";
 import { useWorkspace } from "../hooks/useWorkspace";
-import { filterTasks, TaskFilters } from "../lib/tasks";
+import { defaultTaskSort, filterTasks, TaskFilters, TaskSort, TaskSortKey } from "../lib/tasks";
 
 export default function TasksPage() {
   const { access } = useSignedIn();
@@ -28,6 +28,23 @@ export default function TasksPage() {
     assigneeId: access.isOrganizer ? (params.get("assignee") ?? "") : "",
     search: params.get("q") ?? ""
   };
+
+  const sort: TaskSort = {
+    key: (params.get("sort") as TaskSortKey | null) ?? defaultTaskSort.key,
+    direction: params.get("dir") === "desc" ? "desc" : "asc"
+  };
+
+  function setSort({ key, direction }: TaskSort) {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set("sort", key);
+        next.set("dir", direction);
+        return next;
+      },
+      { replace: true }
+    );
+  }
 
   function setFilter(name: string, value: string) {
     setParams(
@@ -142,6 +159,8 @@ export default function TasksPage() {
                 nameFor={data.nameFor}
                 eventName={eventName}
                 organizerIds={data.organizerIds}
+                sort={sort}
+                onSortChange={setSort}
                 onChanged={workspace.reload}
                 empty="No tasks match these filters."
               />

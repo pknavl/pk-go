@@ -13,7 +13,7 @@ import {
   snoozedDueDate
 } from "../src/lib/dates";
 import { sanitizeBioHtml } from "../src/lib/sanitize";
-import { canSnooze, filterTasks, isOverdue, TaskFilters } from "../src/lib/tasks";
+import { canSnooze, filterTasks, isOverdue, sortTasks, TaskFilters } from "../src/lib/tasks";
 
 const task = (values: Partial<TaskRecord>): TaskRecord =>
   ({
@@ -77,6 +77,21 @@ describe("tasks", () => {
     expect(ids({ eventId: "e2" })).toEqual(["free"]);
     expect(ids({ assigneeId: "me" })).toEqual(["mine"]);
     expect(ids({ search: "ICE" })).toEqual(["free"]);
+  });
+
+  it("sorts both ways, keeping blanks last", () => {
+    const tasks = [
+      task({ taskId: "none", dueDate: undefined }),
+      task({ taskId: "late", dueDate: "2026-04-01T00:00:00.000Z" }),
+      task({ taskId: "soon" })
+    ];
+    const order = (direction: "asc" | "desc") =>
+      sortTasks(tasks, { key: "due", direction }, (item) => item.dueDate ?? "").map(
+        (item) => item.taskId
+      );
+
+    expect(order("asc")).toEqual(["soon", "late", "none"]);
+    expect(order("desc")).toEqual(["late", "soon", "none"]);
   });
 
   it("offers snooze only once a task is due, counting from today", () => {
