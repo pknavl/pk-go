@@ -41,7 +41,12 @@ export default function ProfilePage() {
 
   const email = form.email.trim().toLowerCase();
   const emailChanged = email !== (me.user.email ?? "").toLowerCase();
-  const emailError = emailChanged && !isEmail(email) ? "Enter a valid email address." : "";
+  const emailError = !email
+    ? "Email is required."
+    : emailChanged && !isEmail(email)
+      ? "Enter a valid email address."
+      : "";
+  const nameError = form.displayName.trim() ? "" : "Display name is required.";
   const phoneError = !isAcceptablePhone(form.phone, me.user.phone);
 
   // Spaces around a value and the way a phone number is typed aren't edits.
@@ -189,7 +194,9 @@ export default function ProfilePage() {
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              save();
+              if (!nameError && !emailError && !phoneError) {
+                save();
+              }
             }}
           >
             <FieldGroup>
@@ -205,11 +212,13 @@ export default function ProfilePage() {
               </div>
               <Field>
                 <Label>Display Name</Label>
-                <Input required {...bind("displayName")} />
+                <Input required invalid={Boolean(nameError)} {...bind("displayName")} />
+                {nameError ? <ErrorMessage>{nameError}</ErrorMessage> : null}
               </Field>
               <Field>
                 <Label>Email</Label>
                 <Input
+                  required
                   type="email"
                   autoComplete="email"
                   invalid={Boolean(emailError)}
@@ -224,9 +233,7 @@ export default function ProfilePage() {
               />
               <Button
                 type="submit"
-                disabled={
-                  busy || !dirty || !form.displayName.trim() || Boolean(emailError) || phoneError
-                }
+                disabled={busy || !dirty || Boolean(nameError) || Boolean(emailError) || phoneError}
               >
                 Save Profile
               </Button>
