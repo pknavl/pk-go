@@ -589,39 +589,39 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
-    if (
-      segments.length === 4 &&
-      segments[0] === "v1" &&
-      segments[1] === "integrations" &&
-      segments[2] === "slack" &&
-      segments[3] === "link"
-    ) {
+    if (segments[0] === "v1" && segments[1] === "integrations" && segments[2] === "slack") {
+      const action = segments.slice(3).join("/");
+      if (method === "GET" && action === "status") {
+        return ok(slackService.status());
+      }
       if (method === "POST") {
-        return ok(await slackService.linkCurrentUser(context, body));
+        if (action === "link-by-email") {
+          return ok(await slackService.linkCurrentUserByEmail(context));
+        }
+        if (action === "sign-in/start") {
+          return ok(await slackService.startSignIn(context, body));
+        }
+        if (action === "sign-in/complete") {
+          return ok(await slackService.completeSignIn(context, body));
+        }
+        if (action === "unlink") {
+          return ok(await slackService.unlinkCurrentUser(context));
+        }
       }
     }
 
-    if (
-      segments.length === 4 &&
-      segments[0] === "v1" &&
-      segments[1] === "integrations" &&
-      segments[2] === "slack" &&
-      segments[3] === "link-by-email"
-    ) {
-      if (method === "POST") {
-        return ok(await slackService.linkCurrentUserByEmail(context));
+    if (segments.length === 4 && segments[0] === "v1" && segments[1] === "users") {
+      const userId = segments[2]!;
+      if (segments[3] === "slack-access" && method === "PUT") {
+        return ok(await slackService.setAccess(context, userId, body));
       }
-    }
-
-    if (
-      segments.length === 4 &&
-      segments[0] === "v1" &&
-      segments[1] === "integrations" &&
-      segments[2] === "slack" &&
-      segments[3] === "unlink"
-    ) {
-      if (method === "POST") {
-        return ok(await slackService.unlinkCurrentUser(context));
+      if (segments[3] === "slack") {
+        if (method === "PUT") {
+          return ok(await slackService.linkUser(context, userId, body));
+        }
+        if (method === "DELETE") {
+          return ok(await slackService.unlinkUser(context, userId));
+        }
       }
     }
 

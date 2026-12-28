@@ -31,6 +31,8 @@ export interface UserRecord {
     accentColor?: string;
   };
   slackUserId?: string;
+  slackVerifiedAt?: string;
+  slackEnabled?: boolean;
   status: "active" | "deactivated" | "archived";
   createdAt: string;
   createdBy: string;
@@ -271,7 +273,8 @@ async function request<T>(input: {
     if (response.status === 401 && text.includes('"SESSION_REVOKED"')) {
       window.dispatchEvent(new Event(SESSION_REVOKED_EVENT));
     }
-    if (/"(DISPLAY_NAME_TAKEN|EMAIL_TAKEN|EMAIL_LOCKED)"/.test(text)) {
+    // These messages are written for the person using the app.
+    if (/"(DISPLAY_NAME_TAKEN|EMAIL_TAKEN|EMAIL_LOCKED)"|"code":"SLACK_/.test(text)) {
       throw new Error((JSON.parse(text) as { error: { message: string } }).error.message);
     }
     throw new Error(
@@ -988,12 +991,70 @@ export interface SlackLinkResponse {
   verified: boolean;
 }
 
-export function linkSlack(input: { baseUrl: string; token: string; slackUserId: string }) {
+export function getSlackStatus(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; workspaceConfigured: boolean; signInConfigured: boolean }>({
+    ...input,
+    path: "/v1/integrations/slack/status"
+  });
+}
+
+export function startSlackSignIn(input: { baseUrl: string; token: string; redirectUri: string }) {
+  return request<{ ok: true; url: string }>({
+    ...input,
+    path: "/v1/integrations/slack/sign-in/start",
+    method: "POST",
+    body: { redirectUri: input.redirectUri }
+  });
+}
+
+export function completeSlackSignIn(input: {
+  baseUrl: string;
+  token: string;
+  code: string;
+  state: string;
+  redirectUri: string;
+}) {
   return request<SlackLinkResponse>({
     ...input,
-    path: "/v1/integrations/slack/link",
+    path: "/v1/integrations/slack/sign-in/complete",
     method: "POST",
+    body: { code: input.code, state: input.state, redirectUri: input.redirectUri }
+  });
+}
+
+export function setSlackAccess(input: {
+  baseUrl: string;
+  token: string;
+  userId: string;
+  enabled: boolean;
+}) {
+  return request<{ ok: true; user: UserRecord }>({
+    ...input,
+    path: `/v1/users/${input.userId}/slack-access`,
+    method: "PUT",
+    body: { enabled: input.enabled }
+  });
+}
+
+export function linkUserSlack(input: {
+  baseUrl: string;
+  token: string;
+  userId: string;
+  slackUserId: string;
+}) {
+  return request<SlackLinkResponse>({
+    ...input,
+    path: `/v1/users/${input.userId}/slack`,
+    method: "PUT",
     body: { slackUserId: input.slackUserId }
+  });
+}
+
+export function unlinkUserSlack(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{ ok: true; user: UserRecord }>({
+    ...input,
+    path: `/v1/users/${input.userId}/slack`,
+    method: "DELETE"
   });
 }
 

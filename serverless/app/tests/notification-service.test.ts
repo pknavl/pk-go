@@ -199,7 +199,7 @@ function createRepository(state: State): AppRepository {
 describe("notification service", () => {
   it("queues reminders for task assignees and advances reminder schedule", async () => {
     const state: State = {
-      users: [makeUser({ userId: "user-1", slackUserId: "U123" })],
+      users: [makeUser({ userId: "user-1", slackUserId: "U123", slackVerifiedAt: "2026-01-01T00:00:00.000Z" })],
       grants: [makeGrant({ userId: "user-1" })],
       tasks: [
         makeTask({
@@ -257,6 +257,7 @@ describe("notification service", () => {
         makeUser({
           userId: "user-opt-out",
           slackUserId: "U123",
+          slackVerifiedAt: "2026-01-01T00:00:00.000Z",
           phone: "+18285550123",
           notificationPreferences: {
             channels: { email: false, sms: true, slack: false }
@@ -284,7 +285,7 @@ describe("notification service", () => {
 
   it("queues organizer-only Slack rehearsal summaries for same-day sessions", async () => {
     const state: State = {
-      users: [makeUser({ userId: "org-1", slackUserId: "U123" })],
+      users: [makeUser({ userId: "org-1", slackUserId: "U123", slackVerifiedAt: "2026-01-01T00:00:00.000Z" })],
       grants: [makeGrant({ userId: "org-1", kind: "org", role: "organizer" })],
       tasks: [],
       notifications: [],
@@ -405,7 +406,7 @@ describe("notification service", () => {
   it("previews rehearsal summaries for all rehearsal sessions with display names", async () => {
     const state: State = {
       users: [
-        makeUser({ userId: "org-1", slackUserId: "U123" }),
+        makeUser({ userId: "org-1", slackUserId: "U123", slackVerifiedAt: "2026-01-01T00:00:00.000Z" }),
         makeUser({ userId: "presenter-1", displayName: "Pat Presenter" })
       ],
       grants: [makeGrant({ userId: "org-1", kind: "org", role: "organizer" })],
@@ -483,7 +484,7 @@ describe("notification service", () => {
 
   it("queues rehearsal summaries for any date when includeAllDates is set", async () => {
     const state: State = {
-      users: [makeUser({ userId: "org-1", slackUserId: "U123" })],
+      users: [makeUser({ userId: "org-1", slackUserId: "U123", slackVerifiedAt: "2026-01-01T00:00:00.000Z" })],
       grants: [makeGrant({ userId: "org-1", kind: "org", role: "organizer" })],
       tasks: [],
       notifications: [],

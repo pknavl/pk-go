@@ -110,27 +110,42 @@ sign-in beyond early testing. Point the pool at SES with the Terraform
 variables `cognito_ses_source_arn` (verified identity ARN) and
 `cognito_from_email_address`; leaving them empty keeps the default sender.
 
-## Slack (bot token)
+## Slack
 
 Used for:
 
-- delivering queued `slack` notifications (DMs to linked organizers)
-- verifying Slack member IDs when organizers link accounts
-- linking by workspace email lookup
+- delivering queued `slack` notifications (DMs to people who have connected Slack)
+- connecting accounts: first by matching the account email against the workspace,
+  then, if that fails, through Sign in with Slack
+- verifying member IDs that an admin enters for someone
+
+Organizers and admins can always connect Slack. For anyone else, an organizer or
+admin turns it on from that person's page under Users.
 
 Setup:
 
 1. Create a Slack app in the workspace (or reuse the existing one used for
    `serverless/api` event subscriptions).
 2. Add bot token scopes: `chat:write`, `users:read`, `users:read.email`, `im:write`.
-3. Install the app to the workspace and copy the bot token (`xoxb-...`).
-4. Store it in SSM: `/integrations/slack/bot-token`.
+3. Under **OAuth & Permissions**, add the user token scope `openid`, and add a
+   redirect URL for each app address: `https://app-dev.<domain>/settings` (dev)
+   and `https://app.<domain>/settings` (prod). Slack only accepts HTTPS, so Sign
+   in with Slack does not work against `localhost`.
+4. Install the app to the workspace and copy the bot token (`xoxb-...`). Copy the
+   client ID and client secret from **Basic Information**.
+5. Store them in SSM, then redeploy the app service:
+   - `/integrations/slack/bot-token`
+   - `/integrations/slack/client-id`
+   - `/integrations/slack/client-secret`
 
-When unset:
+Without the bot token:
 
 - Slack notifications stay `queued` (deferred).
-- Manual member-ID linking still works but is unverified.
-- Email lookup linking returns `SLACK_NOT_CONFIGURED`.
+- Nobody can connect. A member ID entered by an admin is kept but stays
+  unconfirmed, so **Slack reminders** remains disabled until it is saved again
+  with a token in place.
+
+Without the client ID and secret, only the email match and admin entry are offered.
 
 The separate `serverless/api` service also reads a Slack signing secret from
 SSM for event/interactivity endpoints (see `serverless/api/serverless.yml`).

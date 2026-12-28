@@ -35,6 +35,7 @@ import {
   resetUserPassword,
   revokeGrant
 } from "../lib/api";
+import { SlackAccessPanel } from "./users/SlackAccessPanel";
 import { formatDate, formatDateTime, fromExpiryInput } from "../lib/dates";
 import { isEmail } from "../lib/contact";
 import { label } from "../lib/format";
@@ -208,6 +209,8 @@ function UserDetail({ userId }: { userId: string }) {
                   />
                 </Field>
               </FormDialog>
+
+              <SlackAccessPanel user={user} grants={grants} onChange={change} busy={busy} />
 
               <Panel title="Grants">
                 <Table>
