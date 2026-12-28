@@ -48,6 +48,17 @@ describe("profile and settings", () => {
     expect(authMock.startEmailChange).not.toHaveBeenCalled();
   });
 
+  it("enables saving only while there are unsaved edits", async () => {
+    await openProfile();
+    const save = screen.getByRole("button", { name: "Save Profile" });
+    expect(save).toBeDisabled();
+
+    type("First Name", "Alex");
+    expect(save).toBeEnabled();
+    type("First Name", "  ");
+    expect(save).toBeDisabled();
+  });
+
   it("blocks saving an invalid email or phone, and shows no role badges", async () => {
     await openProfile();
     const save = screen.getByRole("button", { name: "Save Profile" });
@@ -93,6 +104,7 @@ describe("profile and settings", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Email")).toHaveValue("organizer@example.org")
     );
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled();
     expect(apiMock.syncMyEmail).not.toHaveBeenCalled();
   });
 
