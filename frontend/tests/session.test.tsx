@@ -60,6 +60,36 @@ describe("sign in and session", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect username or password.");
   });
 
+  const named = (name: string) => Object.assign(new Error("User does not exist."), { name });
+
+  it.each(["UserNotFoundException", "NotAuthorizedException", "PasswordResetRequiredException"])(
+    "answers %s the same way as a wrong password",
+    async (name) => {
+      authMock.loginWithPassword.mockRejectedValueOnce(named(name));
+      await openSignIn();
+      type("Email", "nobody@example.org");
+      type("Password", "wrong");
+      fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect email or password.");
+    }
+  );
+
+  it.each(["Email Me a Code", "Create or Reset Password"])(
+    "does not reveal an unknown address through %s",
+    async (button) => {
+      authMock.loginWithEmailOtp.mockRejectedValueOnce(named("UserNotFoundException"));
+      authMock.requestPasswordReset.mockRejectedValueOnce(named("UserNotFoundException"));
+      await openSignIn();
+      type("Email", "nobody@example.org");
+      fireEvent.click(screen.getByRole("button", { name: button }));
+
+      await screen.findByLabelText("Email code");
+      expect(screen.getByRole("status")).toHaveTextContent("If an account exists for");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    }
+  );
+
   it("supports email-code sign in", async () => {
     await openSignIn();
     type("Email", "organizer@example.org");

@@ -530,6 +530,9 @@ resource "aws_cognito_user_pool_client" "app" {
   ]
 
   generate_secret = false
+
+  # Unknown addresses get the same answers as wrong passwords.
+  prevent_user_existence_errors = "ENABLED"
 }
 
 resource "aws_cognito_user_group" "admin" {

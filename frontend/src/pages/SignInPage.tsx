@@ -16,6 +16,7 @@ import {
   requestPasswordReset
 } from "../lib/auth";
 import { errorMessage } from "../lib/format";
+import { codeError, isAccountError, passwordSignInError } from "../lib/signInErrors";
 
 type Step = "sign_in" | "new_password" | "email_code" | "password_reset";
 
@@ -52,9 +53,14 @@ export default function SignInPage() {
     setStatus(message);
   }
 
+  // Said whether or not the address has an account.
+  const codeSent = () => `If an account exists for ${username}, a code is on its way`;
+
   const signIn = () =>
     attempt("Signing in…", "Sign in failed", async () => {
-      const { nextStep } = await loginWithPassword({ username, password });
+      const { nextStep } = await loginWithPassword({ username, password }).catch((failure) => {
+        throw passwordSignInError(failure);
+      });
       if (nextStep.kind === "new_password_required") {
         goTo("new_password", "Set a new password to complete sign in");
       } else if (nextStep.kind === "email_code_required") {
@@ -66,18 +72,30 @@ export default function SignInPage() {
 
   const requestCode = () =>
     attempt("Requesting sign-in code…", "Email-code sign in failed", async () => {
-      const { nextStep } = await loginWithEmailOtp({ username });
-      if (nextStep.kind === "email_code_required") {
-        goTo("email_code", `Enter the code sent to ${username}`);
-      } else {
-        await completeSignIn();
+      try {
+        const { nextStep } = await loginWithEmailOtp({ username });
+        if (nextStep.kind !== "email_code_required") {
+          await completeSignIn();
+          return;
+        }
+      } catch (failure) {
+        if (!isAccountError(failure)) {
+          throw failure;
+        }
       }
+      goTo("email_code", codeSent());
     });
 
   const requestReset = () =>
     attempt("Sending password setup/reset email…", "Password setup/reset failed", async () => {
-      await requestPasswordReset({ username });
-      goTo("password_reset", `Enter the password setup code sent to ${username}`);
+      try {
+        await requestPasswordReset({ username });
+      } catch (failure) {
+        if (!isAccountError(failure)) {
+          throw failure;
+        }
+      }
+      goTo("password_reset", codeSent());
     });
 
   function submit(event: FormEvent) {
@@ -88,7 +106,9 @@ export default function SignInPage() {
 
     if (step === "email_code") {
       void attempt("Confirming sign-in code…", "Email-code confirmation failed", async () => {
-        await confirmEmailOtp({ code });
+        await confirmEmailOtp({ code }).catch((failure) => {
+          throw codeError(failure);
+        });
         await completeSignIn();
       });
     } else if (step === "new_password") {
@@ -98,7 +118,9 @@ export default function SignInPage() {
       });
     } else if (step === "password_reset") {
       void attempt("Saving new password…", "Password setup/reset failed", async () => {
-        await confirmPasswordReset({ username, code, password: newPassword });
+        await confirmPasswordReset({ username, code, password: newPassword }).catch((failure) => {
+          throw codeError(failure);
+        });
         setPassword(newPassword);
         goTo("sign_in", "Password saved. You can now sign in with password or email code.");
       });
