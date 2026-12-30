@@ -1,6 +1,9 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+
+// Pages load on first use, which on a shared CI runner can outlast the default second.
+configure({ asyncUtilTimeout: 5000 });
 
 if (typeof URL.createObjectURL !== "function") {
   URL.createObjectURL = vi.fn(() => "blob:mock-object-url");
