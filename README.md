@@ -23,6 +23,7 @@ See [`docs/deployment.md`](docs/deployment.md) for resource ownership, deploymen
 Expected DNS pattern:
 
 - `domain.tld` -> public marketing/program site (apex, production)
+- `dev.domain.tld` -> dev public site, hidden from search engines
 - `app.domain.tld` -> prod app frontend
 - `app-dev.domain.tld` -> dev app frontend
 - `app-api.domain.tld` -> prod app HTTP API

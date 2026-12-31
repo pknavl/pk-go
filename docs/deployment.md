@@ -284,8 +284,14 @@ Behavior:
 
 ## Public marketing site
 
-The `website/` workspace (`@pkgo/website`) is a Vite app served from the apex
-S3 bucket/CloudFront distribution (prod only).
+The `website/` workspace (`@pkgo/website`) is a Vite app served from its own S3
+bucket and CloudFront distribution: `dev.<domain>` in dev and the apex domain in
+prod. Both deploy workflows publish it with the admin app. The dev copy is sent
+with `X-Robots-Tag: noindex`. To view local changes against dev data:
+
+```bash
+VITE_PUBLIC_API_URL=https://app-api-dev.<domain> npm run dev --workspace @pkgo/website
+```
 
 - Build-time env: `VITE_PUBLIC_API_URL` (CI passes the app API URL, e.g.
   `https://app-api.<domain>`); optional `VITE_SUBSCRIBE_URL` to override the
