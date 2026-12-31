@@ -12,7 +12,7 @@ import { useAction } from "../hooks/useAction";
 import { useResource } from "../hooks/useResource";
 import { getMyRsvp, MyRsvp, putMyRsvp } from "../lib/api";
 import { formatDate, formatDateTime } from "../lib/dates";
-import { label } from "../lib/format";
+import { label, sessionName } from "../lib/format";
 
 function RsvpForm({
   eventId,
@@ -49,15 +49,16 @@ function RsvpForm({
       }}
     >
       {rsvp.sessions.map((session) => {
-        const name = session.kind === "event" ? "the event" : label(session.kind).toLowerCase();
+        const name =
+          session.kind === "event" ? "PechaKucha Night" : label(session.kind).toLowerCase();
 
         const passed = session.passed
-          ? `This ${session.kind === "event" ? "event" : "session"} has passed`
+          ? `This ${session.kind === "event" ? "PechaKucha Night" : "session"} has passed`
           : undefined;
 
         const panel = (
           <Panel
-            title={label(session.kind)}
+            title={sessionName(session.kind)}
             className={passed ? "opacity-50" : undefined}
             description={[
               formatDateTime(session.date),

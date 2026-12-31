@@ -30,7 +30,7 @@ import { useWorkspace, Workspace } from "../hooks/useWorkspace";
 import { monthDays, rollUpTasks, TaskRollup } from "../lib/calendar";
 import { getMyRsvp } from "../lib/api";
 import { dayKey, formatDate, formatDateTime, formatTime, localDayKey } from "../lib/dates";
-import { label } from "../lib/format";
+import { sessionName } from "../lib/format";
 import { isMine, shownStatus } from "../lib/tasks";
 
 interface Entry {
@@ -117,7 +117,7 @@ function entriesFor(
         day: dayKey(session.date),
         kind: "session",
         when: withEnd(formatDateTime(session.date), session.endTime),
-        text: `${label(session.kind)} · ${eventName.get(session.eventId) ?? ""}`,
+        text: `${sessionName(session.kind)} · ${eventName.get(session.eventId) ?? ""}`,
         badge: "",
         eventId: session.eventId,
         rsvp: rsvpWords[answers[session.sessionId] ?? ""]
