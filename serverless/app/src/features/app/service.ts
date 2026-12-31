@@ -18,6 +18,8 @@ import {
   hasOrgRole,
   isOrganizerOrAdmin
 } from "../auth/access";
+import { MAPPINGS_LIMIT, parseRedirects, storeEntries } from "../domain/redirects";
+import type { PublishRedirects } from "../redirects/publisher";
 import type { IdentityService } from "../auth/identity";
 import type { AppRepository } from "../data/repository";
 import { syncActionTasks } from "./task-actions";
@@ -74,7 +76,7 @@ import type {
   PresenterOnEvent,
   Role,
   SessionRecord,
-  SitePageRecord,
+  RedirectsRecord,
   SponsorRecord,
   TaskRecord,
   User,
@@ -91,7 +93,6 @@ import {
   posterSlots,
   presenterPipelineStatuses,
   sessionKinds,
-  sitePageIds,
   taskAssignmentModes,
   taskStatuses,
   accentColors,
@@ -382,12 +383,8 @@ export interface AppService {
     body: unknown
   ): Promise<{ ok: true; sponsor: SponsorRecord }>;
   deleteSponsor(context: AppRequestContext, sponsorId: string): Promise<{ ok: true }>;
-  listSitePages(context: AppRequestContext): Promise<{ ok: true; pages: SitePageRecord[] }>;
-  putSitePage(
-    context: AppRequestContext,
-    pageId: string,
-    body: unknown
-  ): Promise<{ ok: true; page: SitePageRecord }>;
+  getRedirects(context: AppRequestContext): Promise<{ ok: true; mappings: string }>;
+  putRedirects(context: AppRequestContext, body: unknown): Promise<{ ok: true; count: number }>;
 }
 
 function isOrganizer(context: AppRequestContext): boolean {
@@ -1568,7 +1565,8 @@ export function createAppService(
   onedrive?: OneDriveService,
   emailSender?: EmailSender,
   closeConnections?: CloseUserConnections,
-  photos?: ProfilePhotoStore
+  photos?: ProfilePhotoStore,
+  publishRedirects?: PublishRedirects
 ): AppService {
   return {
     async getMe(context) {
@@ -2358,8 +2356,9 @@ export function createAppService(
         throw conflict("EVENT_SLUG_EXISTS", `Event slug '${slug}' already exists`);
       }
       // Absent keeps a value; blank or null clears it.
-      const clearable = (field: "foodTruckInfo" | "accessibilityNotesOverride") =>
-        payload[field] === undefined ? current[field] : optionalString(payload[field], field);
+      const clearable = (
+        field: "foodTruckInfo" | "accessibilityNotesOverride" | "publicDescription" | "ticketUrl"
+      ) => (payload[field] === undefined ? current[field] : optionalString(payload[field], field));
       const updated: EventRecord = {
         ...current,
         slug,
@@ -2391,14 +2390,12 @@ export function createAppService(
           posters?.map((poster) => poster.posterId) ??
           optionalArrayOfStrings(payload.posterAssetIds, "posterAssetIds") ??
           current.posterAssetIds,
-        publicDescription:
-          optionalString(payload.publicDescription, "publicDescription") ??
-          current.publicDescription,
+        publicDescription: clearable("publicDescription"),
         // The website's template takes its image from the landscape slot.
         posterImageUrl: posters
           ? websiteImage(posters.find((poster) => poster.slot === "landscape"))
           : (optionalString(payload.posterImageUrl, "posterImageUrl") ?? current.posterImageUrl),
-        ticketUrl: optionalString(payload.ticketUrl, "ticketUrl") ?? current.ticketUrl,
+        ticketUrl: clearable("ticketUrl"),
         programPublishedAt:
           optionalBoolean(payload.programPublished, "programPublished") != null
             ? payload.programPublished === true
@@ -3951,15 +3948,18 @@ export function createAppService(
       }
 
       const payload = optionalRecord(body, "body") ?? {};
+      // Absent keeps a value; blank clears it.
+      const clearable = (field: "tier" | "url" | "logoUrl" | "blurb" | "orderIndex") =>
+        payload[field] === undefined ? current[field] : optionalString(payload[field], field);
       const updated: SponsorRecord = {
         ...current,
         name: optionalString(payload.name, "name") ?? current.name,
-        tier: optionalString(payload.tier, "tier") ?? current.tier,
-        url: optionalString(payload.url, "url") ?? current.url,
-        logoUrl: optionalString(payload.logoUrl, "logoUrl") ?? current.logoUrl,
-        blurb: optionalString(payload.blurb, "blurb") ?? current.blurb,
+        tier: clearable("tier"),
+        url: clearable("url"),
+        logoUrl: clearable("logoUrl"),
+        blurb: clearable("blurb"),
         active: optionalBoolean(payload.active, "active") ?? current.active,
-        orderIndex: optionalString(payload.orderIndex, "orderIndex") ?? current.orderIndex,
+        orderIndex: clearable("orderIndex"),
         updatedAt: nowIso()
       };
 
@@ -3980,46 +3980,41 @@ export function createAppService(
       return { ok: true };
     },
 
-    async listSitePages(context) {
+    async getRedirects(context) {
       requireOrganizer(context);
-      const pages = await repository.listSitePages();
-      return { ok: true, pages };
+      return { ok: true, mappings: (await repository.findRedirects())?.mappings ?? "" };
     },
 
-    async putSitePage(context, pageId, body) {
+    async putRedirects(context, body) {
       requireOrganizer(context);
-      const validPageId = assertEnumValue(pageId, "pageId", sitePageIds);
-      const payload = optionalRecord(body, "body") ?? {};
-      const current = await repository.findSitePage(validPageId);
-      const now = nowIso();
-
-      const bodyHtml = optionalString(payload.bodyHtml, "bodyHtml") ?? current?.bodyHtml ?? "";
-      if (bodyHtml.length > 20000) {
-        throw badRequest("VALIDATION_FAILED", "Field 'bodyHtml' must be 20000 characters or fewer");
+      const { mappings } = optionalRecord(body, "body") ?? {};
+      if (typeof mappings !== "string" || mappings.length > MAPPINGS_LIMIT) {
+        throw badRequest("VALIDATION_FAILED", "Field 'mappings' must be the list of redirects");
+      }
+      const { rules, errors } = parseRedirects(mappings);
+      if (errors.length > 0) {
+        throw badRequest("VALIDATION_FAILED", errors.slice(0, 5).join(". "));
       }
 
-      const page: SitePageRecord = {
-        pageId: validPageId,
-        title: optionalString(payload.title, "title") ?? current?.title ?? validPageId,
-        bodyHtml,
-        heroImageUrl: optionalString(payload.heroImageUrl, "heroImageUrl") ?? current?.heroImageUrl,
-        published: optionalBoolean(payload.published, "published") ?? current?.published ?? false,
-        createdAt: current?.createdAt ?? now,
-        createdBy: current?.createdBy ?? context.actor.userId,
-        updatedAt: now
+      const current = await repository.findRedirects();
+      const redirects: RedirectsRecord = {
+        mappings,
+        updatedAt: nowIso(),
+        updatedBy: context.actor.userId
       };
-
-      await repository.saveSitePage(page);
+      // Published first, so that a failure leaves the saved list matching the website.
+      await publishRedirects?.(storeEntries(rules));
+      await repository.saveRedirects(redirects);
       await buildAudit(
         repository,
         context,
-        "SitePage",
-        validPageId,
+        "Redirects",
+        "website",
         current ? "update" : "create",
         current,
-        page
+        redirects
       );
-      return { ok: true, page };
+      return { ok: true, count: rules.length };
     }
   };
 }

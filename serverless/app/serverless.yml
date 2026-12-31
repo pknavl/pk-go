@@ -18,6 +18,7 @@ provider:
     WS_MANAGEMENT_ENDPOINT: ${cf:ws-${self:provider.stage}.AppWsManagementEndpoint, ''}
     APIGW_CERTIFICATE_ARN: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/acm/apigw-certificate-arn}
     PRESENTER_UPLOADS_BUCKET_NAME: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/app/presenter-uploads-bucket}
+    REDIRECTS_KVS_ARN: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/frontend/redirects-kvs-arn}
     MAILCHIMP_API_KEY: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/mailchimp/api-key, ''}
     MAILCHIMP_SERVER_PREFIX: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/mailchimp/server-prefix, ''}
     MAILCHIMP_GENERAL_AUDIENCE_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/integrations/mailchimp/general-audience-id, ''}
@@ -45,6 +46,12 @@ provider:
           Resource:
             - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.AppDataTableName}
             - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.WsConnectionsTableName, ''}
+        - Effect: Allow
+          Action:
+            - cloudfront-keyvaluestore:DescribeKeyValueStore
+            - cloudfront-keyvaluestore:ListKeys
+            - cloudfront-keyvaluestore:UpdateKeys
+          Resource: ${self:provider.environment.REDIRECTS_KVS_ARN}
         - Effect: Allow
           Action:
             - execute-api:ManageConnections
@@ -112,6 +119,15 @@ custom:
 
 package:
   individually: true
+
+build:
+  esbuild:
+    # The Lambda runtime has most of the AWS SDK. These are installed with the function
+    # because it may lack them.
+    exclude:
+      - "@aws-sdk/*"
+      - "!@aws-sdk/client-cloudfront-keyvaluestore"
+      - "!@aws-sdk/signature-v4a"
 
 functions:
   processReminders:

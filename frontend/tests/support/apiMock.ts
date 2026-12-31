@@ -369,38 +369,11 @@ const apiMock = {
     }
   })),
   patchEvent: vi.fn(async () => ({ ok: true, event: {} })),
-  listSponsors: vi.fn(async () => ({
+  getRedirects: vi.fn(async () => ({
     ok: true,
-    sponsors: [
-      {
-        sponsorId: "sponsor-1",
-        name: "Grey Eagle",
-        tier: "venue",
-        active: true,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        createdBy: "user-1",
-        updatedAt: "2026-01-01T00:00:00.000Z"
-      }
-    ]
+    mappings: "/apply -> https://forms.example.org/present 301"
   })),
-  createSponsor: vi.fn(async () => ({ ok: true, sponsor: { sponsorId: "sponsor-2" } })),
-  patchSponsor: vi.fn(async () => ({ ok: true, sponsor: { sponsorId: "sponsor-1" } })),
-  deleteSponsor: vi.fn(async () => ({ ok: true })),
-  listSitePages: vi.fn(async () => ({
-    ok: true,
-    pages: [
-      {
-        pageId: "what-is-pechakucha",
-        title: "What is PechaKucha?",
-        bodyHtml: "<p>20x20</p>",
-        published: true,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        createdBy: "user-1",
-        updatedAt: "2026-01-01T00:00:00.000Z"
-      }
-    ]
-  })),
-  putSitePage: vi.fn(async () => ({ ok: true, page: { pageId: "attend" } })),
+  putRedirects: vi.fn(async () => ({ ok: true, count: 2 })),
   getRehearsalSummaries: vi.fn(async () => ({
     ok: true,
     summaries: [

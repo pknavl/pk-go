@@ -86,8 +86,8 @@ export function venueKey(venueId: string) {
   return { PK: `VENUE#${venueId}`, SK: "META" };
 }
 
-export function sitePageKey(pageId: string) {
-  return { PK: `SITEPAGE#${pageId}`, SK: "META" };
+export function redirectsKey() {
+  return { PK: "REDIRECTS", SK: "META" };
 }
 
 export function commentKey(targetPk: string, timestamp: string, commentId: string) {

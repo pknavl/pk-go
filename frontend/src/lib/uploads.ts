@@ -4,7 +4,7 @@ export async function uploadPresenterAsset(input: {
   baseUrl: string;
   token: string;
   eventId: string;
-  assetKind: "headshot" | "presentation" | "receipt" | "poster" | "sponsorLogo" | "pageImage";
+  assetKind: "headshot" | "presentation" | "receipt" | "poster" | "sponsorLogo";
   file: File;
 }) {
   const upload = await createPresenterAssetUpload({

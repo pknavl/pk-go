@@ -4,7 +4,6 @@ import type { AppRepository } from "../src/features/data/repository";
 import type {
   EventRecord,
   PresenterOnEvent,
-  SitePageRecord,
   SponsorRecord,
   User
 } from "../src/features/domain/types";
@@ -55,14 +54,12 @@ function createStubRepository(state: {
   presenters?: PresenterOnEvent[];
   users?: User[];
   sponsors?: SponsorRecord[];
-  pages?: SitePageRecord[];
 }): AppRepository {
   const base = {
     events: state.events ?? [],
     presenters: state.presenters ?? [],
     users: state.users ?? [],
-    sponsors: state.sponsors ?? [],
-    pages: state.pages ?? []
+    sponsors: state.sponsors ?? []
   };
 
   return {
@@ -176,13 +173,10 @@ function createStubRepository(state: {
     },
     async saveSponsor() {},
     async deleteSponsor() {},
-    async listSitePages() {
-      return [...base.pages];
+    async findRedirects() {
+      return undefined;
     },
-    async findSitePage(pageId) {
-      return base.pages.find((page) => page.pageId === pageId);
-    },
-    async saveSitePage() {},
+    async saveRedirects() {},
     async listComments() {
       return [];
     },
@@ -236,26 +230,6 @@ describe("public site service", () => {
           createdBy: "user-1",
           updatedAt: "2026-01-01T00:00:00.000Z"
         }
-      ],
-      pages: [
-        {
-          pageId: "what-is-pechakucha",
-          title: "What is PechaKucha?",
-          bodyHtml: "<p>20 slides, 20 seconds.</p>",
-          published: true,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          createdBy: "user-1",
-          updatedAt: "2026-01-01T00:00:00.000Z"
-        },
-        {
-          pageId: "attend",
-          title: "Attend",
-          bodyHtml: "<p>Draft</p>",
-          published: false,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          createdBy: "user-1",
-          updatedAt: "2026-01-01T00:00:00.000Z"
-        }
       ]
     });
 
@@ -265,7 +239,6 @@ describe("public site service", () => {
     expect(site.upcomingEvents.map((event) => event.slug)).toEqual(["v42"]);
     expect(site.pastEvents.map((event) => event.slug)).toEqual(["v40"]);
     expect(site.sponsors.map((sponsor) => sponsor.name)).toEqual(["Active Sponsor"]);
-    expect(site.pages.map((page) => page.pageId)).toEqual(["what-is-pechakucha"]);
   });
 
   it("returns published event details with confirmed in-program presenters in order", async () => {

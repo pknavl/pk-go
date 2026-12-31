@@ -384,25 +384,11 @@ export interface SponsorRecord {
   updatedAt: string;
 }
 
-export const sitePageIds = [
-  "what-is-pechakucha",
-  "be-a-presenter",
-  "attend",
-  "organizers",
-  "sponsors"
-] as const;
-
-export type SitePageId = (typeof sitePageIds)[number];
-
-export interface SitePageRecord {
-  pageId: SitePageId;
-  title: string;
-  bodyHtml: string;
-  heroImageUrl?: string;
-  published: boolean;
-  createdAt: string;
-  createdBy: string;
+/** The public website's redirects, kept as the list organizers edit. */
+export interface RedirectsRecord {
+  mappings: string;
   updatedAt: string;
+  updatedBy: string;
 }
 
 export interface EventDashboard {

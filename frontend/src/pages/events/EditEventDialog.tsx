@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
-import { Field, Label } from "../../components/catalyst/fieldset";
+import { Description, Field, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
 import { Select } from "../../components/catalyst/select";
 import { Text } from "../../components/catalyst/text";
@@ -157,6 +157,7 @@ export function EditEventDialog({
       ) : null}
       <Field>
         <Label>Food truck</Label>
+        <Description>Shown on the website.</Description>
         <Input
           value={form.foodTruckInfo}
           onChange={(e) => set({ foodTruckInfo: e.target.value })}
@@ -164,6 +165,7 @@ export function EditEventDialog({
       </Field>
       <Field>
         <Label>Accessibility notes</Label>
+        <Description>Shown on the website.</Description>
         <Textarea
           value={form.accessibilityNotesOverride}
           onChange={(e) => set({ accessibilityNotesOverride: e.target.value })}

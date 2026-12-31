@@ -42,8 +42,8 @@ export default function ProgramTab() {
           submitted.preventDefault();
           save(
             {
-              publicDescription: draft.publicDescription || undefined,
-              ticketUrl: draft.ticketUrl || undefined
+              publicDescription: draft.publicDescription,
+              ticketUrl: draft.ticketUrl
             },
             "Program details saved"
           );

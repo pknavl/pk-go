@@ -10,14 +10,12 @@ export type PresenterUploadAssetKind =
   | "presentation"
   | "receipt"
   | "poster"
-  | "sponsorLogo"
-  | "pageImage";
+  | "sponsorLogo";
 
 export const organizerOnlyAssetKinds: PresenterUploadAssetKind[] = [
   "receipt",
   "poster",
-  "sponsorLogo",
-  "pageImage"
+  "sponsorLogo"
 ];
 
 /**
@@ -26,12 +24,7 @@ export const organizerOnlyAssetKinds: PresenterUploadAssetKind[] = [
  * (receipts, presentation files) are stored under private/ and only served
  * through short-lived presigned GET URLs.
  */
-const publicAssetKinds = new Set<PresenterUploadAssetKind>([
-  "headshot",
-  "poster",
-  "sponsorLogo",
-  "pageImage"
-]);
+const publicAssetKinds = new Set<PresenterUploadAssetKind>(["headshot", "poster", "sponsorLogo"]);
 
 export const PRIVATE_ASSET_SCHEME = "s3-private://";
 
@@ -108,7 +101,7 @@ function validateContentType(assetKind: PresenterUploadAssetKind, contentType: s
   }
 
   if (
-    (assetKind === "poster" || assetKind === "sponsorLogo" || assetKind === "pageImage") &&
+    (assetKind === "poster" || assetKind === "sponsorLogo") &&
     !contentType.startsWith("image/")
   ) {
     throw new Error("Site image uploads must use an image content type");

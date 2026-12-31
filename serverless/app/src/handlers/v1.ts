@@ -2,6 +2,7 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { resolveRequestContext } from "../features/auth/context";
 import { createIdentityService } from "../features/auth/identity";
 import { createAppService } from "../features/app/service";
+import { createRedirectPublisher } from "../features/redirects/publisher";
 import { appRepository } from "../features/data/repository";
 import { createMailchimpService } from "../features/integrations/mailchimp-service";
 import { createOneDriveService } from "../features/integrations/onedrive-service";
@@ -37,7 +38,8 @@ const service = createAppService(
   onedriveService,
   createSesEmailSender(),
   createConnectionCloser(),
-  createProfilePhotoStore()
+  createProfilePhotoStore(),
+  createRedirectPublisher()
 );
 const slackService = createSlackService(appRepository);
 const uploadService = createUploadService();
@@ -584,16 +586,12 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
-    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "site-pages") {
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "redirects") {
       if (method === "GET") {
-        return ok(await service.listSitePages(context));
+        return ok(await service.getRedirects(context));
       }
-    }
-
-    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "site-pages") {
-      const pageId = segments[2]!;
       if (method === "PUT") {
-        return ok(await service.putSitePage(context, pageId, body));
+        return ok(await service.putRedirects(context, body));
       }
     }
 
@@ -721,8 +719,7 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
           "presentation",
           "receipt",
           "poster",
-          "sponsorLogo",
-          "pageImage"
+          "sponsorLogo"
         ] as const;
 
         if (

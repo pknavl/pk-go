@@ -57,7 +57,6 @@ describe("upload asset visibility", () => {
     expect(isPublicAssetKind("headshot")).toBe(true);
     expect(isPublicAssetKind("poster")).toBe(true);
     expect(isPublicAssetKind("sponsorLogo")).toBe(true);
-    expect(isPublicAssetKind("pageImage")).toBe(true);
     expect(isPublicAssetKind("presentation")).toBe(false);
     expect(isPublicAssetKind("receipt")).toBe(false);
   });
