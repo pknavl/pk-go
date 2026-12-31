@@ -21,7 +21,11 @@ export function Subheading({ className, level = 2, ...props }: HeadingProps) {
   return (
     <Element
       {...props}
-      className={clsx(className, 'text-base/7 font-semibold text-zinc-950 sm:text-sm/6 dark:text-white')}
+      className={clsx(
+        className,
+        'font-semibold text-zinc-950 dark:text-white',
+        level > 2 ? 'text-base/7' : 'text-lg/7'
+      )}
     />
   )
 }
