@@ -93,7 +93,6 @@ function makePresenter(overrides: Partial<PresenterOnEvent> = {}): PresenterOnEv
     eventId: overrides.eventId ?? "event-1",
     userId: overrides.userId ?? "user-2",
     pipelineStatus: overrides.pipelineStatus ?? "prospective",
-    includeInProgram: overrides.includeInProgram ?? false,
     createdAt: overrides.createdAt ?? "2026-01-01T00:00:00.000Z",
     createdBy: overrides.createdBy ?? "user-1",
     updatedAt: overrides.updatedAt ?? "2026-01-01T00:00:00.000Z",
@@ -1077,7 +1076,6 @@ describe("app service MVP flows", () => {
       eventId: event.eventId,
       userId: presenterUser.userId,
       pipelineStatus: "confirmed",
-      includeInProgram: true
     });
 
     const repository = createMemoryRepository({
@@ -1688,7 +1686,6 @@ describe("app service MVP flows", () => {
       eventId: event.eventId,
       userId: user.userId,
       pipelineStatus: "confirmed",
-      includeInProgram: true,
       createdAt: "2026-01-01T00:00:00.000Z",
       createdBy: user.userId,
       updatedAt: "2026-01-01T00:00:00.000Z"
@@ -1736,7 +1733,6 @@ describe("app service MVP flows", () => {
       userId,
       presentationId: "talk",
       pipelineStatus: "confirmed",
-      includeInProgram: true,
       createdAt: "2026-01-01T00:00:00.000Z",
       createdBy: "user-1",
       updatedAt: "2026-01-01T00:00:00.000Z"
@@ -1807,7 +1803,6 @@ describe("app service MVP flows", () => {
       eventId: event.eventId,
       userId,
       pipelineStatus: "confirmed",
-      includeInProgram: true,
       createdAt: "2026-01-01T00:00:00.000Z",
       createdBy: organizer.userId,
       updatedAt: "2026-01-01T00:00:00.000Z"

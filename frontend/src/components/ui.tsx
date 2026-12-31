@@ -176,7 +176,7 @@ export function FormDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  title: string;
+  title: ReactNode;
   submitLabel: string;
   busy: boolean;
   onSubmit: () => void;

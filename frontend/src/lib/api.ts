@@ -146,7 +146,9 @@ export interface PresenterOnEventRecord {
   rsvpBySession?: Record<string, string>;
   rsvpNotesBySession?: Record<string, string>;
   videoProofApprovedAt?: string;
-  includeInProgram: boolean;
+  hiddenFromProgram?: boolean;
+  /** On the event dashboard: their talk has its title and description. */
+  hasVideoDetails?: boolean;
   createdAt: string;
   createdBy: string;
   updatedAt: string;

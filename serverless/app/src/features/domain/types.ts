@@ -238,7 +238,8 @@ export interface PresenterOnEvent {
   rsvpBySession?: Record<string, string>;
   rsvpNotesBySession?: Record<string, string>;
   videoProofApprovedAt?: string;
-  includeInProgram: boolean;
+  /** Confirmed presenters are named in the public program unless this is set. */
+  hiddenFromProgram?: boolean;
   createdAt: string;
   createdBy: string;
   updatedAt: string;

@@ -108,7 +108,7 @@ function toPublicPage(page: SitePageRecord): PublicSitePage {
 }
 
 function isListed(presenter: PresenterOnEvent): boolean {
-  return presenter.includeInProgram === true && presenter.pipelineStatus === "confirmed";
+  return !presenter.hiddenFromProgram && presenter.pipelineStatus === "confirmed";
 }
 
 /**
