@@ -16,7 +16,8 @@ import {
   requireOrganizer,
   requireOwnerOrOrganizer,
   hasOrgRole,
-  isOrganizerOrAdmin
+  isOrganizerOrAdmin,
+  organizerIds
 } from "../auth/access";
 import { MAPPINGS_LIMIT, parseRedirects, storeEntries } from "../domain/redirects";
 import type { PublishRedirects } from "../redirects/publisher";
@@ -1687,23 +1688,13 @@ export function createAppService(
         });
       }
 
-      const now = nowIso();
-      const organizerIds = new Set(
-        (await repository.listAllGrants())
-          .filter(
-            (grant) =>
-              grant.kind === "org" &&
-              (grant.role === "organizer" || grant.role === "admin") &&
-              (!grant.expiresAt || grant.expiresAt >= now)
-          )
-          .map((grant) => grant.userId)
-      );
+      const organizers = organizerIds(await repository.listAllGrants());
 
       return {
         ok: true,
         users,
         organizerIds: users
-          .filter((user) => user.status === "active" && organizerIds.has(user.userId))
+          .filter((user) => user.status === "active" && organizers.has(user.userId))
           .map((user) => user.userId)
       };
     },

@@ -4,6 +4,7 @@ import type { AppRepository } from "../src/features/data/repository";
 import type {
   EventRecord,
   PresenterOnEvent,
+  Grant,
   SponsorRecord,
   User
 } from "../src/features/domain/types";
@@ -54,12 +55,14 @@ function createStubRepository(state: {
   presenters?: PresenterOnEvent[];
   users?: User[];
   sponsors?: SponsorRecord[];
+  grants?: Grant[];
 }): AppRepository {
   const base = {
     events: state.events ?? [],
     presenters: state.presenters ?? [],
     users: state.users ?? [],
-    sponsors: state.sponsors ?? []
+    sponsors: state.sponsors ?? [],
+    grants: state.grants ?? []
   };
 
   return {
@@ -76,11 +79,11 @@ function createStubRepository(state: {
       return [...base.users];
     },
     async saveUser() {},
-    async listGrantsForUser() {
-      return [];
+    async listGrantsForUser(userId) {
+      return base.grants.filter((grant) => grant.userId === userId);
     },
     async listAllGrants() {
-      return [];
+      return [...base.grants];
     },
     async saveGrant() {},
     async deleteGrant() {},
@@ -312,6 +315,164 @@ describe("public site service", () => {
 
     const service = createPublicSiteService(repository);
     expect(await service.getEventBySlug("v43")).toBeUndefined();
+  });
+});
+
+describe("public program details", () => {
+  const published = "2026-06-01T00:00:00.000Z";
+
+  it("keeps a show upcoming until its day is over where it happens", async () => {
+    const service = createPublicSiteService(
+      createStubRepository({
+        events: [makeEvent({ date: "2026-09-01T12:00:00.000Z", programPublishedAt: published })]
+      })
+    );
+
+    // 11 PM in Asheville on the night itself, then just after midnight.
+    expect((await service.getSite("2026-09-02T03:00:00.000Z")).upcomingEvents).toHaveLength(1);
+    expect((await service.getSite("2026-09-02T04:30:00.000Z")).pastEvents).toHaveLength(1);
+  });
+
+  it("adds the venue address, visitor notes, portrait poster and talk titles", async () => {
+    const service = createPublicSiteService({
+      ...createStubRepository({
+        events: [
+          makeEvent({
+            programPublishedAt: published,
+            foodTruckInfo: "Tacos",
+            accessibilityNotesOverride: "Step-free entry",
+            posters: [{ posterId: "p1", slot: "portrait", url: "https://example.org/tall.png" }]
+          })
+        ],
+        presenters: [makePresenter()],
+        users: [makeUser()]
+      }),
+      listPresentations: async () => [
+        {
+          presentationId: "presentation_user-2",
+          eventId: "event-1",
+          title: "On Moss",
+          createdAt: published,
+          updatedAt: published
+        }
+      ],
+      listVenues: async () => [
+        {
+          venueId: "venue-1",
+          name: "the grey eagle",
+          address: "185 Clingman Ave",
+          notes: "Internal only",
+          createdAt: published,
+          createdBy: "user-1",
+          updatedAt: published
+        }
+      ]
+    });
+
+    const detail = await service.getEventBySlug("v42");
+
+    expect(detail).toMatchObject({
+      venueAddress: "185 Clingman Ave",
+      foodTruckInfo: "Tacos",
+      accessibilityNotes: "Step-free entry",
+      posterPortraitUrl: "https://example.org/tall.png"
+    });
+    expect(detail?.presenters[0]?.presentationTitle).toBe("On Moss");
+    expect(JSON.stringify(detail)).not.toContain("Internal only");
+  });
+
+  it("keeps talk titles back until the night is over", async () => {
+    const service = createPublicSiteService({
+      ...createStubRepository({
+        events: [makeEvent({ date: "2099-09-01T12:00:00.000Z", programPublishedAt: published })],
+        presenters: [makePresenter()],
+        users: [makeUser()]
+      }),
+      listPresentations: async () => [
+        {
+          presentationId: "presentation_user-2",
+          eventId: "event-1",
+          title: "On Moss",
+          createdAt: published,
+          updatedAt: published
+        }
+      ]
+    });
+
+    const detail = await service.getEventBySlug("v42");
+
+    expect(detail?.presenters).toHaveLength(1);
+    expect(JSON.stringify(detail)).not.toContain("On Moss");
+  });
+
+  it("lists sponsors in their display order", async () => {
+    const sponsor = (name: string, orderIndex?: string): SponsorRecord => ({
+      sponsorId: name,
+      name,
+      orderIndex,
+      active: true,
+      createdAt: published,
+      createdBy: "user-1",
+      updatedAt: published
+    });
+    const service = createPublicSiteService(
+      createStubRepository({
+        sponsors: [sponsor("Unordered"), sponsor("Second", "002"), sponsor("First", "001")]
+      })
+    );
+
+    expect((await service.getSite()).sponsors.map((entry) => entry.name)).toEqual([
+      "First",
+      "Second",
+      "Unordered"
+    ]);
+  });
+});
+
+describe("organizers and short links", () => {
+  const grant = (userId: string, overrides: Partial<Grant> = {}): Grant => ({
+    grantId: `grant-${userId}`,
+    userId,
+    kind: "org",
+    role: "organizer",
+    grantedAt: "2026-01-01T00:00:00.000Z",
+    grantedBy: "system",
+    ...overrides
+  });
+
+  it("lists current organizers, without their contact details", async () => {
+    const service = createPublicSiteService(
+      createStubRepository({
+        users: [
+          makeUser({
+            userId: "zed",
+            displayName: "Zed",
+            email: "zed@example.org",
+            bio: "Hi",
+            pronouns: "they/them",
+            socialLinks: { website: "example.org" }
+          }),
+          makeUser({ userId: "amy", displayName: "Amy", photoUrl: "https://example.org/amy.jpg" }),
+          makeUser({ userId: "former", displayName: "Former" }),
+          makeUser({ userId: "gone", displayName: "Gone", status: "deactivated" }),
+          makeUser({ userId: "presenter", displayName: "Presenter" })
+        ],
+        grants: [
+          grant("zed"),
+          grant("amy", { role: "admin" }),
+          grant("former", { expiresAt: "2020-01-01T00:00:00.000Z" }),
+          grant("gone"),
+          grant("presenter", { kind: "event", role: "presenter", eventId: "event-1" })
+        ]
+      })
+    );
+
+    const { organizers } = await service.getSite();
+
+    expect(organizers).toEqual([
+      { displayName: "Amy", photoUrl: "https://example.org/amy.jpg" },
+      { displayName: "Zed", bio: "Hi", photoUrl: "/public/headshots/zed" }
+    ]);
   });
 });
 
