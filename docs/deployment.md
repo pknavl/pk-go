@@ -244,10 +244,10 @@ Behavior:
 
 ## OneDrive / PowerPoint templates (Microsoft Graph)
 
-Organizers can provision a per-presenter PowerPoint file by copying a template
-into an event folder on OneDrive and sharing it with an anyone-with-the-link
-edit link. The link is stored on `PresenterOnEvent.oneDriveTemplateUrl` and
-shows up on the presenter's self-service page and in the organizer roster.
+Each presentation gets its own PowerPoint: the backend copies a template into an
+event folder on OneDrive and shares it with an anyone-with-the-link edit link.
+The link is stored on the `Presentation` record, which presenters giving one talk
+share, and shows up for them and for organizers.
 
 Naming convention: `PechaKucha-v{volume}-{firstName}.pptx`, with conflicts
 resolved as `{firstName}{LastInitial}`, then `{firstName}-{lastName}`, then a
@@ -270,17 +270,17 @@ folder is optional and defaults to `/PechaKucha Events`.
 
 Behavior:
 
+- The template is created when a presenter is onboarded (confirmed, with an
+  email address). If that fails they are still confirmed, and an organizer can
+  create it from the roster.
 - `POST /v1/events/{eventId}/presenters/{userId}/onedrive-template`
-  (organizer-only; "Create PPT Template" button in the roster) copies the
-  template, creates the share link, and stores it.
-- If the presenter is already onboarded (`invited`/`confirmed`), a
-  `presentation_template_ready` notification with the collaboration link is
-  queued immediately and delivered through the normal channels.
-- If the presenter is still `prospective`, the link is stored silently and the
-  notification fast-follows automatically when they are invited/confirmed.
-- Re-provisioning creates a fresh copy/link and re-notifies (deduped per
-  event+presenter).
-- When unconfigured, the endpoint returns `ONEDRIVE_NOT_CONFIGURED`.
+  (organizer-only; "Create PPT Template" under a presenter's "Presentation"
+  menu item) creates it, or replaces it with a fresh copy and link.
+- A `presentation_template_ready` notification with the link is queued once the
+  presenter is onboarded (deduped per event+presenter).
+- When unconfigured, onboarding skips it and the endpoint returns
+  `ONEDRIVE_NOT_CONFIGURED`.
+- Slide previews are not generated yet; the presenter sees 20 empty frames.
 
 ## Public marketing site
 

@@ -147,6 +147,15 @@ function createRepository(state: State): AppRepository {
       return undefined;
     },
     async savePresenterOnEvent() {},
+    async findPresentation() {
+      return undefined;
+    },
+    async savePresentation() {},
+    async listPresentationMaterials() {
+      return [];
+    },
+    async savePresentationMaterial() {},
+    async deletePresentationMaterial() {},
     async deletePresenterOnEvent() {},
     async listEventRsvps() {
       return [];
@@ -392,16 +401,10 @@ describe("notification service", () => {
       createdBy: "system",
       updatedAt: "2026-01-01T00:00:00.000Z"
     };
-    const presenter = {
-      eventId: "event-1",
-      userId: "presenter-1",
-      pipelineStatus: "invited" as const,
-      includeInProgram: true,
-      oneDriveTemplateUrl: "https://1drv.ms/share/abc",
-      oneDriveTemplateFileName: "PechaKucha-v42-Pat.pptx",
-      createdAt: "2026-01-01T00:00:00.000Z",
-      createdBy: "system",
-      updatedAt: "2026-01-01T00:00:00.000Z"
+    const template = {
+      url: "https://1drv.ms/share/abc",
+      fileName: "PechaKucha-v42-Pat.pptx",
+      createdAt: "2026-01-01T00:00:00.000Z"
     };
     const context = {
       actor: presenterUser,
@@ -412,7 +415,7 @@ describe("notification service", () => {
     const first = await service.queuePresenterTemplateNotification(
       context,
       event,
-      presenter,
+      template,
       presenterUser
     );
     expect(first.queuedNotificationCount).toBe(1);
@@ -423,7 +426,7 @@ describe("notification service", () => {
     const second = await service.queuePresenterTemplateNotification(
       context,
       event,
-      presenter,
+      template,
       presenterUser
     );
     expect(second.queuedNotificationCount).toBe(0);

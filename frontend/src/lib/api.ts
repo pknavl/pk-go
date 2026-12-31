@@ -133,13 +133,10 @@ export interface PresenterOnEventRecord {
   bio?: string;
   headshotUrl?: string;
   socialLinks?: SocialLinksRecord;
-  oneDriveTemplateUrl?: string;
-  oneDriveTemplateFileName?: string;
-  oneDriveTemplateProvisionedAt?: string;
-  oneDriveTemplateNotifiedAt?: string;
+  /** Shared by presenters who give one talk together. */
+  presentationId?: string;
+  templateNotifiedAt?: string;
   photoUploadUrl?: string;
-  presentationUploadUrl?: string;
-  externalPresentationUrl?: string;
   bioSubmittedAt?: string;
   photoSubmittedAt?: string;
   orderIndex?: string;
@@ -1013,6 +1010,7 @@ export function provisionPresenterTemplate(input: {
   return request<{
     ok: true;
     presenter: PresenterOnEventRecord;
+    fileName: string;
     notificationQueued: boolean;
   }>({
     ...input,
@@ -1239,4 +1237,60 @@ export function deleteVenue(input: { baseUrl: string; token: string; venueId: st
 
 export function listContacts(input: { baseUrl: string; token: string }) {
   return request<{ ok: true; contacts: ContactEntry[] }>({ ...input, path: "/v1/contacts" });
+}
+
+export interface PresentationRecord {
+  presentationId: string;
+  presenters: { userId: string; name: string }[];
+  template?: {
+    url: string;
+    fileName: string;
+    lastModifiedAt?: string;
+    /** A picture of each slide, once the API can make them. */
+    slides?: string[];
+  };
+  materials: {
+    materialId: string;
+    kind: "file" | "link";
+    name: string;
+    /** For links; a file's address is asked for when it is downloaded. */
+    url?: string;
+    addedByName: string;
+    addedAt: string;
+  }[];
+}
+
+type PresentationPath = {
+  baseUrl: string;
+  token: string;
+  eventId: string;
+  presentationId: string;
+};
+
+const presentationPath = ({ eventId, presentationId }: PresentationPath) =>
+  `/v1/events/${eventId}/presentations/${presentationId}`;
+
+export function getPresentation(input: PresentationPath) {
+  return request<{ ok: true; presentation: PresentationRecord }>({
+    ...input,
+    path: presentationPath(input)
+  });
+}
+
+export function addPresentationMaterial(
+  input: PresentationPath & { body: { kind: "file" | "link"; value: string; name?: string } }
+) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `${presentationPath(input)}/materials`,
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function getPresentationFileUrl(input: PresentationPath & { materialId: string }) {
+  return request<{ ok: true; url: string }>({
+    ...input,
+    path: `${presentationPath(input)}/materials/${input.materialId}`
+  });
 }

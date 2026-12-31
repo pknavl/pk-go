@@ -248,8 +248,7 @@ const apiMock = {
           bio: "Existing presenter bio",
           headshotUrl: "https://example.org/headshot.jpg",
           socialLinks: { instagram: "alexpkn" },
-          oneDriveTemplateUrl: "https://example.org/template",
-          presentationUploadUrl: "https://example.org/upload",
+          presentationId: "presentation_user-1",
           dietaryRestrictions: "Vegetarian",
           rsvpBySession: { "session-1": "yes" },
           bioSubmittedAt: "2026-08-01T00:00:00.000Z",
@@ -329,18 +328,42 @@ const apiMock = {
   dismissTask: vi.fn(async () => ({ ok: true })),
   removePresenter: vi.fn(async () => ({ ok: true })),
   reorderPresenters: vi.fn(async () => ({ ok: true, presenters: [] })),
+  getPresentation: vi.fn(async () => ({
+    ok: true,
+    presentation: {
+      presentationId: "presentation_user-1",
+      presenters: [{ userId: "user-1", name: "Alex Organizer" }],
+      template: {
+        url: "https://1drv.ms/share/abc",
+        fileName: "PechaKucha-v42-Alex.pptx",
+        lastModifiedAt: "2026-08-03T15:00:00.000Z"
+      },
+      materials: [
+        {
+          materialId: "material-1",
+          kind: "file",
+          name: "deck.pdf",
+          addedByName: "Alex Organizer",
+          addedAt: "2026-08-01T15:00:00.000Z"
+        }
+      ]
+    }
+  })),
+  addPresentationMaterial: vi.fn(async () => ({ ok: true })),
+  getPresentationFileUrl: vi.fn(async () => ({
+    ok: true,
+    url: "https://uploads.example.org/signed"
+  })),
   provisionPresenterTemplate: vi.fn(async () => ({
     ok: true,
+    fileName: "PechaKucha-v42-Pat.pptx",
     notificationQueued: true,
     presenter: {
       eventId: "event-1",
       userId: "presenter-1",
       pipelineStatus: "confirmed",
       includeInProgram: true,
-      oneDriveTemplateUrl: "https://1drv.ms/share/abc",
-      oneDriveTemplateFileName: "PechaKucha-v42-Pat.pptx",
-      oneDriveTemplateProvisionedAt: "2026-07-11T00:00:00.000Z",
-      oneDriveTemplateNotifiedAt: "2026-07-11T00:00:00.000Z",
+      templateNotifiedAt: "2026-07-11T00:00:00.000Z",
       createdAt: "2026-01-01T00:00:00.000Z",
       createdBy: "user-1",
       updatedAt: "2026-07-11T00:00:00.000Z"

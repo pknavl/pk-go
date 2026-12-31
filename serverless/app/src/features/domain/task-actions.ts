@@ -49,7 +49,7 @@ export const taskActions: Record<TaskActionType, TaskActionDefinition> = {
   },
   submit_headshot: {
     label: "Add headshot",
-    href: (task) => `/presentations?event=${task.eventId}#headshot`,
+    href: (task) => `/presentations?event=${task.eventId}&tab=details`,
     performedBy: "assignee",
     completesWhen: "a headshot is saved for this event",
     isComplete: ({ presenter }) => Boolean(presenter?.photoSubmittedAt)

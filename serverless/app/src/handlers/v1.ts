@@ -667,6 +667,34 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
+    if (segments[0] === "v1" && segments[1] === "events" && segments[3] === "presentations") {
+      const eventId = segments[2]!;
+      const presentationId = segments[4]!;
+      if (segments.length === 5 && method === "GET") {
+        return ok(await service.getPresentation(context, eventId, presentationId));
+      }
+      if (segments.length === 6 && segments[5] === "materials" && method === "POST") {
+        return created(
+          await service.addPresentationMaterial(context, eventId, presentationId, body)
+        );
+      }
+      if (segments.length === 7 && segments[5] === "materials" && method === "GET") {
+        const file = await service.getPresentationFile(
+          context,
+          eventId,
+          presentationId,
+          segments[6]!
+        );
+        return ok({
+          ok: true,
+          url: await uploadService.createPrivateDownloadUrl(
+            privateAssetKeyFromValue(file.value),
+            file.name
+          )
+        });
+      }
+    }
+
     if (
       segments.length === 4 &&
       segments[0] === "v1" &&

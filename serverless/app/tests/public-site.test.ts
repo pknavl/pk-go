@@ -134,6 +134,15 @@ function createStubRepository(state: {
       return undefined;
     },
     async savePresenterOnEvent() {},
+    async findPresentation() {
+      return undefined;
+    },
+    async savePresentation() {},
+    async listPresentationMaterials() {
+      return [];
+    },
+    async savePresentationMaterial() {},
+    async deletePresentationMaterial() {},
     async deletePresenterOnEvent() {},
     async listEventRsvps() {
       return [];
@@ -299,6 +308,26 @@ describe("public site service", () => {
       "Pat Presenter"
     ]);
     expect(detail?.presenters[1]?.headshotUrl).toBe("https://example.org/pat.jpg");
+  });
+
+  it("lists co-presenters individually but next to each other", async () => {
+    const repository = createStubRepository({
+      events: [makeEvent({ slug: "v42", programPublishedAt: "2026-06-01T00:00:00.000Z" })],
+      presenters: [
+        makePresenter({ userId: "ann", orderIndex: "001", presentationId: "talk" }),
+        makePresenter({ userId: "cy", orderIndex: "002" }),
+        makePresenter({ userId: "bo", orderIndex: "003", presentationId: "talk" })
+      ],
+      users: ["ann", "bo", "cy"].map((userId) => makeUser({ userId, displayName: userId }))
+    });
+
+    const detail = await createPublicSiteService(repository).getEventBySlug("v42");
+
+    expect(detail?.presenters.map((presenter) => presenter.displayName)).toEqual([
+      "ann",
+      "bo",
+      "cy"
+    ]);
   });
 
   it("hides unpublished events from slug lookups", async () => {

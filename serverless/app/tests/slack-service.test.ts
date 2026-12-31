@@ -90,6 +90,15 @@ function createRepository(users: User[]): AppRepository {
       return undefined;
     },
     async savePresenterOnEvent() {},
+    async findPresentation() {
+      return undefined;
+    },
+    async savePresentation() {},
+    async listPresentationMaterials() {
+      return [];
+    },
+    async savePresentationMaterial() {},
+    async deletePresentationMaterial() {},
     async deletePresenterOnEvent() {},
     async listEventRsvps() {
       return [];

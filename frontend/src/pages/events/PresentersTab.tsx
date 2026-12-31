@@ -44,15 +44,16 @@ import {
   patchPresenter,
   ContactEntry,
   PresenterOnEventRecord,
-  provisionPresenterTemplate,
   removePresenter,
   reorderPresenters
 } from "../../lib/api";
 import { historyLine } from "../../lib/history";
+import { byPresentation, presentationIdOf, rosterOrder } from "../../lib/presentations";
 import { shownStatus } from "../../lib/tasks";
 import { label } from "../../lib/format";
 import { sanitizeBioHtml } from "../../lib/sanitize";
 import { useEventContext } from "./context";
+import { PresentationDialog } from "./PresentationDialog";
 
 const emptyPresenter = {
   userId: "",
@@ -66,14 +67,6 @@ const emptyPresenter = {
 const SUGGESTIONS = 5;
 // Someone who says no is removed rather than marked, so there is no status for it.
 const statuses = ["prospective", "invited", "confirmed"];
-
-export function rosterOrder(presenters: PresenterOnEventRecord[]): PresenterOnEventRecord[] {
-  return [...presenters].sort(
-    (left, right) =>
-      (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999") ||
-      left.userId.localeCompare(right.userId)
-  );
-}
 
 /** Anyone already on record who matches what has been typed. */
 function Suggestions({
@@ -140,13 +133,23 @@ export default function PresentersTab() {
     internalNotes: string;
     includeInProgram: boolean;
     organizerIds: string[];
+    presentsWith: string;
   } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
   const ordered = rosterOrder(dashboard.presenters);
   const lineup = ordered.filter((p) => p.pipelineStatus === "confirmed");
   const potential = ordered.filter((p) => ["prospective", "invited"].includes(p.pipelineStatus));
   const organizersOf = (presenter: PresenterOnEventRecord) =>
     presenter.organizerIds ?? [presenter.createdBy];
+  const presentationOf = (userId: string) =>
+    presentationIdOf(
+      dashboard.presenters.find((presenter) => presenter.userId === userId) ?? { userId }
+    );
+  const partnersOf = (userId: string) =>
+    [...lineup, ...potential]
+      .map((presenter) => presenter.userId)
+      .filter((other) => other !== userId && presentationOf(other) === presentationOf(userId));
   /** A confirmation waiting for the organizer to agree to it. */
   const [confirming, setConfirming] = useState<{
     name: string;
@@ -166,17 +169,20 @@ export default function PresentersTab() {
       return message;
     });
 
+  /** The running order is of presentations, so those who share one move together. */
+  const running = byPresentation(lineup).map((group) => group.map((p) => p.userId));
+  const placeOf = (userId: string) => running.findIndex((group) => group.includes(userId));
+
   function move(userId: string, toIndex: number) {
-    const ordered = lineup.map((presenter) => presenter.userId);
-    const fromIndex = ordered.indexOf(userId);
-    if (fromIndex === -1 || toIndex < 0 || toIndex >= ordered.length || fromIndex === toIndex) {
+    const order = [...running];
+    const fromIndex = placeOf(userId);
+    if (fromIndex === -1 || toIndex < 0 || toIndex >= order.length || fromIndex === toIndex) {
       return;
     }
 
-    ordered.splice(fromIndex, 1);
-    ordered.splice(toIndex, 0, userId);
+    order.splice(toIndex, 0, ...order.splice(fromIndex, 1));
     void change(async () => {
-      await reorderPresenters({ ...api, eventId, userIds: ordered });
+      await reorderPresenters({ ...api, eventId, userIds: order.flat() });
       return "Presenter order updated";
     });
   }
@@ -217,8 +223,16 @@ export default function PresentersTab() {
     />
   ) : null;
 
-  const renderRow = (presenter: PresenterOnEventRecord, index?: number) => {
+  /** One row each, with the place in the running order spanning those who share it. */
+  const renderRow = (
+    presenter: PresenterOnEventRecord,
+    group: PresenterOnEventRecord[],
+    index?: number
+  ) => {
     const { userId } = presenter;
+    const first = group[0] === presenter;
+    const last = group[group.length - 1] === presenter;
+    const names = group.map((member) => nameFor(member.userId)).join(" and ");
     const name = nameFor(userId);
     const user = users.find((entry) => entry.userId === userId);
     const tasks = dashboard.tasks.filter((task) => task.subjectUserId === userId);
@@ -237,16 +251,19 @@ export default function PresentersTab() {
           }
           setDragId(null);
         }}
-        className={clsx(dragId === userId && "opacity-50")}
+        className={clsx(
+          dragId && group.some((member) => member.userId === dragId) && "opacity-50",
+          !last && "[&>td:not([rowspan])]:border-b-transparent"
+        )}
       >
-        {index === undefined ? null : (
-          <TableCell>
+        {index === undefined || !first ? null : (
+          <TableCell rowSpan={group.length}>
             <div className="flex items-center gap-1">
               <Icon icon={faGripVertical} className="cursor-grab text-zinc-400" />
               <span className="w-5 text-center">{index + 1}</span>
               <Button
                 plain
-                aria-label={`Move ${name} up`}
+                aria-label={`Move ${names} up`}
                 disabled={busy || index === 0}
                 onClick={() => move(userId, index - 1)}
               >
@@ -254,8 +271,8 @@ export default function PresentersTab() {
               </Button>
               <Button
                 plain
-                aria-label={`Move ${name} down`}
-                disabled={busy || index === lineup.length - 1}
+                aria-label={`Move ${names} down`}
+                disabled={busy || index === running.length - 1}
                 onClick={() => move(userId, index + 1)}
               >
                 <Icon icon={faArrowDown} />
@@ -263,7 +280,8 @@ export default function PresentersTab() {
             </div>
           </TableCell>
         )}
-        <TableCell>
+        {/* Under a shared place in the order this cell comes first, but isn't the first column. */}
+        <TableCell className={clsx(index !== undefined && !first && "first:!pl-4")}>
           <div className="flex items-center gap-3">
             <UserAvatar
               person={user}
@@ -272,6 +290,9 @@ export default function PresentersTab() {
             />
             <div>
               <span className="font-medium">{name}</span>
+              {partnersOf(userId).length > 0 ? (
+                <Text>Presents with {partnersOf(userId).map(nameFor).join(", ")}</Text>
+              ) : null}
             </div>
           </div>
         </TableCell>
@@ -343,7 +364,8 @@ export default function PresentersTab() {
                     emceeNotes: presenter.emceeNotes ?? "",
                     internalNotes: presenter.internalNotes ?? "",
                     includeInProgram: presenter.includeInProgram,
-                    organizerIds: organizersOf(presenter)
+                    organizerIds: organizersOf(presenter),
+                    presentsWith: partnersOf(userId)[0] ?? ""
                   })
                 }
               >
@@ -366,31 +388,9 @@ export default function PresentersTab() {
                   <DropdownLabel>Resend Invite</DropdownLabel>
                 </DropdownItem>
               ) : null}
-              <DropdownItem
-                disabled={busy}
-                onClick={() =>
-                  void change(async () => {
-                    const result = await provisionPresenterTemplate({
-                      ...api,
-                      eventId,
-                      userId
-                    });
-                    const file = result.presenter.oneDriveTemplateFileName ?? name;
-                    return result.notificationQueued
-                      ? `PowerPoint template created and presenter notified: ${file}`
-                      : `PowerPoint template created (notification will follow once the presenter is onboarded): ${file}`;
-                  })
-                }
-              >
-                <DropdownLabel>
-                  {presenter.oneDriveTemplateUrl ? "Recreate PPT Template" : "Create PPT Template"}
-                </DropdownLabel>
+              <DropdownItem onClick={() => setViewing(userId)}>
+                <DropdownLabel>Presentation</DropdownLabel>
               </DropdownItem>
-              {presenter.oneDriveTemplateUrl ? (
-                <DropdownItem href={presenter.oneDriveTemplateUrl} target="_blank" rel="noreferrer">
-                  <DropdownLabel>Open PPT template</DropdownLabel>
-                </DropdownItem>
-              ) : null}
               <DropdownItem disabled={busy} onClick={() => setRemoving(userId)}>
                 <DropdownLabel>Remove from event</DropdownLabel>
               </DropdownItem>
@@ -416,7 +416,9 @@ export default function PresentersTab() {
         </TableRow>
       </TableHead>
       <TableBody>
-        {presenters.map((presenter, index) => renderRow(presenter, inOrder ? index : undefined))}
+        {byPresentation(presenters).flatMap((group, index) =>
+          group.map((presenter) => renderRow(presenter, group, inOrder ? index : undefined))
+        )}
       </TableBody>
     </Table>
   );
@@ -556,6 +558,16 @@ export default function PresentersTab() {
 
       {adding ? null : confirmation}
 
+      {viewing ? (
+        <PresentationDialog
+          eventId={eventId}
+          userId={viewing}
+          presentationId={presentationOf(viewing)}
+          name={[viewing, ...partnersOf(viewing)].map(nameFor).join(", ")}
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
+
       <FormDialog
         open={details !== null}
         onClose={() => setDetails(null)}
@@ -565,6 +577,7 @@ export default function PresentersTab() {
         onSubmit={() =>
           void change(async () => {
             const { userId, ...draft } = details!;
+            const presented = partnersOf(userId)[0] ?? "";
             await patchPresenter({
               ...api,
               eventId,
@@ -578,7 +591,9 @@ export default function PresentersTab() {
                 emceeNotes: draft.emceeNotes || undefined,
                 internalNotes: draft.internalNotes || undefined,
                 includeInProgram: draft.includeInProgram,
-                organizerIds: draft.organizerIds
+                organizerIds: draft.organizerIds,
+                presentsWithUserId:
+                  draft.presentsWith === presented ? undefined : draft.presentsWith
               }
             });
             setDetails(null);
@@ -594,6 +609,22 @@ export default function PresentersTab() {
                 value={details.programDisplayName}
                 onChange={(e) => setDetails({ ...details, programDisplayName: e.target.value })}
               />
+            </Field>
+            <Field>
+              <Label>Presents with</Label>
+              <Select
+                value={details.presentsWith}
+                onChange={(e) => setDetails({ ...details, presentsWith: e.target.value })}
+              >
+                <option value="">Nobody; their own presentation</option>
+                {[...lineup, ...potential]
+                  .filter((presenter) => presenter.userId !== details.userId)
+                  .map((presenter) => (
+                    <option key={presenter.userId} value={presenter.userId}>
+                      {nameFor(presenter.userId)}
+                    </option>
+                  ))}
+              </Select>
             </Field>
             <Fieldset>
               <Legend>Organizers recruiting them</Legend>

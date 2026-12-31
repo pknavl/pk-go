@@ -24,6 +24,7 @@ export interface OneDriveService {
     event: EventRecord;
     user: User;
   }): Promise<ProvisionedTemplate>;
+  lastModifiedAt?(itemId: string): Promise<string | undefined>;
 }
 
 interface DriveItem {
@@ -54,13 +55,15 @@ function encodeDrivePath(path: string): string {
 
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 
-export function createOneDriveService(options: {
-  config?: Partial<OneDriveConfig>;
-  fetchImpl?: typeof fetch;
-  /** Delay between copy-status polls; injectable for tests. */
-  pollDelayMs?: number;
-  maxPollAttempts?: number;
-} = {}): OneDriveService {
+export function createOneDriveService(
+  options: {
+    config?: Partial<OneDriveConfig>;
+    fetchImpl?: typeof fetch;
+    /** Delay between copy-status polls; injectable for tests. */
+    pollDelayMs?: number;
+    maxPollAttempts?: number;
+  } = {}
+): OneDriveService {
   const config = { ...readConfigFromEnv(), ...options.config };
   const fetchImpl = options.fetchImpl ?? fetch;
   const pollDelayMs = options.pollDelayMs ?? 750;
@@ -68,10 +71,10 @@ export function createOneDriveService(options: {
 
   const configured = Boolean(
     config.tenantId &&
-      config.clientId &&
-      config.clientSecret &&
-      config.driveId &&
-      config.templatePath
+    config.clientId &&
+    config.clientSecret &&
+    config.driveId &&
+    config.templatePath
   );
 
   let cachedToken: { value: string; expiresAt: number } | undefined;
@@ -215,19 +218,16 @@ export function createOneDriveService(options: {
       throw new Error(`OneDrive template '${config.templatePath}' was not found`);
     }
 
-    const response = await graphRequest(
-      `/drives/${config.driveId}/items/${template.id}/copy`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          parentReference: {
-            driveId: config.driveId,
-            id: input.targetFolderId
-          },
-          name: input.fileName
-        })
-      }
-    );
+    const response = await graphRequest(`/drives/${config.driveId}/items/${template.id}/copy`, {
+      method: "POST",
+      body: JSON.stringify({
+        parentReference: {
+          driveId: config.driveId,
+          id: input.targetFolderId
+        },
+        name: input.fileName
+      })
+    });
 
     if (response.status !== 202 && !response.ok) {
       throw new Error(`OneDrive template copy failed (${response.status})`);
@@ -265,6 +265,16 @@ export function createOneDriveService(options: {
   return {
     isConfigured() {
       return configured;
+    },
+
+    async lastModifiedAt(itemId) {
+      const response = await graphRequest(
+        `/drives/${config.driveId}/items/${itemId}?$select=lastModifiedDateTime`
+      );
+      if (!response.ok) {
+        throw new Error(`OneDrive lookup failed (${response.status})`);
+      }
+      return ((await response.json()) as { lastModifiedDateTime?: string }).lastModifiedDateTime;
     },
 
     async provisionPresenterTemplate({ event, user }) {

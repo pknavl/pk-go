@@ -17,6 +17,8 @@ import {
   grantIdFor,
   grantKey,
   notificationKey,
+  presentationKey,
+  materialKey,
   presenterKey,
   sessionKey,
   sitePageKey,
@@ -35,6 +37,8 @@ import type {
   ExpenseRecord,
   Grant,
   NotificationDelivery,
+  Presentation,
+  PresentationMaterial,
   PresenterOnEvent,
   SessionRecord,
   SitePageRecord,
@@ -184,6 +188,14 @@ export interface AppRepository {
   findPresenterOnEvent(eventId: string, userId: string): Promise<PresenterOnEvent | undefined>;
   savePresenterOnEvent(record: PresenterOnEvent, eventDate?: string): Promise<void>;
   deletePresenterOnEvent(eventId: string, userId: string): Promise<void>;
+  findPresentation(eventId: string, presentationId: string): Promise<Presentation | undefined>;
+  savePresentation(presentation: Presentation): Promise<void>;
+  listPresentationMaterials(
+    eventId: string,
+    presentationId: string
+  ): Promise<PresentationMaterial[]>;
+  savePresentationMaterial(material: PresentationMaterial): Promise<void>;
+  deletePresentationMaterial(material: PresentationMaterial): Promise<void>;
   listEventRsvps(eventId: string): Promise<EventRsvp[]>;
   saveEventRsvp(rsvp: EventRsvp): Promise<void>;
   listTasksForEvent(eventId: string): Promise<TaskRecord[]>;
@@ -428,6 +440,45 @@ class DynamoAppRepository implements AppRepository {
 
   async deletePresenterOnEvent(eventId: string, userId: string): Promise<void> {
     const key = presenterKey(eventId, userId);
+    await deleteTableItem(key.PK, key.SK);
+  }
+
+  async findPresentation(
+    eventId: string,
+    presentationId: string
+  ): Promise<Presentation | undefined> {
+    const key = presentationKey(eventId, presentationId);
+    return decodeData<Presentation>(await getTableItem(key.PK, key.SK));
+  }
+
+  async savePresentation(presentation: Presentation): Promise<void> {
+    await putTableItem({
+      ...presentationKey(presentation.eventId, presentation.presentationId),
+      entityType: "Presentation",
+      data: presentation,
+      eventId: presentation.eventId
+    });
+  }
+
+  async listPresentationMaterials(
+    eventId: string,
+    presentationId: string
+  ): Promise<PresentationMaterial[]> {
+    const items = await queryPartition(eventPk(eventId), `MATERIAL#${presentationId}#`);
+    return items.map((item) => item.data as PresentationMaterial);
+  }
+
+  async savePresentationMaterial(material: PresentationMaterial): Promise<void> {
+    await putTableItem({
+      ...materialKey(material),
+      entityType: "PresentationMaterial",
+      data: material,
+      eventId: material.eventId
+    });
+  }
+
+  async deletePresentationMaterial(material: PresentationMaterial): Promise<void> {
+    const key = materialKey(material);
     await deleteTableItem(key.PK, key.SK);
   }
 

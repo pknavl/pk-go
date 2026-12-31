@@ -445,30 +445,84 @@ describe("presenter self-service", () => {
     await signInAs([grant("presenter")]);
   });
 
-  it("shows tasks without links into page sections", async () => {
+  it("points to the tasks area rather than listing tasks again", async () => {
     renderApp("/presentations");
-    const tasks = (await heading("My tasks")).closest("section")!;
+    await heading("My presentation");
 
-    expect(within(tasks).getByText("RSVP to rehearsals")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Go to section" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /unfinished task/ })).toHaveAttribute(
+      "href",
+      "/tasks?event=event-1"
+    );
+    expect(screen.queryByText("RSVP to rehearsals")).not.toBeInTheDocument();
+    // With one event there is nothing to choose between.
+    expect(screen.queryByLabelText("Event")).not.toBeInTheDocument();
   });
 
-  it("saves event materials", async () => {
+  it("asks which event only of someone presenting at several", async () => {
+    const answered = await apiMock.listPresenterMeEvents();
+    const [first] = answered.events;
+    apiMock.listPresenterMeEvents.mockResolvedValue({
+      ...answered,
+      events: [
+        first!,
+        { ...first!, event: { ...first!.event, eventId: "event-2", name: "The next one" } }
+      ]
+    });
     renderApp("/presentations");
-    await heading("Presenter profile");
-    type("Display Name for Event Materials", "Alex on Stage");
-    type("Alternate Presentation Upload URL", "https://example.org/deck.pdf");
-    await press("Save Presenter Updates");
+
+    expect(await screen.findByLabelText("Event")).toBeInTheDocument();
+  });
+
+  it("shows the shared template and what has been handed in", async () => {
+    renderApp("/presentations");
+
+    expect(await screen.findByRole("link", { name: "Open shared PowerPoint" })).toHaveAttribute(
+      "href",
+      "https://1drv.ms/share/abc"
+    );
+    expect(screen.getByText(/Last modified/)).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "History" })).getByText("deck.pdf"));
+    // Folded away while there are no pictures to show.
+    expect(screen.queryByRole("list", { name: "Slide preview" })).not.toBeInTheDocument();
+    await press("Show slides");
+    expect(
+      within(screen.getByRole("list", { name: "Slide preview" })).getAllByRole("listitem")
+    ).toHaveLength(20);
+  });
+
+  it("keeps tips for presenters in a guide", async () => {
+    renderApp("/presentations?tab=guide");
+
+    expect(await screen.findByText("20 slides, shown for 20 seconds each.")).toBeInTheDocument();
+  });
+
+  it("adds a link to the presentation", async () => {
+    renderApp("/presentations");
+    await screen.findByLabelText("Or add a link");
+    type("Or add a link", "https://example.org/slides");
+    await press("Add link");
+
+    await waitFor(() =>
+      expect(apiMock.addPresentationMaterial).toHaveBeenCalledWith(
+        expect.objectContaining({
+          presentationId: "presentation_user-1",
+          body: { kind: "link", value: "https://example.org/slides" }
+        })
+      )
+    );
+  });
+
+  it("saves the name used in event materials", async () => {
+    renderApp("/presentations?tab=details");
+    await screen.findByLabelText("Display name");
+    type("Display name", "Alex on Stage");
+    await press("Save");
 
     await waitFor(() =>
       expect(apiMock.patchPresenterMeEvent).toHaveBeenCalledWith(
         expect.objectContaining({
           eventId: "event-1",
-          body: {
-            programDisplayName: "Alex on Stage",
-            presentationUploadUrl: "https://example.org/upload",
-            externalPresentationUrl: "https://example.org/deck.pdf"
-          }
+          body: { programDisplayName: "Alex on Stage" }
         })
       )
     );
@@ -488,8 +542,8 @@ describe("presenter self-service", () => {
   });
 
   it("opens the RSVP page from its task and saves the answers", async () => {
-    renderApp("/presentations");
-    fireEvent.click(await screen.findByRole("link", { name: "Open RSVP" }));
+    renderApp("/presentations?tab=event");
+    fireEvent.click(await screen.findByRole("link", { name: "RSVP" }));
     await heading("RSVP");
     fireEvent.click(await screen.findByRole("radio", { name: "Maybe" }));
     type("Note for organizers about rehearsal 1", "Arriving late");
@@ -509,7 +563,7 @@ describe("presenter self-service", () => {
   });
 
   it("saves an uploaded headshot at once", async () => {
-    renderApp("/presentations");
+    renderApp("/presentations?tab=details");
     const file = new File(["photo"], "me.jpg", { type: "image/jpeg" });
     fireEvent.change(await screen.findByLabelText("Upload Headshot"), {
       target: { files: [file] }

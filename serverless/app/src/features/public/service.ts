@@ -7,6 +7,7 @@ import type {
   SponsorRecord,
   User
 } from "../domain/types";
+import { presentationIdFor } from "../app/presentations";
 
 export interface PublicEventSummary {
   slug: string;
@@ -184,10 +185,24 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
       ]);
       const usersById = new Map(users.map((user) => [user.userId, user]));
 
+      // Each is listed on their own, next to anyone they present with.
+      const order = (presenter: PresenterOnEvent) => presenter.orderIndex ?? "999";
+      const places = new Map<string, string>();
+      for (const presenter of presenters.filter(isListed)) {
+        const id = presentationIdFor(presenter);
+        const place = places.get(id);
+        if (!place || order(presenter) < place) {
+          places.set(id, order(presenter));
+        }
+      }
+      const placeOf = (presenter: PresenterOnEvent) =>
+        `${places.get(presentationIdFor(presenter))}#${presentationIdFor(presenter)}#${order(presenter)}`;
+
       const publicPresenters = presenters
+        .filter(isListed)
+        .sort((left, right) => placeOf(left).localeCompare(placeOf(right)))
         .map((presenter) => toPublicPresenter(presenter, usersById.get(presenter.userId)))
-        .filter((presenter): presenter is PublicPresenter => Boolean(presenter))
-        .sort((left, right) => (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999"));
+        .filter((presenter): presenter is PublicPresenter => Boolean(presenter));
 
       return {
         ...toSummary(event),
