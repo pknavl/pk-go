@@ -1544,7 +1544,8 @@ async function onboardAfterEmailAdded(input: {
   let invite = true;
   for (const presenter of await input.repository.listPresentationsForUser(user.userId)) {
     const event = await input.repository.findEventById(presenter.eventId);
-    if (presenter.pipelineStatus !== "confirmed" || !event || event.archivedAt) {
+    // Someone who presented before is not invited to a night that is over.
+    if (presenter.pipelineStatus !== "confirmed" || !event || isPastEvent(event)) {
       continue;
     }
 

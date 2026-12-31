@@ -2298,7 +2298,10 @@ describe("events feature", () => {
     createMemoryRepository({
       events: new Map([
         ["event-1", makeEvent()],
-        ["event-2", makeEvent({ eventId: "event-2", slug: "v43" })]
+        [
+          "event-2",
+          makeEvent({ eventId: "event-2", slug: "v43", date: "2099-09-01T12:00:00.000Z" })
+        ]
       ]),
       users: new Map([
         ["user-1", makeUser()],
@@ -2381,6 +2384,24 @@ describe("events feature", () => {
     expect((await repository.findUserById(userId))?.status).toBe("active");
     expect(await emailTask()).toMatchObject({ status: "completed" });
     expect(identity.inviteUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not invite someone to a night that is over when their email is added", async () => {
+    const identity = createIdentityStub();
+    const repository = createMemoryRepository({
+      users: new Map([
+        ["user-past", makeUser({ userId: "user-past", status: "contact", email: "" })]
+      ]),
+      events: new Map([["event-1", makeEvent({ date: "2020-02-21T12:00:00.000Z" })]]),
+      presenters: new Map([["event-1", [makePresenter({ userId: "user-past" })]]])
+    });
+    const service = createAppService(repository, undefined, identity);
+
+    await service.patchUser(makeContext(), "user-past", { email: "found@example.org" });
+
+    expect((await repository.findUserById("user-past"))?.status).toBe("contact");
+    expect(await repository.listTasksForEvent("event-1")).toEqual([]);
+    expect(identity.inviteUser).not.toHaveBeenCalled();
   });
 
   it("creates no account for a prospective or invited presenter", async () => {
