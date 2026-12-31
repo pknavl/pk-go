@@ -1,3 +1,4 @@
+import { auditView } from "../src/lib/audit";
 import { formatDateTime, formatTime, setTimeFormat } from "../src/lib/dates";
 import { formatPhone, isPhone } from "../src/lib/contact";
 import { shortEventName } from "../src/lib/format";
@@ -206,5 +207,18 @@ describe("the chosen time format", () => {
     setTimeFormat("24h");
     expect(formatTime("18:00")).toBe("18:00");
     expect(formatDateTime("2027-01-01T23:30:00.000Z")).toMatch(/\d\d:30$/);
+  });
+});
+
+describe("audit entries", () => {
+  it("keeps the note of an action apart from changes to the record", () => {
+    const user = { userId: "u", displayName: "Pat", email: "p@example.org", createdAt: "x" };
+    const view = auditView({
+      before: user,
+      after: { invitationSent: true, email: "p@example.org" }
+    } as never);
+
+    expect(view.kind).toBe("details");
+    expect(view.fields.map((field) => field.path)).toEqual(["invitationSent", "email"]);
   });
 });
