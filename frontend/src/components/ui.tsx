@@ -152,6 +152,7 @@ const statusColors: Record<string, BadgeColor> = {
   in_progress: "blue",
   claimed: "blue",
   open: "amber",
+  pending: "amber",
   prospective: "zinc",
   declined: "red",
   withdrew: "red",

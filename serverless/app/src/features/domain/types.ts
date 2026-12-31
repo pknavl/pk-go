@@ -118,6 +118,8 @@ export interface User {
   updatedAt: string;
   claimedAt?: string;
   authSubject?: string;
+  /** When they were last emailed an invitation. */
+  invitedAt?: string;
   /** Tokens from sign-ins up to this time are refused. */
   sessionsRevokedAt?: string;
 }

@@ -1167,7 +1167,7 @@ describe("app service MVP flows", () => {
         [organizer.userId, organizer],
         [invited.userId, invited]
       ]),
-      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId, kind: "event", role: "presenter" })]]])
     });
     const identity = createIdentityStub();
     const service = createAppService(repository, undefined, identity);
@@ -1175,8 +1175,9 @@ describe("app service MVP flows", () => {
     const result = await service.inviteUser(makeContext({ actor: organizer }), invited.userId);
 
     expect(result.invitationSent).toBe(true);
-    expect(result.groups).toContain("organizer");
+    expect(result.groups).toContain("presenter");
     expect(identity.inviteUser).toHaveBeenCalledWith(invited, expect.any(Array));
+    expect((await repository.findUserById(invited.userId))?.invitedAt).toBeDefined();
   });
 
   it("reads a user's Cognito account state through the identity service", async () => {
@@ -1207,7 +1208,7 @@ describe("app service MVP flows", () => {
         [organizer.userId, organizer],
         [invited.userId, invited]
       ]),
-      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId })]]])
+      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId, kind: "event", role: "presenter" })]]])
     });
     const identity = createIdentityStub();
     const service = createAppService(repository, undefined, identity);
@@ -1219,6 +1220,38 @@ describe("app service MVP flows", () => {
 
     expect(result.passwordResetSent).toBe(true);
     expect(identity.resetPassword).toHaveBeenCalledWith(invited, expect.any(Array));
+  });
+
+  it("keeps organizers from managing other organizers and admins", async () => {
+    const organizer = makeUser();
+    const peer = makeUser({ userId: "user-peer", email: "peer@example.org" });
+    const speaker = makeUser({ userId: "user-speaker", email: "speaker@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([organizer, peer, speaker].map((user) => [user.userId, user])),
+      grants: new Map([[peer.userId, [makeGrant({ userId: peer.userId })]]])
+    });
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+    const asOrganizer = makeContext({ actor: organizer });
+    const volunteer = { kind: "standing", role: "volunteer" };
+
+    for (const attempt of [
+      () => service.issueGrant(asOrganizer, peer.userId, volunteer),
+      () => service.revokeGrant(asOrganizer, peer.userId, makeGrant().grantId),
+      () => service.inviteUser(asOrganizer, peer.userId),
+      () => service.resetUserPassword(asOrganizer, peer.userId),
+      () => service.patchUser(asOrganizer, peer.userId, { email: "mine@example.org" })
+    ]) {
+      await expect(attempt()).rejects.toThrow("Only an administrator");
+    }
+    await expect(
+      service.issueGrant(asOrganizer, speaker.userId, { kind: "org", role: "organizer" })
+    ).rejects.toThrow("Admin role required");
+
+    await service.issueGrant(asOrganizer, speaker.userId, volunteer);
+    const asAdmin = makeContext({ actor: organizer, grants: [makeGrant({ role: "admin" })] });
+    await service.issueGrant(asAdmin, peer.userId, volunteer);
+    expect(await repository.listGrantsForUser(peer.userId)).toHaveLength(2);
   });
 
   it("lets only admins deactivate, and reactivating restores the account and unarchives", async () => {
@@ -1455,13 +1488,7 @@ describe("app service MVP flows", () => {
     const repository = createMemoryRepository({
       users: new Map([organizer, signedIn, invited].map((user) => [user.userId, user]))
     });
-    const getAccount = vi.fn(async () => ({
-      groups: [],
-      accountExists: true,
-      userStatus: "CONFIRMED"
-    }));
     const service = createAppService(repository, undefined, {
-      getAccount,
       changeEmail: vi.fn(async () => true)
     } as never);
     const context = makeContext({ actor: organizer });
@@ -1469,13 +1496,7 @@ describe("app service MVP flows", () => {
       service.patchUser(context, userId, { email: "new@example.org" });
 
     await expect(change("user-signed-in")).rejects.toThrow("Only an administrator");
-    await expect(change("user-invited")).rejects.toThrow("Only an administrator");
-
-    getAccount.mockResolvedValue({
-      groups: [],
-      accountExists: true,
-      userStatus: "FORCE_CHANGE_PASSWORD"
-    });
+    // Invited but never signed in, so a mistyped address can still be fixed.
     await expect(change("user-invited")).resolves.toMatchObject({
       user: { email: "new@example.org" }
     });

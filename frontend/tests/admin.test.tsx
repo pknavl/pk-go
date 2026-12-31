@@ -223,6 +223,13 @@ describe("organizer areas", () => {
       expect(await heading("Pat Presenter")).toBeInTheDocument();
     });
 
+    const signedUp = () =>
+      apiMock.getUser.mockResolvedValue({
+        ok: true,
+        user: { ...pat, authSubject: "sub-1" },
+        grants: []
+      } as any);
+
     it("creates a user", async () => {
       renderApp("/users");
       await press("New user");
@@ -240,17 +247,38 @@ describe("organizer areas", () => {
     it("manages the account", async () => {
       apiMock.inviteUser.mockResolvedValue({ ok: true, user: pat, invitationSent: true } as any);
       renderApp("/users/presenter-1");
-      await press("Create Account & Invite");
-      await screen.findByText("Invitation sent or resent to pat@example.org");
+      await press("Send Invite");
+      await screen.findByText("Invitation sent to pat@example.org");
+      expect(apiMock.inviteUser).toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Send Password Reset" })).not.toBeInTheDocument();
+    });
+
+    it("sends a password reset to someone who has signed in", async () => {
+      signedUp();
+      renderApp("/users/presenter-1");
       await press("Send Password Reset");
 
       await waitFor(() => expect(apiMock.resetUserPassword).toHaveBeenCalled());
-      expect(apiMock.inviteUser).toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: /Invite/ })).not.toBeInTheDocument();
+    });
+
+    it("leaves another organizer's account and access to admins", async () => {
+      apiMock.getUser.mockResolvedValue({
+        ok: true,
+        user: pat,
+        grants: [grant("organizer")]
+      } as any);
+      renderApp("/users/presenter-1");
+
+      await screen.findByText(/Only an admin can change/);
+      for (const name of [/Invite/, /Revoke/, "Issue Grant", "Change Email"]) {
+        expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+      }
     });
 
     it("offers organizers neither deactivation nor archiving of an active user", async () => {
       renderApp("/users/presenter-1");
-      await screen.findByRole("button", { name: "Send Password Reset" });
+      await screen.findByRole("button", { name: "Send Invite" });
       expect(screen.queryByRole("button", { name: "Deactivate" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
     });
@@ -285,12 +313,7 @@ describe("organizer areas", () => {
     });
 
     it("lets only an admin change the email of an active account", async () => {
-      apiMock.getUserAccount.mockResolvedValue({
-        ok: true,
-        accountExists: true,
-        userStatus: "CONFIRMED",
-        groups: []
-      } as any);
+      signedUp();
       const organizerView = renderApp("/users/presenter-1");
       await screen.findByRole("button", { name: "Send Password Reset" });
       expect(screen.queryByRole("button", { name: "Change Email" })).not.toBeInTheDocument();

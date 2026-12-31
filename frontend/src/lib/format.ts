@@ -5,6 +5,23 @@ export function label(value: string): string {
 }
 
 /** The session for the show itself goes by the show's name, not "event" like the whole. */
+/** Where someone stands with signing in, which their record's status alone does not say. */
+export function accountState(user: {
+  status: string;
+  authSubject?: string;
+  invitedAt?: string;
+}): string {
+  if (user.status !== "active") {
+    return user.status;
+  }
+
+  if (user.authSubject) {
+    return "active";
+  }
+
+  return user.invitedAt ? "invited" : "pending";
+}
+
 export function sessionName(kind: string): string {
   return kind === "event" ? "PechaKucha Night" : label(kind);
 }

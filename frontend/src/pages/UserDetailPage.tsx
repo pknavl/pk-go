@@ -26,6 +26,7 @@ import {
   archiveUser,
   changeUserEmail,
   deactivateUser,
+  getSlackStatus,
   getUser,
   getUserAccount,
   inviteUser,
@@ -40,7 +41,8 @@ import {
 import { SlackAccessPanel } from "./users/SlackAccessPanel";
 import { formatDate, formatDateTime, fromExpiryInput } from "../lib/dates";
 import { isEmail } from "../lib/contact";
-import { label } from "../lib/format";
+import { getAccess } from "../lib/access";
+import { accountState, label } from "../lib/format";
 
 type GrantKind = "org" | "event" | "standing";
 
@@ -50,7 +52,13 @@ const rolesByKind: Record<GrantKind, string[]> = {
   standing: ["volunteer"]
 };
 
-function newGrant(kind: GrantKind = "org") {
+const kindLabels: Record<GrantKind, string> = {
+  org: "Organization",
+  event: "Event",
+  standing: "Standing"
+};
+
+function newGrant(kind: GrantKind) {
   return { kind, role: rolesByKind[kind][0]!, eventId: "", expiresAt: "" };
 }
 
@@ -59,23 +67,27 @@ function UserDetail({ userId }: { userId: string }) {
   const [deactivating, setDeactivating] = useState(false);
   const directory = useDirectory();
   const { busy, run } = useAction();
-  const [grant, setGrant] = useState(newGrant);
+  // Only admins make organizers and admins.
+  const kinds: GrantKind[] = access.isAdmin ? ["org", "event", "standing"] : ["event", "standing"];
+  const [grant, setGrant] = useState(() => newGrant(kinds[0]!));
   const [comment, setComment] = useState("");
   /** The address being typed, while the change dialog is open. */
   const [newEmail, setNewEmail] = useState<string | null>(null);
   const resource = useResource(async () => {
-    const [user, comments, account, events] = await Promise.all([
+    const [user, comments, account, events, slack] = await Promise.all([
       getUser({ ...api, userId }),
       listUserComments({ ...api, userId }),
       getUserAccount({ ...api, userId }),
-      listEvents(api)
+      listEvents(api),
+      getSlackStatus(api)
     ]);
     return {
       user: user.user,
       grants: user.grants,
       comments: comments.comments,
       account,
-      events: events.events
+      events: events.events,
+      slackConfigured: slack.workspaceConfigured
     };
   });
 
@@ -88,22 +100,27 @@ function UserDetail({ userId }: { userId: string }) {
 
   return (
     <Loaded resource={resource}>
-      {({ user, grants, comments, account, events }) => {
+      {({ user, grants, comments, account, events, slackConfigured }) => {
         const who = user.email ?? user.displayName;
         const eventName = (id: string) => events.find((e) => e.eventId === id)?.name ?? id;
         const eventId = grant.eventId || events[0]?.eventId || "";
         const deactivated = user.status === "deactivated";
         const self = user.userId === access.userId;
-        const active =
-          Boolean(user.authSubject) ||
-          (account.accountExists && account.userStatus !== "FORCE_CHANGE_PASSWORD");
+        // An account can be older than the record of having invited them.
+        const state =
+          accountState(user) === "pending" && account.accountExists
+            ? "invited"
+            : accountState(user);
+        const active = Boolean(user.authSubject);
+        const mayManage =
+          access.isAdmin || self || !getAccess({ ok: true, user, grants }).isOrganizer;
         // Your own address is changed, and verified, on your Profile.
-        const mayChangeEmail = userId !== access.userId && (access.isAdmin || !active);
+        const mayChangeEmail = !self && mayManage && (access.isAdmin || !active);
 
         return (
           <>
             <PageHeader title={user.displayName} description={user.email ?? "No email"}>
-              <StatusBadge status={user.status} />
+              <StatusBadge status={state} />
               {user.archivedAt ? <StatusBadge status="archived" /> : null}
               <Button outline href={`/audit?entityType=User&entityId=${user.userId}`}>
                 View audit log
@@ -126,7 +143,7 @@ function UserDetail({ userId }: { userId: string }) {
                   Deactivate
                 </Button>
               ) : null}
-              {access.isOrganizer && (user.archivedAt || user.status !== "active") ? (
+              {mayManage && (user.archivedAt || user.status !== "active") ? (
                 <Button
                   outline
                   disabled={busy}
@@ -165,44 +182,48 @@ function UserDetail({ userId }: { userId: string }) {
             <div className="space-y-6">
               <Panel title="Account">
                 <Text>
-                  Account status:{" "}
-                  {account.accountExists
-                    ? `${account.userStatus ?? "unknown"}${account.enabled === false ? " (disabled)" : ""}`
-                    : "no Cognito account yet"}
-                  . Email-code and password sign-in are both supported. A password reset email also
-                  creates a password for users who haven't set one.
-                </Text>
-                <Text>
-                  Cognito groups: {account.groups.length > 0 ? account.groups.join(", ") : "none"}
+                  {deactivated
+                    ? "Deactivated, so they can't sign in."
+                    : !user.email
+                      ? "Add an email address so they can be invited."
+                      : active
+                        ? "Signs in with a code sent by email, or with a password if they have set one."
+                        : state === "invited"
+                          ? `Invited${user.invitedAt ? ` on ${formatDate(user.invitedAt)}` : ""}. They haven't signed in yet.`
+                          : "Not invited yet. The invitation is emailed to them."}
                 </Text>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <Button
-                    disabled={busy || !user.email || deactivated}
-                    onClick={() =>
-                      void change(async () => {
-                        const result = await inviteUser({ ...api, userId });
-                        return result.invitationSent
-                          ? `Invitation sent or resent to ${who}`
-                          : `Groups synced for ${user.displayName}`;
-                      })
-                    }
-                  >
-                    {account.accountExists ? "Resend Invite Email" : "Create Account & Invite"}
-                  </Button>
-                  <Button
-                    outline
-                    disabled={busy || !user.email || deactivated}
-                    onClick={() =>
-                      void change(async () => {
-                        const result = await resetUserPassword({ ...api, userId });
-                        return result.passwordResetSent
-                          ? `Password setup/reset email sent to ${who}`
-                          : `No Cognito account exists yet for ${user.displayName}`;
-                      })
-                    }
-                  >
-                    Send Password Reset
-                  </Button>
+                  {mayManage && user.email && !deactivated && !active ? (
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        void change(async () => {
+                          const result = await inviteUser({ ...api, userId });
+                          return result.invitationSent
+                            ? `Invitation sent to ${who}`
+                            : `${user.displayName} already has an account`;
+                        })
+                      }
+                    >
+                      {state === "invited" ? "Resend Invite" : "Send Invite"}
+                    </Button>
+                  ) : null}
+                  {mayManage && active && !deactivated ? (
+                    <Button
+                      outline
+                      disabled={busy || !user.email}
+                      onClick={() =>
+                        void change(async () => {
+                          const result = await resetUserPassword({ ...api, userId });
+                          return result.passwordResetSent
+                            ? `Password reset email sent to ${who}`
+                            : `No account exists yet for ${user.displayName}`;
+                        })
+                      }
+                    >
+                      Send Password Reset
+                    </Button>
+                  ) : null}
                   {mayChangeEmail ? (
                     <Button outline disabled={busy} onClick={() => setNewEmail("")}>
                       {user.email ? "Change Email" : "Add Email"}
@@ -228,6 +249,9 @@ function UserDetail({ userId }: { userId: string }) {
                     setNewEmail(null);
                     if (!result.signInUpdated) {
                       return `Email ${user.email ? "changed to" : "added:"} ${email}`;
+                    }
+                    if (!active) {
+                      return `Email changed to ${email}. Resend the invite so that it reaches them.`;
                     }
                     return `${user.displayName} now signs in with ${email}. ${
                       result.previousAddressNotified
@@ -257,7 +281,9 @@ function UserDetail({ userId }: { userId: string }) {
                 </Field>
               </FormDialog>
 
-              <SlackAccessPanel user={user} grants={grants} onChange={change} busy={busy} />
+              {slackConfigured && mayManage ? (
+                <SlackAccessPanel user={user} grants={grants} onChange={change} busy={busy} />
+              ) : null}
 
               <Panel title="Grants">
                 <Table>
@@ -284,19 +310,21 @@ function UserDetail({ userId }: { userId: string }) {
                         </TableCell>
                         <TableCell>{formatDate(entry.expiresAt)}</TableCell>
                         <TableCell className="text-right">
-                          <Button
-                            plain
-                            disabled={busy}
-                            aria-label={`Revoke ${entry.role} grant`}
-                            onClick={() =>
-                              void change(async () => {
-                                await revokeGrant({ ...api, userId, grantId: entry.grantId });
-                                return "Grant revoked";
-                              })
-                            }
-                          >
-                            Revoke
-                          </Button>
+                          {mayManage && (access.isAdmin || entry.kind !== "org") ? (
+                            <Button
+                              outline
+                              disabled={busy}
+                              aria-label={`Revoke ${entry.role} grant`}
+                              onClick={() =>
+                                void change(async () => {
+                                  await revokeGrant({ ...api, userId, grantId: entry.grantId });
+                                  return "Grant revoked";
+                                })
+                              }
+                            >
+                              Revoke
+                            </Button>
+                          ) : null}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -304,86 +332,94 @@ function UserDetail({ userId }: { userId: string }) {
                 </Table>
                 {grants.length === 0 ? <Text>No grants.</Text> : null}
 
-                <form
-                  className="mt-8"
-                  onSubmit={(submitted) => {
-                    submitted.preventDefault();
-                    void change(async () => {
-                      await issueGrant({
-                        ...api,
-                        userId,
-                        body: {
-                          kind: grant.kind,
-                          role: grant.role,
-                          eventId: grant.kind === "event" ? eventId || undefined : undefined,
-                          expiresAt: fromExpiryInput(grant.expiresAt) || undefined
-                        }
-                      });
-                      setGrant(newGrant());
-                      return "Grant issued";
-                    });
-                  }}
-                >
-                  <FieldGroup>
-                    <div className="grid gap-6 sm:grid-cols-2">
-                      <Field>
-                        <Label>Kind</Label>
-                        <Select
-                          value={grant.kind}
-                          onChange={(e) =>
-                            setGrant({
-                              ...newGrant(e.target.value as GrantKind),
-                              expiresAt: grant.expiresAt
-                            })
+                {mayManage ? (
+                  <form
+                    className="mt-8"
+                    onSubmit={(submitted) => {
+                      submitted.preventDefault();
+                      void change(async () => {
+                        await issueGrant({
+                          ...api,
+                          userId,
+                          body: {
+                            kind: grant.kind,
+                            role: grant.role,
+                            eventId: grant.kind === "event" ? eventId || undefined : undefined,
+                            expiresAt: fromExpiryInput(grant.expiresAt) || undefined
                           }
-                        >
-                          <option value="org">Organization</option>
-                          <option value="event">Event</option>
-                          <option value="standing">Standing</option>
-                        </Select>
-                      </Field>
-                      <Field>
-                        <Label>Role</Label>
-                        <Select
-                          value={grant.role}
-                          onChange={(e) => setGrant({ ...grant, role: e.target.value })}
-                        >
-                          {rolesByKind[grant.kind].map((role) => (
-                            <option key={role} value={role}>
-                              {label(role)}
-                            </option>
-                          ))}
-                        </Select>
-                      </Field>
-                      {grant.kind === "event" ? (
+                        });
+                        setGrant(newGrant(kinds[0]!));
+                        return "Grant issued";
+                      });
+                    }}
+                  >
+                    <FieldGroup>
+                      <div className="grid gap-6 sm:grid-cols-2">
                         <Field>
-                          <Label>Event</Label>
+                          <Label>Kind</Label>
                           <Select
-                            value={eventId}
-                            onChange={(e) => setGrant({ ...grant, eventId: e.target.value })}
+                            value={grant.kind}
+                            onChange={(e) =>
+                              setGrant({
+                                ...newGrant(e.target.value as GrantKind),
+                                expiresAt: grant.expiresAt
+                              })
+                            }
                           >
-                            {events.map((event) => (
-                              <option key={event.eventId} value={event.eventId}>
-                                {event.name}
+                            {kinds.map((kind) => (
+                              <option key={kind} value={kind}>
+                                {kindLabels[kind]}
                               </option>
                             ))}
                           </Select>
                         </Field>
-                      ) : null}
-                      <Field>
-                        <Label>Expires on</Label>
-                        <Input
-                          type="date"
-                          value={grant.expiresAt}
-                          onChange={(e) => setGrant({ ...grant, expiresAt: e.target.value })}
-                        />
-                      </Field>
-                    </div>
-                    <Button type="submit" disabled={busy || (grant.kind === "event" && !eventId)}>
-                      Issue Grant
-                    </Button>
-                  </FieldGroup>
-                </form>
+                        <Field>
+                          <Label>Role</Label>
+                          <Select
+                            value={grant.role}
+                            onChange={(e) => setGrant({ ...grant, role: e.target.value })}
+                          >
+                            {rolesByKind[grant.kind].map((role) => (
+                              <option key={role} value={role}>
+                                {label(role)}
+                              </option>
+                            ))}
+                          </Select>
+                        </Field>
+                        {grant.kind === "event" ? (
+                          <Field>
+                            <Label>Event</Label>
+                            <Select
+                              value={eventId}
+                              onChange={(e) => setGrant({ ...grant, eventId: e.target.value })}
+                            >
+                              {events.map((event) => (
+                                <option key={event.eventId} value={event.eventId}>
+                                  {event.name}
+                                </option>
+                              ))}
+                            </Select>
+                          </Field>
+                        ) : null}
+                        <Field>
+                          <Label>Expires on</Label>
+                          <Input
+                            type="date"
+                            value={grant.expiresAt}
+                            onChange={(e) => setGrant({ ...grant, expiresAt: e.target.value })}
+                          />
+                        </Field>
+                      </div>
+                      <Button type="submit" disabled={busy || (grant.kind === "event" && !eventId)}>
+                        Issue Grant
+                      </Button>
+                    </FieldGroup>
+                  </form>
+                ) : (
+                  <Text className="mt-4">
+                    Only an admin can change another organizer's or admin's account and access.
+                  </Text>
+                )}
               </Panel>
 
               <Panel title="Organizer notes">

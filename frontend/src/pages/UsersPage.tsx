@@ -20,6 +20,7 @@ import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { useDirectory } from "../hooks/useDirectory";
 import { createUser } from "../lib/api";
+import { accountState } from "../lib/format";
 
 const emptyUser = { email: "", displayName: "", phone: "" };
 
@@ -121,7 +122,7 @@ export default function UsersPage() {
                     </TableCell>
                     <TableCell className="text-zinc-500">{user.email ?? "—"}</TableCell>
                     <TableCell>
-                      <StatusBadge status={user.status} />
+                      <StatusBadge status={accountState(user)} />
                       {user.archivedAt ? <StatusBadge status="archived" /> : null}
                     </TableCell>
                   </TableRow>

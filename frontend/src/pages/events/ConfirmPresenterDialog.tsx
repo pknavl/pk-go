@@ -26,8 +26,7 @@ export function ConfirmPresenterDialog({
     userId && email ? getUserAccount({ ...api, userId }) : null
   );
   // Someone who has not finished signing up is sent the invitation again.
-  const signedUp =
-    account.data?.accountExists && account.data.userStatus !== "FORCE_CHANGE_PASSWORD";
+  const signedUp = Boolean(account.data?.user?.authSubject);
 
   return (
     <FormDialog

@@ -13,15 +13,16 @@ function hasActiveGrant(grants: Grant[], predicate: (grant: Grant) => boolean): 
   });
 }
 
+export function isOrganizerOrAdmin(grants: Grant[]): boolean {
+  return hasActiveGrant(
+    grants,
+    (grant) => grant.kind === "org" && (grant.role === "organizer" || grant.role === "admin")
+  );
+}
+
 /** Organizers and admins always have Slack; anyone else needs it switched on. */
 export function canUseSlack(user: User, grants: Grant[]): boolean {
-  return (
-    user.slackEnabled === true ||
-    hasActiveGrant(
-      grants,
-      (grant) => grant.kind === "org" && (grant.role === "organizer" || grant.role === "admin")
-    )
-  );
+  return user.slackEnabled === true || isOrganizerOrAdmin(grants);
 }
 
 export function hasOrgRole(context: AppRequestContext, roles: Role[]): boolean {
