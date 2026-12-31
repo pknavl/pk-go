@@ -1,4 +1,4 @@
-import type { Grant } from "./types";
+import type { Grant, PresentationMaterial } from "./types";
 
 export function userPk(userId: string): string {
   return `USER#${userId}`;
@@ -104,4 +104,15 @@ export function auditKey(entityType: string, entityId: string, timestamp: string
 
 export function eventRsvpKey(eventId: string, userId: string) {
   return { PK: eventPk(eventId), SK: `RSVP#${userId}` };
+}
+
+export function presentationKey(eventId: string, presentationId: string) {
+  return { PK: eventPk(eventId), SK: `PRESENTATION#${presentationId}` };
+}
+
+export function materialKey(
+  material: Pick<PresentationMaterial, "eventId" | "presentationId" | "addedAt" | "materialId">
+) {
+  const { eventId, presentationId, addedAt, materialId } = material;
+  return { PK: eventPk(eventId), SK: `MATERIAL#${presentationId}#${addedAt}#${materialId}` };
 }

@@ -20,6 +20,15 @@ import {
 import type { IdentityService } from "../auth/identity";
 import type { AppRepository } from "../data/repository";
 import { syncActionTasks } from "./task-actions";
+import {
+  addMaterial,
+  findFile,
+  loadPresentation,
+  presentationIdFor,
+  presentersOf,
+  regroupPresenter,
+  viewPresentation
+} from "./presentations";
 import type { MailchimpService } from "../integrations/mailchimp-service";
 import type { OneDriveService } from "../integrations/onedrive-service";
 import type { NotificationService } from "../notifications/service";
@@ -58,6 +67,7 @@ import type {
   ExpenseTransferRecord,
   EventRole,
   Grant,
+  PresentationMaterial,
   PresenterOnEvent,
   Role,
   SessionRecord,
@@ -255,6 +265,7 @@ export interface AppService {
   ): Promise<{
     ok: true;
     presenter: PresenterOnEvent;
+    fileName: string;
     notificationQueued: boolean;
   }>;
   invitePresenter(
@@ -331,6 +342,24 @@ export interface AppService {
     eventId: string,
     body: unknown
   ): Promise<{ ok: true; user: User; presenter: PresenterOnEvent }>;
+  getPresentation(
+    context: AppRequestContext,
+    eventId: string,
+    presentationId: string
+  ): Promise<{ ok: true; presentation: Awaited<ReturnType<typeof viewPresentation>> }>;
+  addPresentationMaterial(
+    context: AppRequestContext,
+    eventId: string,
+    presentationId: string,
+    body: unknown
+  ): Promise<{ ok: true }>;
+  /** Checks that the file may be read; the caller signs the download. */
+  getPresentationFile(
+    context: AppRequestContext,
+    eventId: string,
+    presentationId: string,
+    materialId: string
+  ): Promise<PresentationMaterial>;
   listSponsors(context: AppRequestContext): Promise<{ ok: true; sponsors: SponsorRecord[] }>;
   createSponsor(
     context: AppRequestContext,
@@ -748,6 +777,17 @@ async function moveEventDates(
   }
 }
 
+/** A presenter's record as they may see it: without what organizers noted about them. */
+function ownView(presenter: PresenterOnEvent): PresenterOnEvent {
+  return {
+    ...presenter,
+    presentationId: presentationIdFor(presenter),
+    organizerIds: undefined,
+    emceeNotes: undefined,
+    internalNotes: undefined
+  };
+}
+
 /** Off the roster, but kept so their history shows they were asked. */
 function isRemoved(presenter: PresenterOnEvent): boolean {
   return presenter.pipelineStatus === "declined" || presenter.pipelineStatus === "withdrew";
@@ -773,10 +813,9 @@ function isOnboardedPresenter(presenter: PresenterOnEvent): boolean {
 }
 
 /**
- * Sends the "your template is ready" notification once communication is
- * flowing for the presenter. Safe to call repeatedly: it no-ops until the
- * presenter is onboarded and marks `oneDriveTemplateNotifiedAt` after
- * queueing (the notification itself is also deduped by key).
+ * Sends the "your template is ready" notification once communication is flowing for the
+ * presenter. Safe to call repeatedly: it no-ops until the presenter is onboarded, and marks
+ * `templateNotifiedAt` after queueing (the notification is also deduped by key).
  */
 async function notifyPresenterTemplateIfReady(input: {
   repository: AppRepository;
@@ -787,26 +826,52 @@ async function notifyPresenterTemplateIfReady(input: {
   user: User;
 }): Promise<PresenterOnEvent> {
   const { repository, notifications, context, event, presenter, user } = input;
+  const { template } = await loadPresentation(
+    repository,
+    event.eventId,
+    presentationIdFor(presenter)
+  );
 
   if (
     !notifications ||
-    !presenter.oneDriveTemplateUrl ||
-    presenter.oneDriveTemplateNotifiedAt ||
+    !template ||
+    presenter.templateNotifiedAt ||
     !isOnboardedPresenter(presenter) ||
     user.status !== "active"
   ) {
     return presenter;
   }
 
-  await notifications.queuePresenterTemplateNotification(context, event, presenter, user);
+  await notifications.queuePresenterTemplateNotification(context, event, template, user);
 
   const updated: PresenterOnEvent = {
     ...presenter,
-    oneDriveTemplateNotifiedAt: nowIso(),
+    templateNotifiedAt: nowIso(),
     updatedAt: nowIso()
   };
   await repository.savePresenterOnEvent(updated, event.date);
   return updated;
+}
+
+/** Copies the template for a presentation and keeps the link to it. */
+async function createTemplate(input: {
+  repository: AppRepository;
+  onedrive: OneDriveService;
+  event: EventRecord;
+  presentationId: string;
+  user: User;
+}) {
+  const { repository, onedrive, event, presentationId, user } = input;
+  const copy = await onedrive.provisionPresenterTemplate({ event, user });
+  const presentation = await loadPresentation(repository, event.eventId, presentationId);
+  const template = {
+    url: copy.shareUrl,
+    fileName: copy.fileName,
+    itemId: copy.itemId,
+    createdAt: nowIso()
+  };
+  await repository.savePresentation({ ...presentation, template, updatedAt: nowIso() });
+  return template;
 }
 
 /** A presenter who pulls out has nothing left to do for the event. */
@@ -1395,6 +1460,7 @@ async function onboardPresenter(input: {
   user: User;
   /** False when the same person has just been invited for another event. */
   invite?: boolean;
+  onedrive?: OneDriveService;
 }): Promise<{ user: User; presenter: PresenterOnEvent; invitationSent: boolean }> {
   const { repository, identity, context, event, presenter } = input;
   const { userId, eventId } = presenter;
@@ -1425,6 +1491,19 @@ async function onboardPresenter(input: {
     identity && input.invite !== false
       ? await identity.inviteUser(user, await repository.listGrantsForUser(userId))
       : undefined;
+  if (input.onedrive?.isConfigured()) {
+    const presentationId = presentationIdFor(presenter);
+    if (!(await loadPresentation(repository, eventId, presentationId)).template) {
+      // Confirming them matters more. An organizer can create it from the roster.
+      await createTemplate({
+        repository,
+        onedrive: input.onedrive,
+        event,
+        presentationId,
+        user
+      }).catch((error) => console.warn("Template not created", error));
+    }
+  }
   const notified = await notifyPresenterTemplateIfReady({
     repository,
     notifications: input.notifications,
@@ -1444,6 +1523,7 @@ async function onboardAfterEmailAdded(input: {
   notifications?: NotificationService;
   context: AppRequestContext;
   user: User;
+  onedrive?: OneDriveService;
 }): Promise<void> {
   let user = input.user;
   let invite = true;
@@ -1810,7 +1890,8 @@ export function createAppService(
           identity,
           notifications,
           context,
-          user: updated
+          user: updated,
+          onedrive
         });
         return { ok: true, user: await requireUser(repository, userId) };
       }
@@ -2637,16 +2718,7 @@ export function createAppService(
         bio: user.bio,
         bioSubmittedAt: user.bio ? now : undefined,
         socialLinks: user.socialLinks,
-        oneDriveTemplateUrl: optionalString(payload.oneDriveTemplateUrl, "oneDriveTemplateUrl"),
         photoUploadUrl: optionalString(payload.photoUploadUrl, "photoUploadUrl"),
-        presentationUploadUrl: optionalString(
-          payload.presentationUploadUrl,
-          "presentationUploadUrl"
-        ),
-        externalPresentationUrl: optionalString(
-          payload.externalPresentationUrl,
-          "externalPresentationUrl"
-        ),
         orderIndex: optionalString(payload.orderIndex, "orderIndex"),
         emceeNotes: optionalString(payload.emceeNotes, "emceeNotes"),
         internalNotes: optionalString(payload.internalNotes, "internalNotes"),
@@ -2661,6 +2733,12 @@ export function createAppService(
         createdBy: existingPresenter?.createdBy ?? context.actor.userId,
         updatedAt: now
       };
+
+      // A talk they once had to themselves may since have gained others, who keep it.
+      const shared = await presentersOf(repository, eventId, `presentation_${user.userId}`);
+      if (!existingPresenter && shared.length > 0) {
+        given.presentationId = makeId("presentation");
+      }
 
       // Someone removed earlier keeps what they had already sent in.
       const presenter: PresenterOnEvent = {
@@ -2683,7 +2761,14 @@ export function createAppService(
 
       // An address first given here also releases invitations waiting on other events.
       if (missingEmail) {
-        await onboardAfterEmailAdded({ repository, identity, notifications, context, user });
+        await onboardAfterEmailAdded({
+          repository,
+          identity,
+          notifications,
+          context,
+          user,
+          onedrive
+        });
         user = await requireUser(repository, user.userId);
       }
 
@@ -2697,7 +2782,8 @@ export function createAppService(
           event,
           presenter,
           user,
-          invite: !missingEmail
+          invite: !missingEmail,
+          onedrive
         }));
         if (existingPresenter) {
           await restorePresenterTasks(repository, context, eventId, user.userId);
@@ -2727,8 +2813,18 @@ export function createAppService(
           | Record<string, string>
           | undefined) ?? current.rsvpBySession;
       const now = nowIso();
+      const presentationId =
+        payload.presentsWithUserId === undefined
+          ? current.presentationId
+          : await regroupPresenter({
+              repository,
+              eventDate: event.date,
+              presenter: current,
+              withUserId: optionalString(payload.presentsWithUserId, "presentsWithUserId") ?? ""
+            });
       const updated: PresenterOnEvent = {
         ...current,
+        presentationId,
         pipelineStatus: nextStatus,
         organizerIds:
           payload.organizerIds === undefined
@@ -2746,17 +2842,8 @@ export function createAppService(
         bio: sanitizeRichBio(optionalString(payload.bio, "bio") ?? current.bio),
         headshotUrl: optionalString(payload.headshotUrl, "headshotUrl") ?? current.headshotUrl,
         socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? current.socialLinks,
-        oneDriveTemplateUrl:
-          optionalString(payload.oneDriveTemplateUrl, "oneDriveTemplateUrl") ??
-          current.oneDriveTemplateUrl,
         photoUploadUrl:
           optionalString(payload.photoUploadUrl, "photoUploadUrl") ?? current.photoUploadUrl,
-        presentationUploadUrl:
-          optionalString(payload.presentationUploadUrl, "presentationUploadUrl") ??
-          current.presentationUploadUrl,
-        externalPresentationUrl:
-          optionalString(payload.externalPresentationUrl, "externalPresentationUrl") ??
-          current.externalPresentationUrl,
         bioSubmittedAt:
           optionalString(payload.bioSubmittedAt, "bioSubmittedAt") ?? current.bioSubmittedAt,
         photoSubmittedAt:
@@ -2796,7 +2883,8 @@ export function createAppService(
           context,
           event,
           presenter: updated,
-          user
+          user,
+          onedrive
         });
       } else {
         if (nextStatus !== "confirmed") {
@@ -2912,9 +3000,9 @@ export function createAppService(
         );
       }
 
-      let provisioned;
+      const presentationId = presentationIdFor(current);
       try {
-        provisioned = await onedrive.provisionPresenterTemplate({ event, user });
+        await createTemplate({ repository, onedrive, event, presentationId, user });
       } catch (error) {
         throw badRequest(
           "ONEDRIVE_PROVISION_FAILED",
@@ -2922,19 +3010,7 @@ export function createAppService(
         );
       }
 
-      const now = nowIso();
-      const updated: PresenterOnEvent = {
-        ...current,
-        oneDriveTemplateUrl: provisioned.shareUrl,
-        oneDriveTemplateFileName: provisioned.fileName,
-        oneDriveTemplateProvisionedAt: now,
-        // A fresh copy means a fresh link; allow the notification to go
-        // out again (dedupe key still prevents duplicate queue rows).
-        oneDriveTemplateNotifiedAt: undefined,
-        updatedAt: now
-      };
-
-      await repository.savePresenterOnEvent(updated, event.date);
+      const { template } = await loadPresentation(repository, eventId, presentationId);
       await buildAudit(
         repository,
         context,
@@ -2942,22 +3018,30 @@ export function createAppService(
         `${eventId}:${userId}`,
         "onedrive_template_provision",
         current,
-        updated
+        template
       );
 
-      const notified = await notifyPresenterTemplateIfReady({
-        repository,
-        notifications,
-        context,
-        event,
-        presenter: updated,
-        user
-      });
+      // A fresh copy means a fresh link, which everyone giving the talk needs.
+      let notified = current;
+      for (const member of await presentersOf(repository, eventId, presentationId)) {
+        const result = await notifyPresenterTemplateIfReady({
+          repository,
+          notifications,
+          context,
+          event,
+          presenter: { ...member, templateNotifiedAt: undefined },
+          user: await requireUser(repository, member.userId)
+        });
+        if (member.userId === userId) {
+          notified = result;
+        }
+      }
 
       return {
         ok: true,
         presenter: notified,
-        notificationQueued: Boolean(notified.oneDriveTemplateNotifiedAt)
+        fileName: template!.fileName,
+        notificationQueued: Boolean(notified.templateNotifiedAt)
       };
     },
 
@@ -3033,7 +3117,8 @@ export function createAppService(
         context,
         event,
         presenter: current,
-        user
+        user,
+        onedrive
       });
       await buildAudit(
         repository,
@@ -3478,7 +3563,7 @@ export function createAppService(
               sessions,
               tasks: tasks.map(withAction)
             } as EventRecord & { sessions: SessionRecord[]; tasks: TaskRecord[] },
-            presenter
+            presenter: ownView(presenter)
           });
         }
       }
@@ -3617,17 +3702,8 @@ export function createAppService(
             : optionalString(payload.programDisplayName, "programDisplayName"),
         // Empty means the profile photo, which is then read from the profile.
         headshotUrl: useProfilePhoto ? undefined : (headshotUrl ?? presenter.headshotUrl),
-        oneDriveTemplateUrl:
-          optionalString(payload.oneDriveTemplateUrl, "oneDriveTemplateUrl") ??
-          presenter.oneDriveTemplateUrl,
         photoUploadUrl:
           optionalString(payload.photoUploadUrl, "photoUploadUrl") ?? presenter.photoUploadUrl,
-        presentationUploadUrl:
-          optionalString(payload.presentationUploadUrl, "presentationUploadUrl") ??
-          presenter.presentationUploadUrl,
-        externalPresentationUrl:
-          optionalString(payload.externalPresentationUrl, "externalPresentationUrl") ??
-          presenter.externalPresentationUrl,
         photoSubmittedAt: useProfilePhoto || headshotUrl ? now : presenter.photoSubmittedAt,
         rsvpBySession: nextRsvpBySession,
         rsvpNotesBySession: rsvpNotes ?? presenter.rsvpNotesBySession,
@@ -3687,7 +3763,58 @@ export function createAppService(
         );
       }
 
-      return { ok: true, user: updatedUser, presenter: updatedPresenter };
+      return { ok: true, user: updatedUser, presenter: ownView(updatedPresenter) };
+    },
+
+    async getPresentation(context, eventId, presentationId) {
+      const presentation = await viewPresentation({
+        repository,
+        context,
+        organizer: isOrganizer(context),
+        eventId,
+        presentationId,
+        templateModifiedAt: onedrive?.isConfigured()
+          ? async (itemId) => onedrive.lastModifiedAt?.(itemId)
+          : undefined
+      });
+      return { ok: true, presentation };
+    },
+
+    async addPresentationMaterial(context, eventId, presentationId, body) {
+      const material = await addMaterial({
+        repository,
+        context,
+        organizer: isOrganizer(context),
+        eventId,
+        presentationId,
+        payload: optionalRecord(body, "body") ?? {}
+      });
+      await buildAudit(
+        repository,
+        context,
+        "Presentation",
+        `${eventId}:${presentationId}`,
+        "add_material",
+        undefined,
+        material
+      );
+      await notifications?.queuePresenterSubmissionNotifications(
+        context,
+        eventId,
+        `${context.actor.displayName} added presentation materials`
+      );
+      return { ok: true };
+    },
+
+    async getPresentationFile(context, eventId, presentationId, materialId) {
+      return findFile({
+        repository,
+        context,
+        organizer: isOrganizer(context),
+        eventId,
+        presentationId,
+        materialId
+      });
     },
 
     async listSponsors(context) {

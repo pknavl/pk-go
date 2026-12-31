@@ -121,6 +121,8 @@ functions:
 
   v1:
     handler: handlers/index.v1Handler
+    # Copying a presentation template waits on Microsoft Graph.
+    timeout: 29
     events:
       - httpApi:
           path: /v1/{proxy+}

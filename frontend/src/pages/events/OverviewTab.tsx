@@ -1,34 +1,35 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { AudienceFilter } from "../../components/AudienceFilter";
 import { TaskTable } from "../../components/TaskTable";
 import { Button } from "../../components/catalyst/button";
 import { Text } from "../../components/catalyst/text";
 import { Panel, StatusBadge } from "../../components/ui";
+import { byPresentation } from "../../lib/presentations";
 import type { SessionRecord } from "../../lib/api";
 import { formatDateTime } from "../../lib/dates";
 import { label } from "../../lib/format";
 import { filterByAudience, isOpen, sortByDueDate, TaskAudience } from "../../lib/tasks";
 import { useEventContext } from "./context";
 
-function Counts({ title, counts }: { title: string; counts: Record<string, number> }) {
-  const entries = Object.entries(counts).filter(([, count]) => count > 0);
+/** The statuses of the roster, in the order they are shown. */
+const statuses = ["confirmed", "invited", "prospective"];
 
+/** How many there are at each status. Those shown are given by the furthest each has got. */
+function Counts({ title, reached }: { title: string; reached: string[] }) {
   return (
     <Panel title={title}>
-      {entries.length === 0 ? (
-        <Text>None yet.</Text>
-      ) : (
-        <dl className="space-y-2">
-          {entries.map(([status, count]) => (
-            <div key={status} className="flex items-center justify-between">
-              <dt>
-                <StatusBadge status={status} />
-              </dt>
-              <dd className="text-lg font-semibold">{count}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <dl className="grid w-fit grid-cols-[auto_auto] items-center gap-x-6 gap-y-2">
+        {statuses.map((status) => (
+          <Fragment key={status}>
+            <dt>
+              <StatusBadge status={status} />
+            </dt>
+            <dd className="text-right text-lg font-semibold">
+              {reached.filter((entry) => entry === status).length}
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
     </Panel>
   );
 }
@@ -127,6 +128,10 @@ export default function OverviewTab() {
   // Confirmed presenters and organizers. Someone who is both answers as a presenter.
   const presenters = dashboard.presenters.filter((p) => p.pipelineStatus === "confirmed");
   const responses = dashboard.organizerRsvps ?? [];
+  // A talk has got as far as whichever of its presenters is furthest along.
+  const talks = byPresentation(dashboard.presenters).map(
+    (talk) => statuses.find((status) => talk.some((p) => p.pipelineStatus === status)) ?? ""
+  );
   const attendees: Attendee[] = [
     ...presenters.map((presenter) => ({ ...presenter, isPresenter: true })),
     ...[...new Set([...organizerIds, ...responses.map((response) => response.userId)])]
@@ -145,15 +150,11 @@ export default function OverviewTab() {
 
   return (
     <div className="space-y-6">
-      <Counts
-        title="Presenters"
-        counts={{
-          confirmed: presenters.length,
-          pending: dashboard.presenters.filter((p) =>
-            ["prospective", "invited"].includes(p.pipelineStatus)
-          ).length
-        }}
-      />
+      {/* Order is set by presentation; dinner and materials are counted by person. */}
+      <div className="grid max-w-xl gap-4 sm:grid-cols-2">
+        <Counts title="Presentations" reached={talks} />
+        <Counts title="Presenters" reached={dashboard.presenters.map((p) => p.pipelineStatus)} />
+      </div>
       {sessions.length === 0 ? (
         <Panel title="Attendance">
           <Text>No sessions are collecting RSVPs.</Text>

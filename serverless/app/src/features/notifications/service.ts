@@ -10,9 +10,9 @@ import type {
   Grant,
   NotificationChannel,
   NotificationDelivery,
-  PresenterOnEvent,
   Role,
   SessionRecord,
+  PresentationTemplate,
   TaskRecord,
   User
 } from "../domain/types";
@@ -322,7 +322,7 @@ export interface NotificationService {
   queuePresenterTemplateNotification(
     context: AppRequestContext,
     event: EventRecord,
-    presenter: PresenterOnEvent,
+    template: PresentationTemplate,
     user: User
   ): Promise<{ queuedNotificationCount: number }>;
   queueRehearsalSummaryNotifications(
@@ -393,8 +393,8 @@ export function createNotificationService(repository: AppRepository): Notificati
       });
     },
 
-    async queuePresenterTemplateNotification(context, event, presenter, user) {
-      if (user.status !== "active" || !presenter.oneDriveTemplateUrl) {
+    async queuePresenterTemplateNotification(context, event, template, user) {
+      if (user.status !== "active") {
         return { queuedNotificationCount: 0 };
       }
 
@@ -416,10 +416,8 @@ export function createNotificationService(repository: AppRepository): Notificati
 
       const message = [
         `Your PechaKucha presentation template for ${event.name} is ready.`,
-        presenter.oneDriveTemplateFileName
-          ? `File: ${presenter.oneDriveTemplateFileName}`
-          : undefined,
-        `Collaborate here (anyone with the link can edit): ${presenter.oneDriveTemplateUrl}`,
+        `File: ${template.fileName}`,
+        `Collaborate here (anyone with the link can edit): ${template.url}`,
         "Build your 20 slides right in this shared document and it will be picked up for show night."
       ]
         .filter(Boolean)

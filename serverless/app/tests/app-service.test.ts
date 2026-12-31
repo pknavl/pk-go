@@ -13,6 +13,8 @@ import type {
   ExpenseRecord,
   Grant,
   NotificationDelivery,
+  Presentation,
+  PresentationMaterial,
   PresenterOnEvent,
   SessionRecord,
   SitePageRecord,
@@ -145,6 +147,9 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
   let rsvps: EventRsvp[] = [];
   const venues = new Map<string, VenueRecord>();
 
+  const presentations = new Map<string, Presentation>();
+  const materials = new Map<string, PresentationMaterial>();
+
   return {
     async findUserById(userId) {
       return state.users.get(userId);
@@ -270,6 +275,23 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
       const list = state.presenters.get(record.eventId) ?? [];
       const filtered = list.filter((entry) => entry.userId !== record.userId);
       state.presenters.set(record.eventId, [...filtered, record]);
+    },
+    async findPresentation(eventId, presentationId) {
+      return presentations.get(`${eventId}:${presentationId}`);
+    },
+    async savePresentation(record) {
+      presentations.set(`${record.eventId}:${record.presentationId}`, record);
+    },
+    async listPresentationMaterials(eventId, presentationId) {
+      return [...materials.values()].filter(
+        (entry) => entry.eventId === eventId && entry.presentationId === presentationId
+      );
+    },
+    async savePresentationMaterial(record) {
+      materials.set(`${record.presentationId}:${record.materialId}`, record);
+    },
+    async deletePresentationMaterial(record) {
+      materials.delete(`${record.presentationId}:${record.materialId}`);
     },
     async deletePresenterOnEvent(eventId, userId) {
       state.presenters.set(
@@ -1078,8 +1100,6 @@ describe("app service MVP flows", () => {
       {
         programDisplayName: "Speaker One",
         headshotUrl: "https://example.org/photo.jpg",
-        presentationUploadUrl: "https://example.org/upload",
-        externalPresentationUrl: "https://example.org/slides.pdf",
         rsvpBySession: { sessionA: "yes" },
         dietaryRestrictions: "Vegetarian"
       }
@@ -1087,8 +1107,6 @@ describe("app service MVP flows", () => {
 
     expect(result.presenter.programDisplayName).toBe("Speaker One");
     expect(result.presenter.headshotUrl).toBe("https://example.org/photo.jpg");
-    expect(result.presenter.presentationUploadUrl).toBe("https://example.org/upload");
-    expect(result.presenter.externalPresentationUrl).toBe("https://example.org/slides.pdf");
     expect(result.presenter.rsvpBySession).toEqual({ sessionA: "yes" });
     expect(result.presenter.dietaryRestrictions).toBe("Vegetarian");
   });
@@ -1595,8 +1613,7 @@ describe("app service MVP flows", () => {
       dietaryRestrictions: "Vegan",
       internalNotes: "internal",
       emceeNotes: "say it right",
-      oneDriveTemplateUrl: "https://1drv.ms/edit-link",
-      presentationUploadUrl: "s3-private://private/presenter-assets/e/u/presentation/1-deck.pptx"
+      templateNotifiedAt: "2026-01-02T00:00:00.000Z"
     });
     const viewerUser = makeUser({ userId: "user-viewer", email: "viewer@example.org" });
     const repository = createMemoryRepository({
@@ -1632,8 +1649,7 @@ describe("app service MVP flows", () => {
     expect(record.dietaryRestrictions).toBeUndefined();
     expect(record.internalNotes).toBeUndefined();
     expect(record.emceeNotes).toBeUndefined();
-    expect(record.oneDriveTemplateUrl).toBeUndefined();
-    expect(record.presentationUploadUrl).toBeUndefined();
+    expect(record.templateNotifiedAt).toBeUndefined();
     expect(record.invitedAt).toBeUndefined();
 
     const emceeView = await service.listPresenters(
@@ -1652,13 +1668,152 @@ describe("app service MVP flows", () => {
       event.eventId
     );
     expect(emceeView.presenters[0]?.emceeNotes).toBe("say it right");
-    expect(emceeView.presenters[0]?.oneDriveTemplateUrl).toBeUndefined();
+    expect(emceeView.presenters[0]?.templateNotifiedAt).toBeUndefined();
 
     const organizerView = await service.listPresenters(
       makeContext({ actor: organizer }),
       event.eventId
     );
-    expect(organizerView.presenters[0]?.oneDriveTemplateUrl).toBe("https://1drv.ms/edit-link");
+    expect(organizerView.presenters[0]?.templateNotifiedAt).toBeTruthy();
+  });
+
+  it("completes the headshot task when a presenter uploads one for the event", async () => {
+    const user = makeUser();
+    const event = makeEvent();
+    const presenter: PresenterOnEvent = {
+      eventId: event.eventId,
+      userId: user.userId,
+      pipelineStatus: "confirmed",
+      includeInProgram: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: user.userId,
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    };
+    const repository = createMemoryRepository({
+      users: new Map([[user.userId, user]]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, [presenter]]])
+    });
+    await repository.saveTask({
+      taskId: "headshot",
+      eventId: event.eventId,
+      title: "Submit a headshot",
+      templateId: "presenter-submit-photo",
+      actionType: "submit_headshot",
+      assigneeIds: [user.userId],
+      eligibleRoles: ["presenter"],
+      subjectUserId: user.userId,
+      status: "open",
+      dueDate: "2030-01-01T00:00:00.000Z",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: user.userId,
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    } as TaskRecord);
+
+    await createAppService(repository).patchPresenterMeEvent(
+      makeContext({
+        actor: user,
+        grants: [makeGrant({ kind: "event", role: "presenter", eventId: event.eventId })]
+      }),
+      event.eventId,
+      { headshotUrl: "https://uploads.example.org/public/headshot.jpg" }
+    );
+
+    const [task] = await repository.listTasksForEvent(event.eventId);
+    expect(task?.status).toBe("completed");
+  });
+
+  it("shares one presentation between the presenters put on it", async () => {
+    const organizer = makeUser();
+    const ann = makeUser({ userId: "ann", email: "ann@example.org", displayName: "Ann" });
+    const bo = makeUser({ userId: "bo", email: "bo@example.org", displayName: "Bo" });
+    const cy = makeUser({ userId: "cy", email: "cy@example.org", displayName: "Cy" });
+    const event = makeEvent();
+    const onRoster = (userId: string): PresenterOnEvent => ({
+      eventId: event.eventId,
+      userId,
+      pipelineStatus: "confirmed",
+      includeInProgram: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: organizer.userId,
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    });
+    const service = createAppService(
+      createMemoryRepository({
+        users: new Map([organizer, ann, bo, cy].map((user) => [user.userId, user])),
+        events: new Map([[event.eventId, event]]),
+        presenters: new Map([[event.eventId, ["ann", "bo", "cy"].map(onRoster)]])
+      })
+    );
+    const as = (user: User) =>
+      makeContext({
+        actor: user,
+        grants: [
+          makeGrant({
+            userId: user.userId,
+            kind: "event",
+            role: "presenter",
+            eventId: event.eventId
+          })
+        ]
+      });
+    const admin = makeContext({ actor: organizer });
+    const deck = (userId: string) =>
+      `s3-private://private/presenter-assets/${event.eventId}/${userId}/presentation/1-deck.pdf`;
+
+    // Added while still on their own, and brought along.
+    await service.addPresentationMaterial(as(bo), event.eventId, "presentation_bo", {
+      kind: "link",
+      value: "https://example.org/bo"
+    });
+    await service.patchPresenter(admin, event.eventId, "bo", { presentsWithUserId: "ann" });
+    const shared = "presentation_ann";
+    await service.addPresentationMaterial(as(ann), event.eventId, shared, {
+      kind: "file",
+      value: deck("ann"),
+      name: "deck.pdf"
+    });
+
+    const seen = (await service.getPresentation(as(bo), event.eventId, shared)).presentation;
+    expect(seen.presenters.map((presenter) => presenter.userId).sort()).toEqual(["ann", "bo"]);
+    expect(seen.materials.map((material) => material.name).sort()).toEqual([
+      "deck.pdf",
+      "https://example.org/bo"
+    ]);
+    const file = seen.materials.find((material) => material.kind === "file")!;
+    expect(file.url).toBeUndefined();
+    await expect(
+      service.getPresentationFile(as(bo), event.eventId, shared, file.materialId)
+    ).resolves.toMatchObject({ value: deck("ann") });
+    await expect(
+      service.getPresentationFile(admin, event.eventId, shared, file.materialId)
+    ).resolves.toBeTruthy();
+
+    // Nobody else gets at it, nor claims its file as their own.
+    await expect(service.getPresentation(as(cy), event.eventId, shared)).rejects.toMatchObject({
+      code: "GRANT_REQUIRED"
+    });
+    await expect(
+      service.addPresentationMaterial(as(cy), event.eventId, "presentation_cy", {
+        kind: "file",
+        value: deck("ann")
+      })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    await expect(
+      service.addPresentationMaterial(as(cy), event.eventId, "presentation_cy", {
+        kind: "link",
+        value: "javascript:alert(1)"
+      })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+
+    // Separated, they start afresh and lose access to what was shared.
+    const { presenter } = await service.patchPresenter(admin, event.eventId, "bo", {
+      presentsWithUserId: ""
+    });
+    expect(presenter.presentationId).not.toBe(shared);
+    await expect(service.getPresentation(as(bo), event.eventId, shared)).rejects.toMatchObject({
+      code: "GRANT_REQUIRED"
+    });
   });
 
   it("hides subject-scoped tasks from other eligible-role holders", async () => {
@@ -1767,14 +1922,16 @@ describe("app service MVP flows", () => {
       presenterUser.userId
     );
 
-    expect(result.presenter.oneDriveTemplateUrl).toBe("https://1drv.ms/share/abc");
-    expect(result.presenter.oneDriveTemplateFileName).toBe("PechaKucha-v42-Pat.pptx");
-    expect(result.presenter.oneDriveTemplateNotifiedAt).toBeTruthy();
+    expect(result.fileName).toBe("PechaKucha-v42-Pat.pptx");
+    expect(result.presenter.templateNotifiedAt).toBeTruthy();
     expect(result.notificationQueued).toBe(true);
     expect(notifications.queuePresenterTemplateNotification).toHaveBeenCalled();
 
-    const stored = await repository.findPresenterOnEvent(event.eventId, presenterUser.userId);
-    expect(stored?.oneDriveTemplateUrl).toBe("https://1drv.ms/share/abc");
+    const stored = await repository.findPresentation(
+      event.eventId,
+      `presentation_${presenterUser.userId}`
+    );
+    expect(stored?.template?.url).toBe("https://1drv.ms/share/abc");
   });
 
   it("defers the template notification until the presenter is confirmed", async () => {
@@ -1839,7 +1996,7 @@ describe("app service MVP flows", () => {
       pipelineStatus: "confirmed"
     });
     expect(queueTemplate).toHaveBeenCalledTimes(1);
-    expect(invited.presenter.oneDriveTemplateNotifiedAt).toBeTruthy();
+    expect(invited.presenter.templateNotifiedAt).toBeTruthy();
 
     // A second invite (resend) does not re-notify.
     await service.invitePresenter(context, event.eventId, presenterUser.userId);

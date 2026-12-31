@@ -268,6 +268,22 @@ describe("event management", () => {
     expect(screen.getByText("Submit your bio")).toBeInTheDocument();
   });
 
+  it("counts the roster by status on the overview, confirmed first", async () => {
+    renderApp("/events/event-1");
+    const panel = (await heading("Presenters")).closest("section")!;
+
+    expect([...panel.querySelectorAll("dt")].map((term) => term.textContent)).toEqual([
+      "Confirmed",
+      "Invited",
+      "Prospective"
+    ]);
+    expect([...panel.querySelectorAll("dd")].map((value) => value.textContent)).toEqual([
+      "2",
+      "0",
+      "0"
+    ]);
+  });
+
   it("summarizes each rehearsal on the overview", async () => {
     renderApp("/events/event-1");
     const panel = within(
@@ -421,6 +437,38 @@ describe("event management", () => {
     );
   });
 
+  it("lists and moves co-presenters as one presentation", async () => {
+    const response = await apiMock.getEventDashboard();
+    const [pat, other] = response.dashboard.presenters;
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: {
+        ...response.dashboard,
+        presenters: [
+          { ...pat!, presentationId: "talk-1" },
+          { ...other!, presentationId: "talk-1", orderIndex: "003" },
+          { ...other!, userId: "presenter-3", orderIndex: "002" }
+        ] as any
+      }
+    });
+    await openTab("/presenters");
+
+    // Together, under one place in the running order.
+    const rows = screen.getAllByTestId(/roster-row-/).map((row) => row.dataset.testid);
+    expect(rows).toEqual([
+      "roster-row-presenter-1",
+      "roster-row-presenter-2",
+      "roster-row-presenter-3"
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /^Move Pat Presenter and .* down$/ }));
+
+    await waitFor(() =>
+      expect(apiMock.reorderPresenters).toHaveBeenCalledWith(
+        expect.objectContaining({ userIds: ["presenter-3", "presenter-1", "presenter-2"] })
+      )
+    );
+  });
+
   it("edits presenter program details", async () => {
     await openTab("/presenters");
     await rosterMenu("Pat Presenter", "Details");
@@ -445,7 +493,8 @@ describe("event management", () => {
 
   it("provisions a PowerPoint template", async () => {
     await openTab("/presenters");
-    await rosterMenu("Pat Presenter", "Create PPT Template");
+    await rosterMenu("Pat Presenter", "Presentation");
+    fireEvent.click(await screen.findByRole("button", { name: /PPT Template/ }));
 
     expect(await screen.findByText(/template created and presenter notified/i)).toBeInTheDocument();
     expect(apiMock.provisionPresenterTemplate).toHaveBeenCalledWith(

@@ -22,6 +22,7 @@ import { EmptyState, FormDialog, Icon, Panel } from "../../components/ui";
 import { TimeSelect } from "../../components/TimeSelect";
 import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
+import { byPresentation, rosterOrder } from "../../lib/presentations";
 import {
   createSession,
   deleteSession,
@@ -84,7 +85,10 @@ export default function SessionsTab() {
   const mainSession = dashboard.sessions.find((s) => s.kind === "event");
   const organizerRsvps = dashboard.organizerRsvps ?? [];
   const rsvpSessions = dashboard.rsvpSessions ?? dashboard.sessions;
-  const confirmed = dashboard.presenters.filter((p) => p.pipelineStatus === "confirmed");
+  // Those who present together are listed together.
+  const confirmed = byPresentation(
+    rosterOrder(dashboard.presenters.filter((p) => p.pipelineStatus === "confirmed"))
+  ).flat();
   const myId = me.user.userId;
   // An organizer who is also presenting answers once, as a presenter.
   const organizers = organizerRsvps.filter((r) => !confirmed.some((p) => p.userId === r.userId));

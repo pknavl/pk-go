@@ -66,7 +66,8 @@ export interface UploadService {
     userId: string;
     contentLength: number;
   }): Promise<Pick<PresenterAssetUploadResult, "assetUrl" | "uploadUrl" | "headers">>;
-  createPrivateDownloadUrl(key: string): Promise<string>;
+  /** With a file name, the browser saves it under that name. */
+  createPrivateDownloadUrl(key: string, fileName?: string): Promise<string>;
 }
 
 /** The photo editor exports a small JPEG; this leaves plenty of room. */
@@ -218,12 +219,15 @@ export function createUploadService(): UploadService {
       };
     },
 
-    async createPrivateDownloadUrl(key) {
+    async createPrivateDownloadUrl(key, fileName) {
       return getSignedUrl(
         client,
         new GetObjectCommand({
           Bucket: PRESENTER_UPLOADS_BUCKET_NAME,
-          Key: key
+          Key: key,
+          ResponseContentDisposition: fileName
+            ? `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`
+            : undefined
         }),
         { expiresIn: 60 * 15 }
       );

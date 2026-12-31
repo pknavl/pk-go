@@ -225,13 +225,10 @@ export interface PresenterOnEvent {
   bio?: string;
   headshotUrl?: string;
   socialLinks?: SocialLinks;
-  oneDriveTemplateUrl?: string;
-  oneDriveTemplateFileName?: string;
-  oneDriveTemplateProvisionedAt?: string;
-  oneDriveTemplateNotifiedAt?: string;
+  /** Shared by presenters who give one talk together. */
+  presentationId?: string;
+  templateNotifiedAt?: string;
   photoUploadUrl?: string;
-  presentationUploadUrl?: string;
-  externalPresentationUrl?: string;
   bioSubmittedAt?: string;
   photoSubmittedAt?: string;
   orderIndex?: string;
@@ -422,4 +419,36 @@ export interface AppRequestContext {
   cognitoGroups: string[];
   requestId?: string;
   sourceIp?: string;
+}
+
+/** The PowerPoint the backend copies for a presentation, and the link it is edited through. */
+export interface PresentationTemplate {
+  url: string;
+  fileName: string;
+  itemId?: string;
+  createdAt: string;
+}
+
+export interface Presentation {
+  presentationId: string;
+  eventId: string;
+  template?: PresentationTemplate;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * A file or link a presenter has handed in. Each is its own record and none is replaced, so
+ * they make a history, and two presenters adding at once cannot lose one.
+ */
+export interface PresentationMaterial {
+  materialId: string;
+  eventId: string;
+  presentationId: string;
+  kind: "file" | "link";
+  name: string;
+  /** A link's address, or a file's private storage reference. */
+  value: string;
+  addedBy: string;
+  addedAt: string;
 }
