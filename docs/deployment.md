@@ -291,15 +291,18 @@ S3 bucket/CloudFront distribution (prod only).
   `https://app-api.<domain>`); optional `VITE_SUBSCRIBE_URL` to override the
   Mailchimp signup link.
 - Data comes from unauthenticated app-service routes:
-  - `GET /public/site` — published events (upcoming/past), active sponsors, published pages
-  - `GET /public/events/{slug}` — event detail with confirmed, include-in-program presenters
+  - `GET /public/site`: published events (upcoming/past), active sponsors, current organizers
+  - `GET /public/events/{slug}`: event detail with confirmed presenters not hidden from the program
 - Content is managed in the admin portal:
-  - "Public Site Content" card: sponsors and static pages (publish flag per page)
+  - "Website" page: redirects, which work as SquareSpace's URL mappings do. The app copies them to a
+    CloudFront key-value store, and a CloudFront Function answers them with real 301s and 302s
+    (`infra/terraform/main/redirects.js`). Other page text is fixed in `website/`
   - "Event program" tab per event: description, ticket URL, publish/unpublish
-  - "Marketing materials" tab per event: posters, one of which is shown on the website
-- Go-live: the apex Route53 alias record is intentionally disabled in
-  `infra/terraform/main/main.tf`; enable it when ready to point the apex domain
-  at the new site instead of SquareSpace.
+  - "Marketing materials" tab per event: posters shown on the website
+- Pages are addressed by path, so the distribution returns `index.html` for unknown paths.
+- Go-live: the prod apex Route53 alias record is intentionally disabled in
+  `infra/terraform/main/main.tf`. See [`marketing-site.md`](marketing-site.md) for the cutover
+  checklist and the SquareSpace migration.
 
 ## Verifying a deployment
 

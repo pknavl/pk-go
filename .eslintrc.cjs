@@ -47,7 +47,7 @@ module.exports = {
     signIn,
     {
       // Vendored from the Tailwind Plus Catalyst kit; kept as shipped.
-      files: ["frontend/src/components/catalyst/**"],
+      files: ["frontend/src/components/catalyst/**", "website/src/components/catalyst/**"],
       rules: { "prefer-const": "off" }
     }
   ]
