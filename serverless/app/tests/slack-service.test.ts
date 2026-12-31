@@ -93,6 +93,9 @@ function createRepository(users: User[]): AppRepository {
     async findPresentation() {
       return undefined;
     },
+    async listPresentations() {
+      return [];
+    },
     async savePresentation() {},
     async listPresentationMaterials() {
       return [];

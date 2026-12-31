@@ -27,6 +27,7 @@ import {
   presentationIdFor,
   presentersOf,
   regroupPresenter,
+  saveVideoDetails,
   viewPresentation
 } from "./presentations";
 import type { MailchimpService } from "../integrations/mailchimp-service";
@@ -347,6 +348,12 @@ export interface AppService {
     eventId: string,
     presentationId: string
   ): Promise<{ ok: true; presentation: Awaited<ReturnType<typeof viewPresentation>> }>;
+  patchPresentation(
+    context: AppRequestContext,
+    eventId: string,
+    presentationId: string,
+    body: unknown
+  ): Promise<{ ok: true }>;
   addPresentationMaterial(
     context: AppRequestContext,
     eventId: string,
@@ -3780,6 +3787,28 @@ export function createAppService(
           : undefined
       });
       return { ok: true, presentation };
+    },
+
+    async patchPresentation(context, eventId, presentationId, body) {
+      const before = await loadPresentation(repository, eventId, presentationId);
+      const after = await saveVideoDetails({
+        repository,
+        context,
+        organizer: isOrganizer(context),
+        eventId,
+        presentationId,
+        payload: optionalRecord(body, "body") ?? {}
+      });
+      await buildAudit(
+        repository,
+        context,
+        "Presentation",
+        `${eventId}:${presentationId}`,
+        "update",
+        before,
+        after
+      );
+      return { ok: true };
     },
 
     async addPresentationMaterial(context, eventId, presentationId, body) {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { participants } from "../src/features/app/rsvp";
 import { requestMailingListChoices } from "../src/features/app/mailing-lists";
+import { requestVideoDetails } from "../src/features/app/presentations";
 import { createAppService } from "../src/features/app/service";
 import type { AppRepository } from "../src/features/data/repository";
 import type { IdentityService } from "../src/features/auth/identity";
@@ -278,6 +279,9 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     },
     async findPresentation(eventId, presentationId) {
       return presentations.get(`${eventId}:${presentationId}`);
+    },
+    async listPresentations(eventId) {
+      return [...presentations.values()].filter((entry) => entry.eventId === eventId);
     },
     async savePresentation(record) {
       presentations.set(`${record.eventId}:${record.presentationId}`, record);
@@ -1721,6 +1725,45 @@ describe("app service MVP flows", () => {
 
     const [task] = await repository.listTasksForEvent(event.eventId);
     expect(task?.status).toBe("completed");
+  });
+
+  it("asks for video details after the night, once for each talk", async () => {
+    const ann = makeUser({ userId: "ann", email: "ann@example.org" });
+    const bo = makeUser({ userId: "bo", email: "bo@example.org" });
+    const event = makeEvent({ date: "2026-07-01" });
+    const onRoster = (userId: string): PresenterOnEvent => ({
+      eventId: event.eventId,
+      userId,
+      presentationId: "talk",
+      pipelineStatus: "confirmed",
+      includeInProgram: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: "user-1",
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    });
+    const repository = createMemoryRepository({
+      users: new Map([ann, bo].map((user) => [user.userId, user])),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([[event.eventId, ["ann", "bo"].map(onRoster)]])
+    });
+    const statuses = async () =>
+      (await repository.listTasksForEvent(event.eventId)).map((task) => task.status);
+
+    await requestVideoDetails(repository, "2026-07-01T20:00:00.000Z");
+    expect(await statuses()).toEqual([]);
+    await requestVideoDetails(repository, "2026-07-03T00:00:00.000Z");
+    expect(await statuses()).toEqual(["open", "open"]);
+
+    await createAppService(repository).patchPresentation(
+      makeContext({
+        actor: bo,
+        grants: [makeGrant({ userId: "bo", kind: "event", role: "presenter" })]
+      }),
+      event.eventId,
+      "talk",
+      { title: "City gardens", description: "What grows between the pavements." }
+    );
+    expect(await statuses()).toEqual(["completed", "completed"]);
   });
 
   it("counts the open tasks that are the person's to do", async () => {

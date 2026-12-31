@@ -1,4 +1,7 @@
 import type { AppRepository } from "../data/repository";
+import { syncActionTasks } from "./task-actions";
+import { taskActions } from "../domain/task-actions";
+import { computeReminderSchedule, computeTaskExpiry } from "../domain/task-templates";
 import type {
   AppRequestContext,
   Presentation,
@@ -7,7 +10,7 @@ import type {
 } from "../domain/types";
 import { badRequest, forbidden, notFound } from "../../shared/app-error";
 import { makeId } from "../../shared/ids";
-import { nowIso } from "../../shared/time";
+import { addDays, nowIso } from "../../shared/time";
 import { optionalString, requireString } from "../../shared/validation";
 
 /*
@@ -81,7 +84,11 @@ export async function viewPresentation(input: {
 }) {
   const { repository, context, organizer, eventId, presentationId } = input;
   const presenters = await requireAccess(repository, context, organizer, eventId, presentationId);
-  const { template } = await loadPresentation(repository, eventId, presentationId);
+  const { template, title, description } = await loadPresentation(
+    repository,
+    eventId,
+    presentationId
+  );
   const materials = await repository.listPresentationMaterials(eventId, presentationId);
   const names = new Map(
     (await repository.listUsers()).map((user) => [user.userId, user.displayName])
@@ -94,6 +101,8 @@ export async function viewPresentation(input: {
 
   return {
     presentationId,
+    title,
+    description,
     presenters: presenters.map((presenter) => ({
       userId: presenter.userId,
       name: presenter.programDisplayName ?? names.get(presenter.userId) ?? "Presenter"
@@ -214,10 +223,129 @@ export async function regroupPresenter(input: {
     }
     const mine = await repository.findPresentation(eventId, from);
     const theirs = await loadPresentation(repository, eventId, to);
-    if (mine?.template && !theirs.template) {
-      await repository.savePresentation({ ...theirs, template: mine.template });
+    if (mine) {
+      // What the others already have wins.
+      await repository.savePresentation({
+        ...theirs,
+        template: theirs.template ?? mine.template,
+        title: theirs.title ?? mine.title,
+        description: theirs.description ?? mine.description
+      });
     }
   }
 
   return to;
+}
+
+/** YouTube's own limits, since that is where these end up. */
+const MAX_TITLE = 100;
+const MAX_DESCRIPTION = 5000;
+
+/** The title and description the video of the talk is published under. */
+export async function saveVideoDetails(input: {
+  repository: AppRepository;
+  context: AppRequestContext;
+  organizer: boolean;
+  eventId: string;
+  presentationId: string;
+  payload: Record<string, unknown>;
+}): Promise<Presentation> {
+  const { repository, context, organizer, eventId, presentationId, payload } = input;
+  const presenters = await requireAccess(repository, context, organizer, eventId, presentationId);
+  const title = requireString(payload.title, "title").trim();
+  const description = requireString(payload.description, "description").trim();
+  if (title.length > MAX_TITLE || description.length > MAX_DESCRIPTION) {
+    throw badRequest(
+      "VALIDATION_FAILED",
+      `Keep the title to ${MAX_TITLE} characters and the description to ${MAX_DESCRIPTION}`
+    );
+  }
+
+  const presentation = {
+    ...(await loadPresentation(repository, eventId, presentationId)),
+    title,
+    description,
+    updatedAt: nowIso()
+  };
+  await repository.savePresentation(presentation);
+  // One answer serves everyone who gave the talk.
+  await syncActionTasks({
+    repository,
+    actorUserId: context.actor.userId,
+    eventId,
+    type: "submit_video_details",
+    matches: (task) => presenters.some((p) => p.userId === task.subjectUserId),
+    facts: { presentation }
+  });
+  return presentation;
+}
+
+export const videoDetailsTemplateId = "presenter-video-details";
+
+/** How long after a night its presenters are still asked, so that old events stay quiet. */
+const ASK_FOR_DAYS = 30;
+
+/** Run on a schedule: once a night is over, asks its presenters to name and describe their talk. */
+export async function requestVideoDetails(
+  repository: AppRepository,
+  now = nowIso()
+): Promise<void> {
+  const earliest = addDays(now, -ASK_FOR_DAYS);
+
+  for (const event of await repository.listEvents()) {
+    const over = computeTaskExpiry(event);
+    if (event.status === "cancelled" || event.archivedAt || over > now || over < earliest) {
+      continue;
+    }
+
+    const tasks = await repository.listTasksForEvent(event.eventId);
+    for (const presenter of await repository.listPresentersForEvent(event.eventId)) {
+      const { userId } = presenter;
+      // Asked once: a finished or dismissed task counts.
+      if (
+        presenter.pipelineStatus !== "confirmed" ||
+        tasks.some(
+          (task) => task.templateId === videoDetailsTemplateId && task.subjectUserId === userId
+        )
+      ) {
+        continue;
+      }
+
+      const presentation = await repository.findPresentation(
+        event.eventId,
+        presentationIdFor(presenter)
+      );
+      const user = await repository.findUserById(userId);
+      if (
+        user?.status !== "active" ||
+        taskActions.submit_video_details.isComplete({ presentation })
+      ) {
+        continue;
+      }
+
+      const dueDate = addDays(now, 14);
+      await repository.saveTask({
+        // Predictable, so that simultaneous runs cannot create two.
+        taskId: `task_video_${event.eventId}_${userId}`,
+        eventId: event.eventId,
+        title: "Add your talk's title and description",
+        description: "Thanks for presenting! These go with the video of your talk on YouTube.",
+        templateId: videoDetailsTemplateId,
+        actionType: "submit_video_details",
+        generatorId: `generator:${videoDetailsTemplateId}`,
+        assigneeIds: [userId],
+        eligibleRoles: ["presenter"],
+        assignmentMode: "assigned",
+        reminderPolicy: "default",
+        status: "open",
+        subjectUserId: userId,
+        visibility: "subject_and_organizers",
+        dueDate,
+        ...computeReminderSchedule(dueDate, now),
+        createdAt: now,
+        createdBy: "system",
+        updatedAt: now
+      });
+    }
+  }
 }

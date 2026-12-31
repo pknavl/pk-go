@@ -189,6 +189,7 @@ export interface AppRepository {
   savePresenterOnEvent(record: PresenterOnEvent, eventDate?: string): Promise<void>;
   deletePresenterOnEvent(eventId: string, userId: string): Promise<void>;
   findPresentation(eventId: string, presentationId: string): Promise<Presentation | undefined>;
+  listPresentations(eventId: string): Promise<Presentation[]>;
   savePresentation(presentation: Presentation): Promise<void>;
   listPresentationMaterials(
     eventId: string,
@@ -449,6 +450,11 @@ class DynamoAppRepository implements AppRepository {
   ): Promise<Presentation | undefined> {
     const key = presentationKey(eventId, presentationId);
     return decodeData<Presentation>(await getTableItem(key.PK, key.SK));
+  }
+
+  async listPresentations(eventId: string): Promise<Presentation[]> {
+    const items = await queryPartition(eventPk(eventId), "PRESENTATION#");
+    return items.map((item) => item.data as Presentation);
   }
 
   async savePresentation(presentation: Presentation): Promise<void> {

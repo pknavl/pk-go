@@ -6,11 +6,15 @@ import {
 import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
+import { Field, FieldGroup, Label } from "../../components/catalyst/fieldset";
+import { Input } from "../../components/catalyst/input";
 import { Text } from "../../components/catalyst/text";
+import { Textarea } from "../../components/catalyst/textarea";
 import { AddMaterial, MaterialHistory } from "../../components/PresentationMaterials";
 import { Icon, Loaded, Panel } from "../../components/ui";
+import { useAction } from "../../hooks/useAction";
 import { useResource } from "../../hooks/useResource";
-import { getPresentation, PresentationRecord } from "../../lib/api";
+import { getPresentation, patchPresentation, PresentationRecord } from "../../lib/api";
 import { formatDateTime } from "../../lib/dates";
 
 const SLIDES = 20;
@@ -59,6 +63,64 @@ function SlidePreview({ slides = [] }: { slides?: string[] }) {
   );
 }
 
+/** Asked for once the night is over. */
+function VideoDetails({
+  eventId,
+  presentation,
+  onSaved
+}: {
+  eventId: string;
+  presentation: PresentationRecord;
+  onSaved: () => Promise<void>;
+}) {
+  const { api } = useSignedIn();
+  const { busy, run } = useAction();
+  const [title, setTitle] = useState(presentation.title ?? "");
+  const [description, setDescription] = useState(presentation.description ?? "");
+
+  return (
+    <Panel title="Video details" description="These go with the video of your talk on YouTube.">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run(async () => {
+            const { presentationId } = presentation;
+            const body = { title, description };
+            await patchPresentation({ ...api, eventId, presentationId, body });
+            await onSaved();
+            return "Video details saved";
+          });
+        }}
+      >
+        <FieldGroup>
+          <Field>
+            <Label>Title</Label>
+            <Input
+              required
+              maxLength={100}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </Field>
+          <Field>
+            <Label>Description</Label>
+            <Textarea
+              required
+              rows={4}
+              maxLength={5000}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </Field>
+          <Button type="submit" disabled={busy}>
+            Save video details
+          </Button>
+        </FieldGroup>
+      </form>
+    </Panel>
+  );
+}
+
 function Template({ template }: { template: PresentationRecord["template"] }) {
   return (
     <Panel title="Shared template">
@@ -83,10 +145,13 @@ function Template({ template }: { template: PresentationRecord["template"] }) {
 
 export function SlidesTab({
   eventId,
-  presentationId
+  presentationId,
+  over
 }: {
   eventId: string;
   presentationId: string;
+  /** The night has been and gone. */
+  over: boolean;
 }) {
   const { api, me } = useSignedIn();
   const resource = useResource(
@@ -108,6 +173,13 @@ export function SlidesTab({
                 You're presenting with {others.join(" and ")}. You share the slides, files and links
                 here.
               </Text>
+            ) : null}
+            {over ? (
+              <VideoDetails
+                eventId={eventId}
+                presentation={presentation}
+                onSaved={resource.reload}
+              />
             ) : null}
             <Template template={presentation.template} />
             <Panel

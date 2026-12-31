@@ -1,4 +1,4 @@
-import type { EventRecord, PresenterOnEvent, TaskRecord, User } from "./types";
+import type { EventRecord, Presentation, PresenterOnEvent, TaskRecord, User } from "./types";
 
 /**
  * Some tasks are done by doing something in the app, not by ticking them off. Each such task
@@ -10,7 +10,8 @@ export const taskActionTypes = [
   "rsvp",
   "choose_mailing_lists",
   "add_email",
-  "publish_poster"
+  "publish_poster",
+  "submit_video_details"
 ] as const;
 
 export type TaskActionType = (typeof taskActionTypes)[number];
@@ -22,6 +23,7 @@ export interface TaskActionFacts {
   /** The person the task is about. */
   user?: User;
   presenter?: PresenterOnEvent;
+  presentation?: Presentation;
   /** Of the sessions an RSVP task covers: how many await an answer, and whether any has one. */
   rsvp?: { awaiting: number; answered: boolean };
 }
@@ -84,6 +86,14 @@ export const taskActions: Record<TaskActionType, TaskActionDefinition> = {
     performedBy: "organizer",
     completesWhen: "the event has a poster",
     isComplete: ({ event }) => Boolean(event?.posterAssetIds?.length)
+  },
+  submit_video_details: {
+    label: "Add video details",
+    href: (task) => `/presentations?event=${task.eventId}&tab=slides`,
+    performedBy: "assignee",
+    completesWhen: "the talk has a title and description",
+    isComplete: ({ presentation }) => Boolean(presentation?.title && presentation.description),
+    revisitable: true
   }
 };
 
@@ -94,7 +104,8 @@ const actionsByTemplate: Record<string, TaskActionType> = {
   "presenter-rsvp-rehearsals": "rsvp",
   "presenter-mailing-lists": "choose_mailing_lists",
   "presenter-add-email": "add_email",
-  "event-poster-ready": "publish_poster"
+  "event-poster-ready": "publish_poster",
+  "presenter-video-details": "submit_video_details"
 };
 
 export function actionTypeOf(task: TaskRecord): TaskActionType | undefined {

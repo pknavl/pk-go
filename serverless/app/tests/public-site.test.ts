@@ -137,6 +137,9 @@ function createStubRepository(state: {
     async findPresentation() {
       return undefined;
     },
+    async listPresentations() {
+      return [];
+    },
     async savePresentation() {},
     async listPresentationMaterials() {
       return [];

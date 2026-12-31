@@ -677,6 +677,9 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       if (segments.length === 5 && method === "GET") {
         return ok(await service.getPresentation(context, eventId, presentationId));
       }
+      if (segments.length === 5 && method === "PATCH") {
+        return ok(await service.patchPresentation(context, eventId, presentationId, body));
+      }
       if (segments.length === 6 && segments[5] === "materials" && method === "POST") {
         return created(
           await service.addPresentationMaterial(context, eventId, presentationId, body)

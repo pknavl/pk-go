@@ -1252,6 +1252,9 @@ export function listContacts(input: { baseUrl: string; token: string }) {
 
 export interface PresentationRecord {
   presentationId: string;
+  /** What the video of the talk is published under. */
+  title?: string;
+  description?: string;
   presenters: { userId: string; name: string }[];
   template?: {
     url: string;
@@ -1285,6 +1288,17 @@ export function getPresentation(input: PresentationPath) {
   return request<{ ok: true; presentation: PresentationRecord }>({
     ...input,
     path: presentationPath(input)
+  });
+}
+
+export function patchPresentation(
+  input: PresentationPath & { body: { title: string; description: string } }
+) {
+  return request<{ ok: true }>({
+    ...input,
+    path: presentationPath(input),
+    method: "PATCH",
+    body: input.body
   });
 }
 
