@@ -301,6 +301,18 @@ resource "aws_cloudfront_distribution" "apex" {
     max_ttl                = 31536000
   }
 
+  # The website routes by path, so an address with no file behind it gets the app.
+  dynamic "custom_error_response" {
+    for_each = [403, 404]
+
+    content {
+      error_code            = custom_error_response.value
+      response_code         = 200
+      response_page_path    = "/index.html"
+      error_caching_min_ttl = 0
+    }
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"

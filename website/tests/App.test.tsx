@@ -1,6 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { formatTime, safeUrl } from "../src/lib/format";
 
 const apiMocks = vi.hoisted(() => ({
   fetchSite: vi.fn(),
@@ -14,110 +16,197 @@ vi.mock("../src/lib/api", async (importOriginal) => {
   return { ...original, ...apiMocks };
 });
 
-const site = {
-  upcomingEvents: [
-    {
-      slug: "v42",
-      name: "PechaKucha Night Vol. 42",
-      isVolume: true,
-      volumeNumber: 42,
-      date: "2099-09-01T00:00:00.000Z",
-      venueName: "The Grey Eagle",
-      publicDescription: "Nine speakers, one unforgettable night.",
-      status: "planned"
-    }
-  ],
-  pastEvents: [
-    {
-      slug: "v41",
-      name: "Volume 41",
-      isVolume: true,
-      volumeNumber: 41,
-      date: "2026-05-22T00:00:00.000Z",
-      venueName: "The Grey Eagle",
-      status: "completed"
-    }
-  ],
-  sponsors: [
-    {
-      name: "Grey Eagle",
-      tier: "venue",
-      url: "https://thegreyeagle.com"
-    }
-  ],
-  pages: [
-    {
-      pageId: "what-is-pechakucha",
-      title: "What is PechaKucha?",
-      bodyHtml: "<p>20 slides x 20 seconds.</p>"
-    }
-  ]
+const upcoming = {
+  slug: "v42",
+  name: "PechaKucha Night Vol. 42",
+  isVolume: true,
+  volumeNumber: 42,
+  date: "2099-09-01T12:00:00.000Z",
+  venueName: "The Grey Eagle",
+  venueAddress: "185 Clingman Ave",
+  eventStartTime: "19:30",
+  publicDescription: "Nine speakers, one unforgettable night.",
+  ticketUrl: "https://tickets.example.org/v42",
+  status: "planned"
 };
 
+const past = {
+  slug: "v41",
+  name: "Volume 41",
+  isVolume: true,
+  volumeNumber: 41,
+  date: "2026-05-22T12:00:00.000Z",
+  venueName: "The Mule",
+  ticketUrl: "https://tickets.example.org/v41",
+  status: "completed"
+};
+
+const site = {
+  upcomingEvents: [upcoming],
+  pastEvents: [past],
+  sponsors: [{ name: "Grey Eagle", tier: "venue", url: "https://thegreyeagle.com" }],
+  organizers: [{ displayName: "Olive Organizer", bio: "<p>Runs the nights</p>" }]
+};
+
+const renderAt = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>
+  );
+
+const heading = (name: string | RegExp, level = 1) => screen.findByRole("heading", { name, level });
+
 beforeEach(() => {
-  window.location.hash = "";
   apiMocks.fetchSite.mockResolvedValue(site);
-  apiMocks.fetchEvent.mockResolvedValue({
-    ...site.upcomingEvents[0],
+  apiMocks.fetchEvent.mockImplementation(async (slug: string) => ({
+    ...(slug === "v41" ? past : upcoming),
     presenters: [
       {
         displayName: "Pat Presenter",
+        presentationTitle: "On Moss",
         bio: "<p>Maker of things</p>",
-        headshotUrl: "https://example.org/pat.jpg"
+        headshotUrl: "/public/headshots/user-2"
       }
     ]
-  });
+  }));
 });
 
 describe("public website", () => {
-  it("renders upcoming and past events on the home page", async () => {
-    render(<App />);
+  it("leads with the next night and its tickets", async () => {
+    renderAt("/");
 
-    expect(await screen.findByText(/Vol\. 42/)).toBeInTheDocument();
-    expect(screen.getByText(/Volume 41/)).toBeInTheDocument();
+    expect(await heading(upcoming.name, 2)).toBeInTheDocument();
     expect(screen.getByText(/Nine speakers, one unforgettable night/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Subscribe/i })).toHaveAttribute(
+    for (const link of screen.getAllByRole("link", { name: "Get tickets" })) {
+      expect(link).toHaveAttribute("href", upcoming.ticketUrl);
+    }
+    expect(screen.getByRole("link", { name: "Volume 41" })).toHaveAttribute("href", "/events/v41");
+    expect(screen.getByRole("link", { name: "Join the mailing list" })).toHaveAttribute(
       "href",
       "https://example.org/subscribe"
     );
   });
 
-  it("shows nav links only for published pages", async () => {
-    render(<App />);
+  it("links to the social accounts", async () => {
+    renderAt("/");
 
-    await screen.findByText(/Vol\. 42/);
-    expect(screen.getByRole("link", { name: /What is PechaKucha\?/i })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Be a Presenter/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Facebook" })).toHaveAttribute(
+      "href",
+      "https://www.facebook.com/pknavl"
+    );
+    expect(screen.getByRole("link", { name: "Instagram" })).toHaveAttribute(
+      "href",
+      "https://www.instagram.com/pechakuchaavl"
+    );
   });
 
-  it("renders an event detail page with presenters", async () => {
-    window.location.hash = "#/events/v42";
-    render(<App />);
+  it("invites subscriptions when nothing is scheduled", async () => {
+    apiMocks.fetchSite.mockResolvedValue({ ...site, upcomingEvents: [] });
+    renderAt("/");
 
-    expect(await screen.findByText(/Pat Presenter/)).toBeInTheDocument();
-    expect(screen.getByText(/Maker of things/)).toBeInTheDocument();
-    expect(apiMocks.fetchEvent).toHaveBeenCalledWith("v42");
+    expect(await heading("The next night is being planned", 2)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Get tickets" })).not.toBeInTheDocument();
   });
 
-  it("renders a published static page", async () => {
-    window.location.hash = "#/pages/what-is-pechakucha";
-    render(<App />);
+  it("introduces the organizers, once there are any", async () => {
+    renderAt("/organizers");
 
-    expect(
-      await screen.findByRole("heading", { name: /What is PechaKucha\?/i, level: 1 })
-    ).toBeInTheDocument();
-    expect(screen.getByText(/20 slides x 20 seconds/)).toBeInTheDocument();
+    expect(await screen.findByText("Olive Organizer")).toBeInTheDocument();
+    expect(screen.getByText("Runs the nights")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Organizers" })).toBeInTheDocument();
   });
 
-  it("renders the sponsors page", async () => {
-    window.location.hash = "#/sponsors";
-    render(<App />);
+  it("leaves organizers out of the menu when there are none", async () => {
+    apiMocks.fetchSite.mockResolvedValue({ ...site, organizers: [] });
+    renderAt("/");
 
-    await waitFor(() => {
-      expect(screen.getByRole("link", { name: /Grey Eagle/i })).toHaveAttribute(
-        "href",
-        "https://thegreyeagle.com"
-      );
-    });
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Present" })).toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "Organizers" })).not.toBeInTheDocument();
+  });
+
+  it("searches past events", async () => {
+    renderAt("/events");
+    const search = await screen.findByRole("searchbox", { name: "Search past events" });
+    fireEvent.change(search, { target: { value: "mule" } });
+    expect(screen.getByRole("link", { name: "Volume 41" })).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "nowhere" } });
+    expect(screen.getByText("No past events match.")).toBeInTheDocument();
+  });
+
+  it("shows an event's venue and lineup", async () => {
+    renderAt("/events/v42");
+
+    expect(await screen.findByText("Pat Presenter")).toBeInTheDocument();
+    expect(screen.getByText("“On Moss”")).toBeInTheDocument();
+    expect(screen.getByText("185 Clingman Ave")).toBeInTheDocument();
+    expect(screen.getByText("7:30 PM")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Pat Presenter headshot" })).toHaveAttribute(
+      "src",
+      "https://app-api.example.org/public/headshots/user-2"
+    );
+  });
+
+  it("stops selling tickets once a night is over", async () => {
+    apiMocks.fetchSite.mockResolvedValue({ ...site, upcomingEvents: [] });
+    renderAt("/events/v41");
+
+    await heading("Volume 41");
+    expect(screen.queryByRole("link", { name: "Get tickets" })).not.toBeInTheDocument();
+  });
+
+  it("says when an event can't be found", async () => {
+    apiMocks.fetchEvent.mockRejectedValue(new Error("404"));
+    renderAt("/events/nope");
+
+    expect(await heading("Event not found")).toBeInTheDocument();
+  });
+
+  it("offers the proposal form to would-be presenters", async () => {
+    renderAt("/be-a-presenter");
+
+    expect(await screen.findByRole("link", { name: "Submit a proposal" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("docs.google.com/forms")
+    );
+  });
+
+  it("shows the sponsors", async () => {
+    renderAt("/sponsors");
+
+    expect(await screen.findByRole("link", { name: "Grey Eagle" })).toHaveAttribute(
+      "href",
+      "https://thegreyeagle.com"
+    );
+  });
+
+  it.each([
+    ["/what-is-pecha-kucha", "What is PechaKucha?"],
+    ["/our-current-sponsors", "Put your name behind a good night"],
+    ["/events/vol42", upcoming.name],
+    ["/events/2017/11/30/v42", upcoming.name],
+    ["/nothing-here", "Page not found"]
+  ])("answers the old address %s", async (path, title) => {
+    renderAt(path);
+
+    expect(await heading(title)).toBeInTheDocument();
+  });
+
+  it("says when the site can't load", async () => {
+    apiMocks.fetchSite.mockRejectedValue(new Error("down"));
+    renderAt("/");
+
+    expect(await screen.findByText(/temporarily unavailable/)).toBeInTheDocument();
+  });
+});
+
+describe("formatting", () => {
+  it("reads stored times and typed addresses", () => {
+    expect(formatTime("00:05")).toBe("12:05 AM");
+    expect(formatTime("7ish")).toBe("7ish");
+    expect(safeUrl("example.org")).toBe("https://example.org");
+    expect(safeUrl("data:text/html,x")).toBeUndefined();
   });
 });
