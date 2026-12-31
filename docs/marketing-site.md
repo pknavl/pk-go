@@ -37,6 +37,12 @@ contact details are published for organizers or presenters. To leave someone off
   sponsors already stored still show on the website, and the API for them remains.
 - A ticket link or public description can now be removed.
 
+## Dev preview
+
+`https://dev.pechakuchaavl.org`, deployed by the dev workflows. **Not live until the branch is first
+deployed**: run Manual Deploy to Dev with `backend` and `frontend` selected (it applies Terraform
+first). That first apply also replaces dev's CloudFront certificate to add the new name.
+
 ## Cutover checklist
 
 - [ ] Run the data migration (below) and have an organizer review it.
@@ -51,7 +57,6 @@ contact details are published for organizers or presenters. To leave someone off
 
 ## Not built yet
 
-- [ ] A dev preview of the site. It is built and deployed for production only.
 - [ ] **Link previews and search.** The site renders in the browser, so shared links show the same
       title and description for every page, with no image. SquareSpace gives each event its own.
       Needs prerendering at build or publish time, or an edge function. Also add `sitemap.xml`.

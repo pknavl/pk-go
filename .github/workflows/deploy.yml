@@ -216,13 +216,8 @@ jobs:
         run: |
           APP_BUCKET="$(aws ssm get-parameter --name "/${PROJECT_SLUG}/${STAGE}/frontend/app-bucket" --region "$AWS_REGION" --query 'Parameter.Value' --output text)"
           APP_DIST_ID="$(aws ssm get-parameter --name "/${PROJECT_SLUG}/${STAGE}/frontend/app-distribution-id" --region "$AWS_REGION" --query 'Parameter.Value' --output text)"
-          APEX_BUCKET=""
-          APEX_DIST_ID=""
-
-          if [[ "$STAGE" == "prod" ]]; then
-            APEX_BUCKET="$(aws ssm get-parameter --name "/${PROJECT_SLUG}/${STAGE}/frontend/apex-bucket" --region "$AWS_REGION" --query 'Parameter.Value' --output text)"
-            APEX_DIST_ID="$(aws ssm get-parameter --name "/${PROJECT_SLUG}/${STAGE}/frontend/apex-distribution-id" --region "$AWS_REGION" --query 'Parameter.Value' --output text)"
-          fi
+          APEX_BUCKET="$(aws ssm get-parameter --name "/${PROJECT_SLUG}/${STAGE}/frontend/apex-bucket" --region "$AWS_REGION" --query 'Parameter.Value' --output text)"
+          APEX_DIST_ID="$(aws ssm get-parameter --name "/${PROJECT_SLUG}/${STAGE}/frontend/apex-distribution-id" --region "$AWS_REGION" --query 'Parameter.Value' --output text)"
 
           USER_POOL_ID="$(aws ssm get-parameter --name "/${PROJECT_SLUG}/${STAGE}/cognito/user-pool-id" --region "$AWS_REGION" --query 'Parameter.Value' --output text)"
           APP_CLIENT_ID="$(aws ssm get-parameter --name "/${PROJECT_SLUG}/${STAGE}/cognito/app-client-id" --region "$AWS_REGION" --query 'Parameter.Value' --output text)"
@@ -259,21 +254,18 @@ jobs:
       - name: Deploy app frontend bucket
         run: aws s3 sync frontend/dist "s3://${APP_BUCKET}" --delete
 
-      - name: Build public marketing site
-        if: env.STAGE == 'prod'
+      - name: Build public website
         run: |
           VITE_PUBLIC_API_URL="$VITE_APP_API_URL" \
           npm run build --workspace @pkgo/website
 
-      - name: Deploy apex marketing site
-        if: env.STAGE == 'prod'
+      - name: Deploy public website
         run: aws s3 sync website/dist "s3://${APEX_BUCKET}" --delete
 
       - name: Invalidate app CloudFront cache
         run: aws cloudfront create-invalidation --distribution-id "$APP_DIST_ID" --paths "/*"
 
-      - name: Invalidate apex CloudFront cache
-        if: env.STAGE == 'prod'
+      - name: Invalidate website CloudFront cache
         run: aws cloudfront create-invalidation --distribution-id "$APEX_DIST_ID" --paths "/*"
 
   create-release:

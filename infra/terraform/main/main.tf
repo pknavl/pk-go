@@ -1,5 +1,6 @@
 locals {
-  apex_domain         = var.domain
+  # The public website: the domain itself in prod, dev.<domain> otherwise.
+  site_domain_name    = var.environment == "prod" ? var.domain : "dev.${var.domain}"
   app_subdomain       = var.environment == "prod" ? "app" : "app-dev"
   app_domain_name     = "${local.app_subdomain}.${var.domain}"
   api_subdomain       = var.environment == "prod" ? "api" : "api-dev"
@@ -13,7 +14,7 @@ locals {
   is_prod             = var.environment == "prod"
   cloudfront_certificate_domains = compact([
     local.app_domain_name,
-    local.is_prod ? local.apex_domain : ""
+    local.site_domain_name
   ])
   apigw_certificate_domains = compact([
     local.app_api_domain_name,
@@ -99,15 +100,11 @@ resource "aws_acm_certificate_validation" "apigw" {
 }
 
 resource "aws_s3_bucket" "apex" {
-  count = local.is_prod ? 1 : 0
-
-  bucket = local.apex_domain
+  bucket = local.site_domain_name
 }
 
 resource "aws_s3_bucket_versioning" "apex" {
-  count = local.is_prod ? 1 : 0
-
-  bucket = aws_s3_bucket.apex[0].id
+  bucket = aws_s3_bucket.apex.id
 
   versioning_configuration {
     status = "Enabled"
@@ -115,9 +112,7 @@ resource "aws_s3_bucket_versioning" "apex" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "apex" {
-  count = local.is_prod ? 1 : 0
-
-  bucket = aws_s3_bucket.apex[0].id
+  bucket = aws_s3_bucket.apex.id
 
   rule {
     apply_server_side_encryption_by_default {
@@ -127,9 +122,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "apex" {
 }
 
 resource "aws_s3_bucket_public_access_block" "apex" {
-  count = local.is_prod ? 1 : 0
-
-  bucket = aws_s3_bucket.apex[0].id
+  bucket = aws_s3_bucket.apex.id
 
   block_public_acls       = true
   block_public_policy     = true
@@ -249,10 +242,8 @@ resource "aws_s3_bucket_cors_configuration" "presenter_uploads" {
 resource "aws_cloudfront_origin_access_control" "apex" {
   provider = aws.us-east-1
 
-  count = local.is_prod ? 1 : 0
-
   name                              = "${var.project_name}-${var.environment}-apex-oac"
-  description                       = "OAC for ${local.apex_domain}"
+  description                       = "OAC for ${local.site_domain_name}"
   origin_access_control_origin_type = "s3"
   signing_protocol                  = "sigv4"
   signing_behavior                  = "always"
@@ -268,19 +259,52 @@ resource "aws_cloudfront_origin_access_control" "app" {
   signing_behavior                  = "always"
 }
 
+# Keeps the preview copies of the website out of search results.
+resource "aws_cloudfront_response_headers_policy" "no_index" {
+  provider = aws.us-east-1
+
+  count = local.is_prod ? 0 : 1
+
+  name = "${var.project_name}-${var.environment}-no-index"
+
+  custom_headers_config {
+    items {
+      header   = "X-Robots-Tag"
+      value    = "noindex, nofollow"
+      override = true
+    }
+  }
+}
+
+# The website's redirects. The app writes the store; the function answers from it.
+resource "aws_cloudfront_key_value_store" "redirects" {
+  provider = aws.us-east-1
+
+  name    = "${var.project_name}-${var.environment}-redirects"
+  comment = "Redirects for ${local.site_domain_name}"
+}
+
+resource "aws_cloudfront_function" "redirects" {
+  provider = aws.us-east-1
+
+  name                         = "${var.project_name}-${var.environment}-redirects"
+  runtime                      = "cloudfront-js-2.0"
+  publish                      = true
+  code                         = file("${path.module}/redirects.js")
+  key_value_store_associations = [aws_cloudfront_key_value_store.redirects.arn]
+}
+
 resource "aws_cloudfront_distribution" "apex" {
   provider = aws.us-east-1
 
-  count = local.is_prod ? 1 : 0
-
   enabled             = true
-  aliases             = [local.apex_domain]
+  aliases             = [local.site_domain_name]
   default_root_object = "index.html"
 
   origin {
-    domain_name              = aws_s3_bucket.apex[0].bucket_regional_domain_name
+    domain_name              = aws_s3_bucket.apex.bucket_regional_domain_name
     origin_id                = "apex-origin"
-    origin_access_control_id = aws_cloudfront_origin_access_control.apex[0].id
+    origin_access_control_id = aws_cloudfront_origin_access_control.apex.id
   }
 
   default_cache_behavior {
@@ -295,10 +319,16 @@ resource "aws_cloudfront_distribution" "apex" {
       }
     }
 
-    viewer_protocol_policy = "redirect-to-https"
-    min_ttl                = 0
-    default_ttl            = 86400
-    max_ttl                = 31536000
+    viewer_protocol_policy     = "redirect-to-https"
+    response_headers_policy_id = local.is_prod ? null : aws_cloudfront_response_headers_policy.no_index[0].id
+    min_ttl                    = 0
+    default_ttl                = 86400
+    max_ttl                    = 31536000
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.redirects.arn
+    }
   }
 
   # The website routes by path, so an address with no file behind it gets the app.
@@ -391,8 +421,6 @@ resource "aws_cloudfront_distribution" "app" {
 }
 
 data "aws_iam_policy_document" "apex_bucket_policy" {
-  count = local.is_prod ? 1 : 0
-
   statement {
     effect = "Allow"
     actions = [
@@ -400,7 +428,7 @@ data "aws_iam_policy_document" "apex_bucket_policy" {
     ]
 
     resources = [
-      "${aws_s3_bucket.apex[0].arn}/*"
+      "${aws_s3_bucket.apex.arn}/*"
     ]
 
     principals {
@@ -411,16 +439,14 @@ data "aws_iam_policy_document" "apex_bucket_policy" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.apex[0].arn]
+      values   = [aws_cloudfront_distribution.apex.arn]
     }
   }
 }
 
 resource "aws_s3_bucket_policy" "apex" {
-  count = local.is_prod ? 1 : 0
-
-  bucket = aws_s3_bucket.apex[0].id
-  policy = data.aws_iam_policy_document.apex_bucket_policy[0].json
+  bucket = aws_s3_bucket.apex.id
+  policy = data.aws_iam_policy_document.apex_bucket_policy.json
 }
 
 data "aws_iam_policy_document" "app_bucket_policy" {
@@ -455,15 +481,15 @@ resource "aws_s3_bucket_policy" "app" {
 resource "aws_route53_record" "apex_alias" {
   provider = aws.org
 
-  // count = local.is_prod ? 1 : 0
-  count = 0 // temporary until ready to go live with new marketing site
+  # Prod stays off until the new site replaces SquareSpace; to go live, set this to 1.
+  count = local.is_prod ? 0 : 1
 
   zone_id = local.zone_id
-  name    = local.apex_domain
+  name    = local.site_domain_name
   type    = "A"
 
   alias {
-    name                   = aws_cloudfront_distribution.apex[0].domain_name
+    name                   = aws_cloudfront_distribution.apex.domain_name
     zone_id                = local.cloudfront_alias
     evaluate_target_health = false
   }
@@ -625,11 +651,15 @@ resource "aws_ssm_parameter" "cloudfront_cert_arn" {
 }
 
 resource "aws_ssm_parameter" "frontend_apex_bucket" {
-  count = local.is_prod ? 1 : 0
-
   name  = "/${var.project_name}/${var.environment}/frontend/apex-bucket"
   type  = "String"
-  value = aws_s3_bucket.apex[0].bucket
+  value = aws_s3_bucket.apex.bucket
+}
+
+resource "aws_ssm_parameter" "frontend_redirects_kvs_arn" {
+  name  = "/${var.project_name}/${var.environment}/frontend/redirects-kvs-arn"
+  type  = "String"
+  value = aws_cloudfront_key_value_store.redirects.arn
 }
 
 resource "aws_ssm_parameter" "frontend_app_bucket" {
@@ -645,11 +675,9 @@ resource "aws_ssm_parameter" "presenter_uploads_bucket" {
 }
 
 resource "aws_ssm_parameter" "frontend_apex_distribution_id" {
-  count = local.is_prod ? 1 : 0
-
   name  = "/${var.project_name}/${var.environment}/frontend/apex-distribution-id"
   type  = "String"
-  value = aws_cloudfront_distribution.apex[0].id
+  value = aws_cloudfront_distribution.apex.id
 }
 
 resource "aws_ssm_parameter" "frontend_app_distribution_id" {

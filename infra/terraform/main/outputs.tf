@@ -1,6 +1,6 @@
 output "apex_bucket" {
-  description = "Apex marketing bucket"
-  value       = local.is_prod ? aws_s3_bucket.apex[0].bucket : ""
+  description = "Public website bucket"
+  value       = aws_s3_bucket.apex.bucket
 }
 
 output "app_bucket" {
@@ -14,8 +14,8 @@ output "presenter_uploads_bucket" {
 }
 
 output "apex_distribution_id" {
-  description = "Apex CloudFront distribution id"
-  value       = local.is_prod ? aws_cloudfront_distribution.apex[0].id : ""
+  description = "Public website CloudFront distribution id"
+  value       = aws_cloudfront_distribution.apex.id
 }
 
 output "app_distribution_id" {
