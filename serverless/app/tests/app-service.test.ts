@@ -2203,6 +2203,24 @@ describe("events feature", () => {
     );
   });
 
+  it("keeps a long imported bio through other edits, but limits a new one", async () => {
+    const bio = "x".repeat(1200);
+    const service = createAppService(
+      createMemoryRepository({
+        users: new Map([
+          ["user-1", makeUser()],
+          ["user-long", makeUser({ userId: "user-long", status: "contact", bio })]
+        ])
+      })
+    );
+
+    const saved = await service.patchUser(makeContext(), "user-long", { pronouns: "she/her", bio });
+    expect(saved.user.bio).toBe(bio);
+    await expect(
+      service.patchUser(makeContext(), "user-long", { bio: `${bio}y` })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
+
   it("lets an organizer take back a ticket link and public description", async () => {
     const service = createAppService(
       createMemoryRepository({

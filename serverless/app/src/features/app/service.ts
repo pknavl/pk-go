@@ -395,24 +395,16 @@ function isOrganizer(context: AppRequestContext): boolean {
   );
 }
 
-function sanitizeBio(value: string | undefined): string | undefined {
+/**
+ * The limit is on what is written now. A longer bio already held, such as an imported one, is
+ * left alone so that saving other details doesn't fail on it.
+ */
+function sanitizeBio(value: string | undefined, held?: string): string | undefined {
   if (!value) {
     return undefined;
   }
 
-  if (value.length > 900) {
-    throw badRequest("VALIDATION_FAILED", "Field 'bio' must be 900 characters or fewer");
-  }
-
-  return value;
-}
-
-function sanitizeRichBio(value: string | undefined): string | undefined {
-  if (!value) {
-    return undefined;
-  }
-
-  if (value.length > 900) {
+  if (value !== held && value.length > 900) {
     throw badRequest("VALIDATION_FAILED", "Field 'bio' must be 900 characters or fewer");
   }
 
@@ -1605,7 +1597,7 @@ export function createAppService(
         photoUrl: removingPhoto || useGravatar ? undefined : (photoUrl ?? current.photoUrl),
         photoRemoved: removingPhoto || (photoUrl || useGravatar ? false : current.photoRemoved),
         ...phoneUpdate(current, payload.phone),
-        bio: sanitizeBio(profileText(current.bio, payload.bio, "bio")),
+        bio: sanitizeBio(profileText(current.bio, payload.bio, "bio"), current.bio),
         notificationPreferences:
           (optionalRecord(
             payload.notificationPreferences,
@@ -1876,7 +1868,7 @@ export function createAppService(
         photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
         email: nextEmail,
         ...phoneUpdate(current, payload.phone),
-        bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio),
+        bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio, current.bio),
         notificationPreferences:
           (optionalRecord(
             payload.notificationPreferences,
@@ -2850,7 +2842,7 @@ export function createAppService(
         preferredPronouns:
           optionalString(payload.preferredPronouns, "preferredPronouns") ??
           current.preferredPronouns,
-        bio: sanitizeRichBio(optionalString(payload.bio, "bio") ?? current.bio),
+        bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio, current.bio),
         headshotUrl: optionalString(payload.headshotUrl, "headshotUrl") ?? current.headshotUrl,
         socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? current.socialLinks,
         photoUploadUrl:
