@@ -54,9 +54,9 @@ function createGraphStub(state: {
   folderExists?: boolean;
   existingChildNames?: string[];
   copyAppearsAfterPolls?: number;
+  copyFails?: boolean;
 }) {
   const calls: StubCall[] = [];
-  let copyRequested = false;
   let copyPollCount = 0;
 
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -80,22 +80,26 @@ function createGraphStub(state: {
       });
     }
 
-    if (url.includes("/root:/PechaKucha%20Events/PechaKucha-v42/PechaKucha-v42-Pat.pptx")) {
-      if (!copyRequested) {
-        return new Response("", { status: 404 });
-      }
+    if (url === "https://graph.microsoft.com/monitor/abc") {
       copyPollCount += 1;
-      if (copyPollCount > (state.copyAppearsAfterPolls ?? 1)) {
-        return new Response(
-          JSON.stringify({
-            id: "copied-item",
-            name: "PechaKucha-v42-Pat.pptx",
-            webUrl: "https://onedrive.example.org/copied"
-          }),
-          { status: 200 }
-        );
-      }
-      return new Response("", { status: 404 });
+      const done = copyPollCount > (state.copyAppearsAfterPolls ?? 1);
+      return new Response(
+        JSON.stringify(
+          state.copyFails
+            ? { status: "failed" }
+            : done
+              ? { status: "completed", resourceId: "copied-item" }
+              : { status: "inProgress" }
+        ),
+        { status: 202 }
+      );
+    }
+
+    if (url.endsWith("/items/copied-item") && method === "GET") {
+      return new Response(
+        JSON.stringify({ id: "copied-item", webUrl: "https://onedrive.example.org/copied" }),
+        { status: 200 }
+      );
     }
 
     if (url.includes("/root:/PechaKucha%20Events/PechaKucha-v42") && method === "GET") {
@@ -130,7 +134,6 @@ function createGraphStub(state: {
     }
 
     if (url.includes("/items/template-item/copy") && method === "POST") {
-      copyRequested = true;
       return new Response("", {
         status: 202,
         headers: { location: "https://graph.microsoft.com/monitor/abc" }
@@ -206,6 +209,16 @@ describe("onedrive service", () => {
 
     const copyCall = stub.calls.find((call) => call.url.includes("/copy"));
     expect(copyCall?.body).toMatchObject({ name: "PechaKucha-v42-PatS.pptx" });
+  });
+
+  it("never shares a file that its own copy did not make", async () => {
+    const stub = createGraphStub({ folderExists: true, copyFails: true });
+    const service = createOneDriveService({ config, fetchImpl: stub.fetchImpl, pollDelayMs: 1 });
+
+    await expect(
+      service.provisionPresenterTemplate({ event: makeEvent(), user: makeUser() })
+    ).rejects.toThrow("did not complete");
+    expect(stub.calls.some((call) => call.url.includes("/createLink"))).toBe(false);
   });
 
   it("reuses an existing event folder without creating a duplicate", async () => {
