@@ -388,13 +388,51 @@ describe("organizer areas", () => {
       renderApp("/users/presenter-1");
       fireEvent.click(await screen.findByRole("link", { name: "View audit log" }));
 
-      expect(await screen.findByRole("cell", { name: "invite" })).toBeInTheDocument();
+      expect(await screen.findByRole("cell", { name: "Invite" })).toBeInTheDocument();
       expect(
         within(screen.getByRole("table")).getByRole("button", { name: "Alex Organizer" })
       ).toBeInTheDocument();
       expect(apiMock.listAudit).toHaveBeenCalledWith(
         expect.objectContaining({ entityType: "User", entityId: "presenter-1" })
       );
+    });
+
+    it("opens an entry in full and steps to older and newer ones", async () => {
+      const person = { displayName: "Pat", phone: "", updatedAt: "2026-01-01T00:00:00.000Z" };
+      apiMock.listAudit.mockResolvedValue({
+        ok: true,
+        entries: [
+          {
+            auditId: "a1",
+            actorUserId: "user-1",
+            action: "create",
+            timestamp: "2026-01-01T12:00:00.000Z",
+            after: person
+          },
+          {
+            auditId: "a2",
+            actorUserId: "user-1",
+            action: "update",
+            timestamp: "2026-01-02T12:00:00.000Z",
+            before: person,
+            after: { ...person, displayName: "Patricia", updatedAt: "2026-01-02T12:00:00.000Z" }
+          }
+        ]
+      } as any);
+      renderApp("/audit?entityType=User&entityId=presenter-1");
+      // Newest first, naming only what changed.
+      fireEvent.click((await screen.findAllByRole("button", { name: /^Details of/ }))[0]!);
+
+      const dialog = within(await screen.findByRole("dialog", { name: "Update" }));
+      expect(dialog.getByRole("cell", { name: "Patricia" })).toBeInTheDocument();
+      expect(dialog.queryByRole("cell", { name: "Phone" })).not.toBeInTheDocument();
+      expect(dialog.getByRole("button", { name: "Newer" })).toBeDisabled();
+
+      fireEvent.click(dialog.getByRole("button", { name: "Older" }));
+      expect(await screen.findByRole("dialog", { name: "Create" })).toBeInTheDocument();
+
+      fireEvent.keyDown(document, { key: "ArrowLeft" });
+      expect(await screen.findByRole("dialog", { name: "Update" })).toBeInTheDocument();
     });
 
     it("looks up a record by ID", async () => {

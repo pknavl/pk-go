@@ -14,13 +14,15 @@ import {
   TableHeader,
   TableRow
 } from "../components/catalyst/table";
-import { EmptyState, Loaded, PageHeader } from "../components/ui";
+import { EmptyState, Loaded, PageHeader, RowButton } from "../components/ui";
 import { People } from "../components/People";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
 import { listAudit, listEvents } from "../lib/api";
 import { formatDateTime } from "../lib/dates";
-import { compactJson } from "../lib/format";
+import { label } from "../lib/format";
+import { AuditEntryDialog } from "./audit/AuditEntryDialog";
+import { AuditSummary } from "./audit/AuditSummary";
 
 const entityTypes = ["User", "Event", "Grant", "Task", "Session", "PresenterOnEvent"];
 
@@ -36,9 +38,20 @@ export default function AuditPage() {
 
   const entries = useResource(
     async () =>
-      entityId ? (await listAudit({ ...api, entityType, entityId })).entries : undefined,
+      entityId
+        ? (await listAudit({ ...api, entityType, entityId })).entries.sort((a, b) =>
+            b.timestamp.localeCompare(a.timestamp)
+          )
+        : undefined,
     `${entityType}/${entityId}`
   );
+  /** The entry open in full, by its place in the list. */
+  const [viewing, setViewing] = useState<number | null>(null);
+  useEffect(() => setViewing(null), [entityType, entityId]);
+  const names = new Map([
+    ...directory.users.map((user) => [user.userId, user.displayName] as const),
+    ...(events.data?.events ?? []).map((event) => [event.eventId, event.name] as const)
+  ]);
 
   // People and events can be picked by name; other records only by ID.
   const choices =
@@ -115,19 +128,30 @@ export default function AuditPage() {
                     <TableHeader>When</TableHeader>
                     <TableHeader>Action</TableHeader>
                     <TableHeader>Actor</TableHeader>
-                    <TableHeader>After</TableHeader>
+                    <TableHeader>Changes</TableHeader>
+                    <TableHeader>
+                      <span className="sr-only">Actions</span>
+                    </TableHeader>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {list.map((entry) => (
+                  {list.map((entry, index) => (
                     <TableRow key={entry.auditId}>
                       <TableCell>{formatDateTime(entry.timestamp)}</TableCell>
-                      <TableCell>{entry.action}</TableCell>
+                      <TableCell>{label(entry.action.replaceAll("-", " "))}</TableCell>
                       <TableCell>
                         <People userIds={[entry.actorUserId]} users={directory.users} />
                       </TableCell>
-                      <TableCell className="font-mono text-xs break-all whitespace-normal">
-                        {compactJson(entry.after)}
+                      <TableCell className="whitespace-normal">
+                        <AuditSummary entry={entry} names={names} />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <RowButton
+                          aria-label={`Details of ${entry.action}, ${formatDateTime(entry.timestamp)}`}
+                          onClick={() => setViewing(index)}
+                        >
+                          Details
+                        </RowButton>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -137,6 +161,15 @@ export default function AuditPage() {
           }
         </Loaded>
       )}
+      {viewing !== null && entries.data?.[viewing] ? (
+        <AuditEntryDialog
+          entries={entries.data}
+          index={viewing}
+          names={names}
+          onMove={setViewing}
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
     </>
   );
 }
