@@ -10,6 +10,7 @@ export interface SocialLinksRecord {
 }
 
 export interface UserRecord {
+  invitedAt?: string;
   dietaryRestrictions?: string;
   userId: string;
   displayName: string;

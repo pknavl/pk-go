@@ -15,7 +15,8 @@ import {
   requireEventAccess,
   requireOrganizer,
   requireOwnerOrOrganizer,
-  hasOrgRole
+  hasOrgRole,
+  isOrganizerOrAdmin
 } from "../auth/access";
 import type { IdentityService } from "../auth/identity";
 import type { AppRepository } from "../data/repository";
@@ -1123,26 +1124,29 @@ async function assertEmailFree(
 }
 
 // Their email is how they sign in, so once the account is active only an admin may move it.
-async function assertEmailUnlocked(
+// An organizer manages everyone else, but not their fellow organizers and admins.
+async function requireMayManage(
   repository: AppRepository,
-  identity: IdentityService | undefined,
-  user: User
+  context: AppRequestContext,
+  userId: string
 ): Promise<void> {
-  let confirmed = Boolean(user.authSubject);
-  if (!confirmed && identity) {
-    const account = await identity.getAccount(
-      user,
-      await repository.listGrantsForUser(user.userId)
-    );
-    confirmed = account.accountExists && account.userStatus !== "FORCE_CHANGE_PASSWORD";
+  if (context.actor.userId === userId || hasOrgRole(context, ["admin"])) {
+    return;
   }
 
-  if (confirmed) {
+  if (isOrganizerOrAdmin(await repository.listGrantsForUser(userId))) {
     throw forbidden(
-      "EMAIL_LOCKED",
-      "Only an administrator can change the email of an active account"
+      "GRANT_REQUIRED",
+      "Only an administrator can manage another organizer or administrator"
     );
   }
+}
+
+// Kept so that someone who has not signed in yet can be told apart from someone never asked.
+async function markInvited(repository: AppRepository, user: User): Promise<User> {
+  const invited: User = { ...user, invitedAt: nowIso(), updatedAt: nowIso() };
+  await repository.saveUser(invited);
+  return invited;
 }
 
 // Deletes a photo nobody's profile uses any more. Event headshots copied from it keep
@@ -1501,6 +1505,7 @@ async function onboardPresenter(input: {
     identity && input.invite !== false
       ? await identity.inviteUser(user, await repository.listGrantsForUser(userId))
       : undefined;
+  const onboarded = invited?.invitationSent ? await markInvited(repository, user) : user;
   if (input.onedrive?.isConfigured()) {
     const presentationId = presentationIdFor(presenter);
     if (!(await loadPresentation(repository, eventId, presentationId)).template) {
@@ -1510,7 +1515,7 @@ async function onboardPresenter(input: {
         onedrive: input.onedrive,
         event,
         presentationId,
-        user
+        user: onboarded
       }).catch((error) => console.warn("Template not created", error));
     }
   }
@@ -1520,10 +1525,10 @@ async function onboardPresenter(input: {
     context,
     event,
     presenter,
-    user
+    user: onboarded
   });
 
-  return { user, presenter: notified, invitationSent: invited?.invitationSent ?? false };
+  return { user: onboarded, presenter: notified, invitationSent: invited?.invitationSent ?? false };
 }
 
 /** Sends the invitations that were waiting for someone's first email address. */
@@ -1756,11 +1761,15 @@ export function createAppService(
       if (!user.email) {
         throw badRequest("VALIDATION_FAILED", "Invited users must have an email address");
       }
+      await requireMayManage(repository, context, userId);
       requireNotDeactivated(user);
       user = await activateContact(repository, context, user);
 
       const grants = await repository.listGrantsForUser(user.userId);
       const result = await identity.inviteUser(user, grants);
+      if (result.invitationSent) {
+        user = await markInvited(repository, user);
+      }
 
       await buildAudit(repository, context, "User", user.userId, "invite", user, {
         invitationSent: result.invitationSent,
@@ -1807,6 +1816,7 @@ export function createAppService(
         throw badRequest("VALIDATION_FAILED", "Password reset requires a user email address");
       }
 
+      await requireMayManage(repository, context, userId);
       requireNotDeactivated(user);
 
       const grants = await repository.listGrantsForUser(user.userId);
@@ -1841,6 +1851,7 @@ export function createAppService(
     async patchUser(context, userId, body) {
       requireOwnerOrOrganizer(context, userId);
       const current = await requireUser(repository, userId);
+      await requireMayManage(repository, context, userId);
       const payload = optionalRecord(body, "body") ?? {};
 
       const email = optionalString(payload.email, "email");
@@ -1856,8 +1867,12 @@ export function createAppService(
           throw forbidden("EMAIL_LOCKED", "Change your own email address from your Profile");
         }
         // Someone with no address yet has none to protect.
-        if (current.email && !hasOrgRole(context, ["admin"])) {
-          await assertEmailUnlocked(repository, identity, current);
+        // Passwordless accounts count as confirmed from the start, so ask whether they signed in.
+        if (current.email && current.authSubject && !hasOrgRole(context, ["admin"])) {
+          throw forbidden(
+            "EMAIL_LOCKED",
+            "Only an administrator can change the email of an active account"
+          );
         }
         await assertEmailFree(repository, nextEmail!, userId);
         signInUpdated = (await identity?.changeEmail(current, nextEmail!)) ?? false;
@@ -1957,11 +1972,9 @@ export function createAppService(
         throw badRequest("VALIDATION_FAILED", "Field 'eventId' is required for event grants");
       }
 
-      if (
-        role === "admin" &&
-        !context.grants.some((grant) => grant.kind === "org" && grant.role === "admin")
-      ) {
-        throw forbidden("GRANT_REQUIRED", "Admin role required to issue admin grants");
+      await requireMayManage(repository, context, userId);
+      if (kind === "org") {
+        requireAdmin(context);
       }
 
       const grant: Grant = {
@@ -1994,11 +2007,9 @@ export function createAppService(
         throw notFound("GRANT_NOT_FOUND", `Grant '${grantId}' was not found`);
       }
 
-      if (
-        grant.role === "admin" &&
-        !context.grants.some((entry) => entry.kind === "org" && entry.role === "admin")
-      ) {
-        throw forbidden("GRANT_REQUIRED", "Admin role required to revoke admin grants");
+      await requireMayManage(repository, context, userId);
+      if (grant.kind === "org") {
+        requireAdmin(context);
       }
 
       await repository.deleteGrant(userId, grantId);
@@ -2062,6 +2073,7 @@ export function createAppService(
     async archiveUser(context, userId) {
       requireOrganizer(context);
       const current = await requireUser(repository, userId);
+      await requireMayManage(repository, context, userId);
       if (current.status === "active") {
         throw conflict("USER_ACTIVE", "An active user cannot be archived; deactivate them first");
       }
@@ -2071,6 +2083,7 @@ export function createAppService(
     async unarchiveUser(context, userId) {
       requireOrganizer(context);
       const current = await requireUser(repository, userId);
+      await requireMayManage(repository, context, userId);
       return { ok: true, user: await setArchived(repository, context, current, false) };
     },
 
