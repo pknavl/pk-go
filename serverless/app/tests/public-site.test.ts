@@ -31,7 +31,6 @@ function makePresenter(overrides: Partial<PresenterOnEvent> = {}): PresenterOnEv
     eventId: "event-1",
     userId: "user-2",
     pipelineStatus: "confirmed",
-    includeInProgram: true,
     createdAt: "2026-01-01T00:00:00.000Z",
     createdBy: "user-1",
     updatedAt: "2026-01-01T00:00:00.000Z",
@@ -291,7 +290,7 @@ describe("public site service", () => {
           orderIndex: "001",
           programDisplayName: "Alex A."
         }),
-        makePresenter({ userId: "user-4", includeInProgram: false }),
+        makePresenter({ userId: "user-4", hiddenFromProgram: true }),
         makePresenter({ userId: "user-5", pipelineStatus: "invited" })
       ],
       users: [

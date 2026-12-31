@@ -305,7 +305,7 @@ describe("event management", () => {
     expect(await heading("Event program")).toBeInTheDocument();
   });
 
-  it("shows each presenter's own tasks in their roster row", async () => {
+  it("counts each presenter's own tasks in their roster row", async () => {
     const response = await apiMock.getEventDashboard();
     const task = {
       ...response.dashboard.tasks[0]!,
@@ -319,8 +319,8 @@ describe("event management", () => {
     await openTab("/presenters");
     const row = (id: string) => within(screen.getByTestId(`roster-row-${id}`));
 
-    expect(row("presenter-1").getByText("Submit your bio")).toBeInTheDocument();
-    expect(row("presenter-2").queryByText("Submit your bio")).not.toBeInTheDocument();
+    expect(row("presenter-1").getByText("0/1")).toBeInTheDocument();
+    expect(row("presenter-2").queryByText("0/1")).not.toBeInTheDocument();
   });
 
   it("attaches a presenter", async () => {
@@ -484,11 +484,40 @@ describe("event management", () => {
           body: expect.objectContaining({
             programDisplayName: "Pat P.",
             emceeNotes: "Pronounces it PAY-cha",
-            includeInProgram: true
+            hiddenFromProgram: false
           })
         })
       )
     );
+  });
+
+  it("opens details from a presenter's name, to add and remove organizer contacts", async () => {
+    await openTab("/presenters");
+    fireEvent.click(screen.getByRole("button", { name: "Details for Pat Presenter" }));
+    const form = await dialog(/Presenter details/);
+    fireEvent.click(form.getByRole("button", { name: "Remove Alex Organizer" }));
+    fireEvent.click(form.getByRole("button", { name: "Add organizer contact" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Alex Organizer" }));
+    fireEvent.click(form.getByRole("button", { name: "Remove Alex Organizer" }));
+    fireEvent.click(form.getByRole("checkbox", { name: "Hide from public program" }));
+    fireEvent.click(form.getByRole("button", { name: "Save Details" }));
+
+    await waitFor(() =>
+      expect(apiMock.patchPresenter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ organizerIds: [], hiddenFromProgram: true })
+        })
+      )
+    );
+  });
+
+  it("ticks off what each presenter has sent in", async () => {
+    await openTab("/presenters");
+    const row = within(screen.getByTestId("roster-row-presenter-1"));
+
+    expect(row.getByText("Photo provided")).toBeInTheDocument();
+    expect(row.getByText("Bio missing")).toBeInTheDocument();
+    expect(row.getByText("Video details missing")).toBeInTheDocument();
   });
 
   it("provisions a PowerPoint template", async () => {

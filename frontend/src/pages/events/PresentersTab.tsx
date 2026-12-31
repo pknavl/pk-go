@@ -1,6 +1,7 @@
 import {
   faArrowDown,
   faArrowUp,
+  faCheck,
   faEllipsis,
   faGripVertical,
   faPlus,
@@ -10,7 +11,7 @@ import clsx from "clsx";
 import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
-import { Checkbox, CheckboxField, CheckboxGroup } from "../../components/catalyst/checkbox";
+import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
 import {
   Dropdown,
   DropdownButton,
@@ -18,7 +19,7 @@ import {
   DropdownLabel,
   DropdownMenu
 } from "../../components/catalyst/dropdown";
-import { Field, Fieldset, Label, Legend } from "../../components/catalyst/fieldset";
+import { Field, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
 import { Select } from "../../components/catalyst/select";
 import {
@@ -31,7 +32,7 @@ import {
 } from "../../components/catalyst/table";
 import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
-import { EmptyState, FormDialog, Icon, Panel, StatusBadge } from "../../components/ui";
+import { EmptyState, FormDialog, Icon, Panel } from "../../components/ui";
 import { People } from "../../components/People";
 import { gravatarFor, UserAvatar } from "../../components/UserAvatar";
 import { ConfirmPresenterDialog } from "./ConfirmPresenterDialog";
@@ -49,10 +50,9 @@ import {
 } from "../../lib/api";
 import { historyLine } from "../../lib/history";
 import { byPresentation, presentationIdOf, rosterOrder } from "../../lib/presentations";
-import { shownStatus } from "../../lib/tasks";
 import { label } from "../../lib/format";
-import { sanitizeBioHtml } from "../../lib/sanitize";
 import { useEventContext } from "./context";
+import { OrganizerContacts } from "./OrganizerContacts";
 import { PresentationDialog } from "./PresentationDialog";
 
 const emptyPresenter = {
@@ -67,6 +67,24 @@ const emptyPresenter = {
 const SUGGESTIONS = 5;
 // Someone who says no is removed rather than marked, so there is no status for it.
 const statuses = ["prospective", "invited", "confirmed"];
+
+/** Something a presenter owes, ticked once it is in. */
+function Tick({ done, what }: { done: boolean; what: string }) {
+  return (
+    <TableCell className="!px-2 text-center">
+      {done ? (
+        <Icon icon={faCheck} className="text-green-600" />
+      ) : (
+        <span aria-hidden="true" className="text-zinc-400">
+          -
+        </span>
+      )}
+      <span className="sr-only">
+        {what} {done ? "provided" : "missing"}
+      </span>
+    </TableCell>
+  );
+}
 
 /** Anyone already on record who matches what has been typed. */
 function Suggestions({
@@ -131,7 +149,7 @@ export default function PresentersTab() {
     programDisplayName: string;
     emceeNotes: string;
     internalNotes: string;
-    includeInProgram: boolean;
+    hiddenFromProgram: boolean;
     organizerIds: string[];
     presentsWith: string;
   } | null>(null);
@@ -235,7 +253,20 @@ export default function PresentersTab() {
     const names = group.map((member) => nameFor(member.userId)).join(" and ");
     const name = nameFor(userId);
     const user = users.find((entry) => entry.userId === userId);
-    const tasks = dashboard.tasks.filter((task) => task.subjectUserId === userId);
+    const tasks = dashboard.tasks.filter(
+      (task) => task.subjectUserId === userId && task.status !== "dismissed"
+    );
+    const completed = tasks.filter((task) => task.status === "completed").length;
+    const openDetails = () =>
+      setDetails({
+        userId,
+        programDisplayName: presenter.programDisplayName ?? name,
+        emceeNotes: presenter.emceeNotes ?? "",
+        internalNotes: presenter.internalNotes ?? "",
+        hiddenFromProgram: presenter.hiddenFromProgram ?? false,
+        organizerIds: organizersOf(presenter),
+        presentsWith: partnersOf(userId)[0] ?? ""
+      });
 
     return (
       <TableRow
@@ -258,7 +289,7 @@ export default function PresentersTab() {
       >
         {index === undefined || !first ? null : (
           <TableCell rowSpan={group.length}>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center [&_button]:!px-1.5">
               <Icon icon={faGripVertical} className="cursor-grab text-zinc-400" />
               <span className="w-5 text-center">{index + 1}</span>
               <Button
@@ -282,24 +313,30 @@ export default function PresentersTab() {
         )}
         {/* Under a shared place in the order this cell comes first, but isn't the first column. */}
         <TableCell className={clsx(index !== undefined && !first && "first:!pl-4")}>
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            aria-label={`Details for ${name}`}
+            className="group flex cursor-pointer items-center gap-3 rounded-lg text-left"
+            onClick={openDetails}
+          >
             <UserAvatar
               person={user}
               src={presenter.headshotUrl || user?.photoUrl}
               gravatar={user && gravatarFor(user)}
             />
-            <div>
-              <span className="font-medium">{name}</span>
-              {partnersOf(userId).length > 0 ? (
-                <Text>Presents with {partnersOf(userId).map(nameFor).join(", ")}</Text>
-              ) : null}
-            </div>
-          </div>
+            <span className="font-medium group-hover:underline">{name}</span>
+          </button>
+          {partnersOf(userId).length > 0 ? (
+            <Text className="max-w-48 pl-11 whitespace-normal">
+              Presents with {partnersOf(userId).map(nameFor).join(", ")}
+            </Text>
+          ) : null}
+          {presenter.hiddenFromProgram ? <Text className="pl-11">Hidden from program</Text> : null}
         </TableCell>
         <TableCell>
           <Select
             aria-label={`Status of ${name}`}
-            className="min-w-36"
+            className="min-w-32"
             value={presenter.pipelineStatus}
             disabled={busy}
             onChange={(e) => {
@@ -331,44 +368,19 @@ export default function PresentersTab() {
             "—"
           )}
         </TableCell>
-        <TableCell className="whitespace-normal">
-          <div className="min-w-36 space-y-1">
-            {presenter.bio ? (
-              <div
-                className="rich-text line-clamp-3"
-                dangerouslySetInnerHTML={{ __html: sanitizeBioHtml(presenter.bio) }}
-              />
-            ) : (
-              <Text>Bio missing</Text>
-            )}
-            <Text>Photo {presenter.photoSubmittedAt ? "submitted" : "missing"}</Text>
-            {tasks.map((task) => (
-              <p key={task.taskId} className="flex items-center gap-2">
-                <span>{task.title}</span>
-                <StatusBadge status={shownStatus(task)} />
-              </p>
-            ))}
-          </div>
+        <TableCell className="!px-2 text-center">
+          {tasks.length > 0 ? `${completed}/${tasks.length}` : "-"}
         </TableCell>
+        <Tick done={Boolean(presenter.bio)} what="Bio" />
+        <Tick done={Boolean(presenter.photoSubmittedAt)} what="Photo" />
+        <Tick done={Boolean(presenter.hasVideoDetails)} what="Video details" />
         <TableCell>
           <Dropdown>
             <DropdownButton plain aria-label={`Actions for ${name}`}>
               <Icon icon={faEllipsis} />
             </DropdownButton>
             <DropdownMenu anchor="bottom end">
-              <DropdownItem
-                onClick={() =>
-                  setDetails({
-                    userId,
-                    programDisplayName: presenter.programDisplayName ?? name,
-                    emceeNotes: presenter.emceeNotes ?? "",
-                    internalNotes: presenter.internalNotes ?? "",
-                    includeInProgram: presenter.includeInProgram,
-                    organizerIds: organizersOf(presenter),
-                    presentsWith: partnersOf(userId)[0] ?? ""
-                  })
-                }
-              >
+              <DropdownItem onClick={openDetails}>
                 <DropdownLabel>Details</DropdownLabel>
               </DropdownItem>
               {presenter.pipelineStatus === "confirmed" &&
@@ -409,7 +421,14 @@ export default function PresentersTab() {
           <TableHeader>Presenter</TableHeader>
           <TableHeader>Status</TableHeader>
           <TableHeader>Organizers</TableHeader>
-          <TableHeader>Materials and tasks</TableHeader>
+          <TableHeader className="!px-2 text-center">Tasks</TableHeader>
+          <TableHeader className="!px-2 text-center">Bio</TableHeader>
+          <TableHeader className="!px-2 text-center">Photo</TableHeader>
+          <TableHeader className="!px-2 text-center leading-4">
+            Video
+            <br />
+            details
+          </TableHeader>
           <TableHeader>
             <span className="sr-only">Actions</span>
           </TableHeader>
@@ -442,7 +461,7 @@ export default function PresentersTab() {
         )}
       </Panel>
 
-      <Panel title="Potential presenters" description="Still being asked.">
+      <Panel title="Potential presenters">
         {potential.length === 0 ? (
           <EmptyState icon={faUsers}>Nobody is waiting to be confirmed.</EmptyState>
         ) : (
@@ -571,7 +590,24 @@ export default function PresentersTab() {
       <FormDialog
         open={details !== null}
         onClose={() => setDetails(null)}
-        title={`Presenter details: ${details ? nameFor(details.userId) : ""}`}
+        title={
+          details ? (
+            <span className="flex items-center gap-4 text-2xl/8">
+              <UserAvatar
+                person={users.find((user) => user.userId === details.userId)}
+                src={
+                  dashboard.presenters.find((p) => p.userId === details.userId)?.headshotUrl ||
+                  users.find((user) => user.userId === details.userId)?.photoUrl
+                }
+                className="size-14"
+              />
+              <span>
+                <span className="sr-only">Presenter details: </span>
+                {nameFor(details.userId)}
+              </span>
+            </span>
+          ) : null
+        }
         submitLabel="Save Details"
         busy={busy}
         onSubmit={() =>
@@ -590,7 +626,7 @@ export default function PresentersTab() {
                     : draft.programDisplayName,
                 emceeNotes: draft.emceeNotes || undefined,
                 internalNotes: draft.internalNotes || undefined,
-                includeInProgram: draft.includeInProgram,
+                hiddenFromProgram: draft.hiddenFromProgram,
                 organizerIds: draft.organizerIds,
                 presentsWithUserId:
                   draft.presentsWith === presented ? undefined : draft.presentsWith
@@ -626,33 +662,19 @@ export default function PresentersTab() {
                   ))}
               </Select>
             </Field>
-            <Fieldset>
-              <Legend>Organizers recruiting them</Legend>
-              <CheckboxGroup>
-                {[...new Set([...organizerIds, ...details.organizerIds])].map((organizerId) => (
-                  <CheckboxField key={organizerId}>
-                    <Checkbox
-                      checked={details.organizerIds.includes(organizerId)}
-                      onChange={(checked) =>
-                        setDetails({
-                          ...details,
-                          organizerIds: checked
-                            ? [...details.organizerIds, organizerId]
-                            : details.organizerIds.filter((id) => id !== organizerId)
-                        })
-                      }
-                    />
-                    <Label>{nameFor(organizerId)}</Label>
-                  </CheckboxField>
-                ))}
-              </CheckboxGroup>
-            </Fieldset>
+            <OrganizerContacts
+              selected={details.organizerIds}
+              organizerIds={organizerIds}
+              users={users}
+              nameFor={nameFor}
+              onChange={(selected) => setDetails({ ...details, organizerIds: selected })}
+            />
             <CheckboxField>
               <Checkbox
-                checked={details.includeInProgram}
-                onChange={(includeInProgram) => setDetails({ ...details, includeInProgram })}
+                checked={details.hiddenFromProgram}
+                onChange={(hiddenFromProgram) => setDetails({ ...details, hiddenFromProgram })}
               />
-              <Label>Include in public program</Label>
+              <Label>Hide from public program</Label>
             </CheckboxField>
             <Field>
               <Label>Emcee Notes</Label>

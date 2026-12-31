@@ -68,6 +68,7 @@ import type {
   ExpenseTransferRecord,
   EventRole,
   Grant,
+  Presentation,
   PresentationMaterial,
   PresenterOnEvent,
   Role,
@@ -2620,7 +2621,7 @@ export function createAppService(
             headshotUrl: presenter.headshotUrl,
             socialLinks: presenter.socialLinks,
             orderIndex: presenter.orderIndex,
-            includeInProgram: presenter.includeInProgram,
+            hiddenFromProgram: presenter.hiddenFromProgram,
             emceeNotes: isEmcee ? presenter.emceeNotes : undefined,
             createdAt: presenter.createdAt,
             createdBy: "redacted",
@@ -2735,9 +2736,7 @@ export function createAppService(
         rsvpBySession: optionalRecord(payload.rsvpBySession, "rsvpBySession") as
           | Record<string, string>
           | undefined,
-        includeInProgram:
-          optionalBoolean(payload.includeInProgram, "includeInProgram") ??
-          pipelineStatus === "confirmed",
+        hiddenFromProgram: optionalBoolean(payload.hiddenFromProgram, "hiddenFromProgram"),
         createdAt: existingPresenter?.createdAt ?? now,
         createdBy: existingPresenter?.createdBy ?? context.actor.userId,
         updatedAt: now
@@ -2868,8 +2867,9 @@ export function createAppService(
         videoProofApprovedAt:
           optionalString(payload.videoProofApprovedAt, "videoProofApprovedAt") ??
           current.videoProofApprovedAt,
-        includeInProgram:
-          optionalBoolean(payload.includeInProgram, "includeInProgram") ?? current.includeInProgram,
+        hiddenFromProgram:
+          optionalBoolean(payload.hiddenFromProgram, "hiddenFromProgram") ??
+          current.hiddenFromProgram,
         updatedAt: now
       };
 
@@ -3073,7 +3073,6 @@ export function createAppService(
               presenter.confirmedAt || presenter.pipelineStatus === "confirmed"
                 ? "withdrew"
                 : "declined",
-            includeInProgram: false,
             updatedAt: nowIso()
           }
         : undefined;
@@ -3384,9 +3383,20 @@ export function createAppService(
       const sessions = items
         .filter((item) => item.entityType === "Session")
         .map((item) => item.data as SessionRecord);
+      const described = new Set(
+        items
+          .filter((item) => item.entityType === "Presentation")
+          .map((item) => item.data as Presentation)
+          .filter((presentation) => taskActions.submit_video_details.isComplete({ presentation }))
+          .map((presentation) => presentation.presentationId)
+      );
       const presenters = items
         .filter((item) => item.entityType === "PresenterOnEvent")
-        .map((item) => item.data as PresenterOnEvent);
+        .map((item) => item.data as PresenterOnEvent)
+        .map((presenter) => ({
+          ...presenter,
+          hasVideoDetails: described.has(presentationIdFor(presenter))
+        }));
       const tasks = items
         .filter((item) => item.entityType === "Task")
         .map((item) => item.data as TaskRecord);
@@ -3440,7 +3450,7 @@ export function createAppService(
         const row: Record<string, unknown> = {
           userId: presenter.userId,
           pipelineStatus: presenter.pipelineStatus,
-          includeInProgram: presenter.includeInProgram
+          hiddenFromProgram: Boolean(presenter.hiddenFromProgram)
         };
 
         for (const column of taskColumns) {
