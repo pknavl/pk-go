@@ -210,7 +210,6 @@ export function createOneDriveService(
 
   async function copyTemplateInto(input: {
     targetFolderId: string;
-    targetFolderPath: string;
     fileName: string;
   }): Promise<DriveItem> {
     const template = await getItemByPath(config.templatePath!);
@@ -229,15 +228,27 @@ export function createOneDriveService(
       })
     });
 
-    if (response.status !== 202 && !response.ok) {
+    const monitor = response.headers.get("location");
+    if (response.status !== 202 || !monitor) {
       throw new Error(`OneDrive template copy failed (${response.status})`);
     }
 
-    // The copy API is asynchronous; poll until the new item appears.
+    // Follow this copy, not the name: someone else's file may have taken the name meanwhile.
     for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
-      const copied = await getItemByPath(`${input.targetFolderPath}/${input.fileName}`);
-      if (copied?.id) {
-        return copied;
+      // The monitor address carries its own authorization, and refuses ours.
+      const progress = (await (await fetchImpl(monitor)).json()) as {
+        status?: string;
+        resourceId?: string;
+      };
+      if (progress.status === "failed") {
+        break;
+      }
+      if (progress.status === "completed" && progress.resourceId) {
+        const copied = await graphRequest(`/drives/${config.driveId}/items/${progress.resourceId}`);
+        if (!copied.ok) {
+          throw new Error(`OneDrive lookup failed (${copied.status})`);
+        }
+        return (await copied.json()) as DriveItem;
       }
       await sleep(pollDelayMs);
     }
@@ -298,7 +309,6 @@ export function createOneDriveService(
 
       const copied = await copyTemplateInto({
         targetFolderId: folder.id,
-        targetFolderPath: `${config.eventsRootPath}/${folderName}`,
         fileName
       });
 

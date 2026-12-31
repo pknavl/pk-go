@@ -1,5 +1,6 @@
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { randomUUID } from "node:crypto";
 
 const PRESENTER_UPLOADS_BUCKET_NAME = process.env.PRESENTER_UPLOADS_BUCKET_NAME;
 const AWS_REGION = process.env.AWS_REGION ?? "us-east-2";
@@ -72,6 +73,9 @@ export interface UploadService {
 
 /** The photo editor exports a small JPEG; this leaves plenty of room. */
 export const MAX_PROFILE_PHOTO_BYTES = 2 * 1024 * 1024;
+
+/** Keeps names apart even when two files called the same arrive in the same millisecond. */
+const stamp = () => `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
 function sanitizeFileName(fileName: string): string {
   const trimmed = fileName.trim().toLowerCase();
@@ -175,7 +179,7 @@ export function createUploadService(): UploadService {
       const isPublic = isPublicAssetKind(input.assetKind);
       const visibility = isPublic ? "public" : "private";
       const fileName = sanitizeFileName(input.fileName);
-      const assetKey = `${visibility}/presenter-assets/${input.eventId}/${input.userId}/${input.assetKind}/${Date.now()}-${fileName}`;
+      const assetKey = `${visibility}/presenter-assets/${input.eventId}/${input.userId}/${input.assetKind}/${stamp()}-${fileName}`;
       const uploadUrl = await getSignedUrl(
         client,
         new PutObjectCommand({
@@ -200,7 +204,7 @@ export function createUploadService(): UploadService {
     },
 
     async createProfilePhotoUpload({ userId, contentLength }) {
-      const assetKey = `public/profile-photos/${userId}/${Date.now()}.jpg`;
+      const assetKey = `public/profile-photos/${userId}/${stamp()}.jpg`;
       const uploadUrl = await getSignedUrl(
         client,
         new PutObjectCommand({
