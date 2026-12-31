@@ -41,7 +41,7 @@ import {
   isDateOnly,
   toDateTimeInput
 } from "../../lib/dates";
-import { label } from "../../lib/format";
+import { label, sessionName } from "../../lib/format";
 import { useEventContext } from "./context";
 
 const kinds = ["rehearsal_1", "rehearsal_2", "rehearsal_3", "event", "debrief", "custom"];
@@ -102,7 +102,7 @@ export default function SessionsTab() {
   const notesFor = (notes: Record<string, string> = {}) =>
     rsvpSessions
       .flatMap(({ sessionId, kind }) =>
-        notes[sessionId] ? [`${label(kind)}: ${notes[sessionId]}`] : []
+        notes[sessionId] ? [`${sessionName(kind)}: ${notes[sessionId]}`] : []
       )
       .join("; ") || "—";
 
@@ -129,7 +129,7 @@ export default function SessionsTab() {
     saveAnswer: (value: string) => Promise<unknown>
   ) => (
     <Select
-      aria-label={`${label(session.kind)} RSVP for ${nameFor(userId)}`}
+      aria-label={`${sessionName(session.kind)} RSVP for ${nameFor(userId)}`}
       className="min-w-28"
       disabled={busy}
       value={answer ?? ""}
@@ -224,7 +224,7 @@ export default function SessionsTab() {
             <TableBody>
               {dashboard.sessions.map((session) => (
                 <TableRow key={session.sessionId}>
-                  <TableCell>{label(session.kind)}</TableCell>
+                  <TableCell>{sessionName(session.kind)}</TableCell>
                   <TableCell>{formatDateTime(session.date)}</TableCell>
                   <TableCell>{session.venueOverride ?? dashboard.event.venueName}</TableCell>
                   <TableCell className="text-right">
@@ -255,7 +255,7 @@ export default function SessionsTab() {
                 <TableRow>
                   <TableHeader>Person</TableHeader>
                   {rsvpSessions.map((session) => (
-                    <TableHeader key={session.sessionId}>{label(session.kind)}</TableHeader>
+                    <TableHeader key={session.sessionId}>{sessionName(session.kind)}</TableHeader>
                   ))}
                   <TableHeader>Dietary</TableHeader>
                   <TableHeader>Notes</TableHeader>
@@ -365,8 +365,8 @@ export default function SessionsTab() {
       >
         {deleting ? (
           <Text>
-            Delete {label(deleting.kind)} on {formatDateTime(deleting.date)}? Its RSVPs will no
-            longer be collected or shown. This can't be undone.
+            Delete {sessionName(deleting.kind)} on {formatDateTime(deleting.date)}? Its RSVPs will
+            no longer be collected or shown. This can't be undone.
           </Text>
         ) : null}
       </FormDialog>
@@ -393,7 +393,7 @@ export default function SessionsTab() {
                   .filter((kind) => kind !== "event" || !mainSession || form.kind === "event")
                   .map((kind) => (
                     <option key={kind} value={kind}>
-                      {label(kind)}
+                      {sessionName(kind)}
                     </option>
                   ))}
               </Select>

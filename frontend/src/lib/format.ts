@@ -4,6 +4,11 @@ export function label(value: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The session for the show itself goes by the show's name, not "event" like the whole. */
+export function sessionName(kind: string): string {
+  return kind === "event" ? "PechaKucha Night" : label(kind);
+}
+
 export function compactJson(value: unknown): string {
   if (value == null) {
     return "—";

@@ -7,7 +7,7 @@ import { Panel, StatusBadge } from "../../components/ui";
 import { byPresentation } from "../../lib/presentations";
 import type { SessionRecord } from "../../lib/api";
 import { formatDateTime } from "../../lib/dates";
-import { label } from "../../lib/format";
+import { sessionName } from "../../lib/format";
 import { filterByAudience, isOpen, sortByDueDate, TaskAudience } from "../../lib/tasks";
 import { useEventContext } from "./context";
 
@@ -93,7 +93,7 @@ function Attendance({
   );
 
   return (
-    <Panel title={label(session.kind)} description={formatDateTime(session.date)}>
+    <Panel title={sessionName(session.kind)} description={formatDateTime(session.date)}>
       <dl className="space-y-2">
         {answers.map(({ value, title }) => {
           const names = attendees

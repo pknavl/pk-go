@@ -17,6 +17,12 @@ import type {
   User
 } from "../domain/types";
 
+/** As people read it. The show's own session goes by the show's name. */
+function sessionName(kind: SessionRecord["kind"]): string {
+  const text = kind === "event" ? "PechaKucha Night" : kind.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function isChannelEnabled(user: User, channel: NotificationChannel): boolean {
   const configured = user.notificationPreferences?.channels?.[channel];
   return configured === false ? false : true;
@@ -201,7 +207,7 @@ export function summarizeRehearsalSession(input: {
   }
 
   const message = [
-    `${input.session.kind.startsWith("rehearsal") ? "Rehearsal" : "RSVP"} summary: ${input.event.name} / ${input.session.kind}`,
+    `${input.session.kind.startsWith("rehearsal") ? "Rehearsal" : "RSVP"} summary: ${input.event.name} / ${sessionName(input.session.kind)}`,
     `When: ${formatWhen(input.session.date, input.timeFormat)}`,
     `RSVP: yes ${yes}, maybe ${maybe}, no ${no}, pending ${pending}`,
     `Dietary: ${dietary.length > 0 ? dietary.join("; ") : "none reported"}`
@@ -245,7 +251,7 @@ async function queueRehearsalSummary(input: {
   const task: TaskRecord = {
     taskId: `rehearsal-summary:${input.session.sessionId}:${input.trigger}`,
     eventId: input.event.eventId,
-    title: `Rehearsal summary for ${input.session.kind}`,
+    title: `Rehearsal summary for ${sessionName(input.session.kind)}`,
     assigneeIds: [],
     eligibleRoles: ["organizer"],
     assignmentMode: "assigned",
