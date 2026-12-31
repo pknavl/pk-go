@@ -1,4 +1,5 @@
-import type { EventRecord, Role, TaskAssignmentMode, VerificationKind } from "./types";
+import type { TaskActionType } from "./task-actions";
+import type { EventRecord, Role, TaskAssignmentMode } from "./types";
 import { addDays, nowIso } from "../../shared/time";
 
 export interface TaskTemplateDefinition {
@@ -6,12 +7,11 @@ export interface TaskTemplateDefinition {
   title: string;
   description?: string;
   appliesTo: "event" | "presenter_on_event";
+  actionType?: TaskActionType;
   dueOffsetDays: number;
   eligibleRoles: Role[];
   assignmentMode: TaskAssignmentMode;
-  verificationKind: VerificationKind;
   reminderPolicy: string;
-  targetAnchor?: string;
 }
 
 const taskTemplateDefinitions: TaskTemplateDefinition[] = [
@@ -23,7 +23,6 @@ const taskTemplateDefinitions: TaskTemplateDefinition[] = [
     dueOffsetDays: -35,
     eligibleRoles: ["organizer"],
     assignmentMode: "assigned",
-    verificationKind: "self_attest",
     reminderPolicy: "default"
   },
   {
@@ -34,56 +33,51 @@ const taskTemplateDefinitions: TaskTemplateDefinition[] = [
     dueOffsetDays: -21,
     eligibleRoles: ["organizer"],
     assignmentMode: "assigned",
-    verificationKind: "self_attest",
     reminderPolicy: "default"
   },
   {
     templateId: "event-poster-ready",
+    actionType: "publish_poster",
     title: "Publish poster assets",
-    description:
-      "Ensure at least one event poster asset exists or explicitly record why it does not.",
+    description: "Add a poster on the Marketing tab, or dismiss this if there won't be one.",
     appliesTo: "event",
     dueOffsetDays: -14,
     eligibleRoles: ["organizer"],
     assignmentMode: "assigned",
-    verificationKind: "verified",
     reminderPolicy: "default"
   },
   {
     templateId: "presenter-submit-bio",
+    actionType: "submit_bio",
     title: "Submit your bio",
     description: "Provide the bio used by organizers and the program.",
     appliesTo: "presenter_on_event",
     dueOffsetDays: -14,
     eligibleRoles: ["presenter"],
     assignmentMode: "assigned",
-    verificationKind: "self_attest",
-    reminderPolicy: "default",
-    targetAnchor: "profile"
+    reminderPolicy: "default"
   },
   {
     templateId: "presenter-submit-photo",
+    actionType: "submit_headshot",
     title: "Submit your headshot",
     description: "Upload or confirm the headshot we should use for the event.",
     appliesTo: "presenter_on_event",
     dueOffsetDays: -14,
     eligibleRoles: ["presenter"],
     assignmentMode: "assigned",
-    verificationKind: "self_attest",
-    reminderPolicy: "default",
-    targetAnchor: "profile"
+    reminderPolicy: "default"
   },
   {
     templateId: "presenter-rsvp-rehearsals",
+    actionType: "rsvp",
     title: "RSVP to rehearsals",
     description: "Update your rehearsal attendance status for this event.",
     appliesTo: "presenter_on_event",
     dueOffsetDays: -10,
     eligibleRoles: ["presenter"],
     assignmentMode: "assigned",
-    verificationKind: "self_attest",
-    reminderPolicy: "default",
-    targetAnchor: "rsvp"
+    reminderPolicy: "default"
   }
 ];
 

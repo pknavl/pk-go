@@ -170,11 +170,18 @@ export interface TaskRecord {
   status: "open" | "claimed" | "in_progress" | "completed" | "dismissed";
   completedAt?: string;
   completedBy?: string;
-  completionEvidence?: { kind: "self_attest" | "verified"; note?: string };
+  completionEvidence?: { note: string };
+  /** How a task that can't be ticked off gets done. */
+  action?: {
+    type: string;
+    label: string;
+    href: string;
+    performedBy: "assignee" | "organizer";
+    completesWhen: string;
+    revisitable?: boolean;
+  };
   subjectUserId?: string;
   visibility: "eligible_and_organizers" | "subject_and_organizers";
-  verificationKind: "self_attest" | "verified";
-  targetAnchor?: string;
   nextReminderAt?: string;
   reminderStepIndex?: number;
   expiresAt?: string;

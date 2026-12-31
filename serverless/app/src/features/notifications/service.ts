@@ -252,7 +252,6 @@ async function queueRehearsalSummary(input: {
     reminderPolicy: "default",
     status: "open",
     visibility: "eligible_and_organizers",
-    verificationKind: "self_attest",
     createdAt: nowIso(),
     createdBy: input.context?.actor.userId ?? "system",
     updatedAt: nowIso()
@@ -380,7 +379,6 @@ export function createNotificationService(repository: AppRepository): Notificati
         reminderPolicy: "default",
         status: "open",
         visibility: "eligible_and_organizers",
-        verificationKind: "self_attest",
         createdAt: nowIso(),
         createdBy: context.actor.userId,
         updatedAt: nowIso()
@@ -410,7 +408,6 @@ export function createNotificationService(repository: AppRepository): Notificati
         reminderPolicy: "default",
         status: "open",
         visibility: "subject_and_organizers",
-        verificationKind: "self_attest",
         subjectUserId: user.userId,
         createdAt: nowIso(),
         createdBy: context.actor.userId,

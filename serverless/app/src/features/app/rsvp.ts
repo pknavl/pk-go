@@ -1,5 +1,6 @@
 import type { AppRepository } from "../data/repository";
 import { ensureMainSession, findMainSession } from "./main-session";
+import { taskActions } from "../domain/task-actions";
 import { computeReminderSchedule } from "../domain/task-templates";
 import type {
   EventRecord,
@@ -182,17 +183,18 @@ export async function syncRsvpTasks(
     const pending = upcoming.filter((session) => unanswered.includes(session.sessionId));
     let status: TaskStatus = current && !reopened ? current.status : "open";
 
-    if (pending.length === 0) {
-      if (sessionIds.some(answered)) {
-        status = "completed";
-      } else if (sessionIds.length === 0 && current) {
+    const answeredAny = sessionIds.some(answered);
+    if (
+      taskActions.rsvp.isComplete({ rsvp: { awaiting: pending.length, answered: answeredAny } })
+    ) {
+      status = "completed";
+    } else if (pending.length === 0) {
+      if (sessionIds.length === 0 && current) {
         // There is no session left for it to be about.
         await repository.deleteTask(current.taskId, event.eventId);
-        continue;
-      } else {
-        // Its sessions have passed, so it has expired.
-        continue;
       }
+      // Otherwise its sessions have passed, so it has expired.
+      continue;
     }
 
     const deadline = pending
@@ -212,6 +214,7 @@ export async function syncRsvpTasks(
         title: "RSVP",
         description: "Say which of this event's sessions you will attend.",
         templateId: rsvpTemplateId,
+        actionType: "rsvp",
         generatorId: `generator:${rsvpTemplateId}`,
         assigneeIds: [userId],
         eligibleRoles: [role],
@@ -219,8 +222,6 @@ export async function syncRsvpTasks(
         reminderPolicy: "default",
         subjectUserId: userId,
         visibility: "subject_and_organizers",
-        verificationKind: "self_attest",
-        targetAnchor: "rsvp",
         createdAt: nowIso(),
         createdBy: actorUserId
       }),
@@ -231,7 +232,6 @@ export async function syncRsvpTasks(
       expiresAt,
       completedAt: completed ? (current?.completedAt ?? nowIso()) : undefined,
       completedBy: completed ? (current?.completedBy ?? userId) : undefined,
-      completionEvidence: completed ? { kind: "self_attest" } : undefined,
       updatedAt: current?.updatedAt ?? nowIso()
     };
 
