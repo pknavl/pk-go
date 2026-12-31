@@ -21,7 +21,15 @@ export function ShortcutHelp({
 }) {
   const shortcuts = [
     { keys: "?", description: "Open this panel" },
-    ...items.map((item) => ({ keys: `g then ${item.shortcut}`, description: item.name })),
+    ...items.flatMap((item) =>
+      item.href === "/events"
+        ? [
+            { keys: "g then e, then e or Enter", description: "All events" },
+            { keys: "g then e, then 1 to 9", description: "An upcoming event, soonest first" },
+            { keys: "g then e, then 0", description: "The most recent event" }
+          ]
+        : [{ keys: `g then ${item.shortcut}`, description: item.name }]
+    ),
     { keys: "Esc", description: "Close this panel" }
   ];
 

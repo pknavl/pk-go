@@ -1,5 +1,5 @@
 import "./support/mocks";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import apiMock from "./support/apiMock";
 import { grant, heading, renderApp, resetMocks, signInAs } from "./support/render";
@@ -9,7 +9,15 @@ const navNames = () =>
     .getAllByRole("link")
     .map((link) => link.textContent);
 
-const organizerAreas = ["Events", "Expenses", "Website", "Contacts", "Users & Access", "Audit Log"];
+const organizerAreas = [
+  "Events",
+  "Vol. 42 Sep 1",
+  "Expenses",
+  "Website",
+  "Contacts",
+  "Users & Access",
+  "Audit Log"
+];
 
 describe("navigation", () => {
   beforeEach(resetMocks);
@@ -25,7 +33,8 @@ describe("navigation", () => {
     renderApp();
     await heading(/Welcome/);
 
-    expect(navNames()).toEqual(expected);
+    // The events listed for organizers arrive after the page does.
+    await waitFor(() => expect(navNames()).toEqual(expected));
   });
 
   it("ignores expired grants", async () => {
@@ -162,6 +171,27 @@ describe("navigation", () => {
     press("t");
     expect(await heading("Tasks")).toBeInTheDocument();
     expect(hints()).toEqual([]);
+  });
+
+  it("goes to an event, or the list of them, with a key after g then e", async () => {
+    await signInAs([grant("organizer")]);
+    renderApp();
+    // The one event is past by now, so it is the most recent: 0.
+    await screen.findByRole("link", { name: /Vol\. 42/ });
+    const press = (...keys: string[]) => keys.forEach((key) => fireEvent.keyDown(window, { key }));
+    const hints = () => screen.queryAllByTestId("key-hint").map((hint) => hint.textContent);
+
+    press("g", "e");
+    expect(hints()).toEqual(["e", "0"]);
+    press("Enter");
+    expect(await heading("Events")).toBeInTheDocument();
+    expect(hints()).toEqual([]);
+
+    press("g", "e", "0");
+    expect(await heading("PechaKucha Night Vol. 42")).toBeInTheDocument();
+
+    press("g", "e", "e");
+    expect(await heading("Events")).toBeInTheDocument();
   });
 
   it("contains a page that fails to render and recovers on the next page", async () => {
