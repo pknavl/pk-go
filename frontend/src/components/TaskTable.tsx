@@ -42,7 +42,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { People } from "./People";
 import { Tip } from "./Tip";
 import { EditTaskDialog } from "./EditTaskDialog";
-import { EmptyState, Icon, StatusBadge } from "./ui";
+import { EmptyState, Icon, StatusBadge, IconButton } from "./ui";
 
 /** Descriptions longer than this are cut short in the table. */
 const DESCRIPTION_LIMIT = 90;
@@ -65,9 +65,9 @@ export function TaskActions({
   const canAct = access.isOrganizer || isMine(task, access.userId);
 
   const action = (name: string, icon: IconDefinition, onClick: () => void) => (
-    <Button plain disabled={busy} aria-label={name} title={name} onClick={onClick}>
+    <IconButton disabled={busy} aria-label={name} title={name} onClick={onClick}>
       <Icon icon={icon} />
-    </Button>
+    </IconButton>
   );
   const { taskId } = task;
 
@@ -295,9 +295,9 @@ export function TaskTable({
                 <div className="flex justify-end">
                   <TaskActions task={task} onChanged={onChanged} />
                   {canEdit ? (
-                    <Button plain aria-label="Edit" title="Edit" onClick={() => setEditing(task)}>
+                    <IconButton aria-label="Edit" title="Edit" onClick={() => setEditing(task)}>
                       <Icon icon={faPencil} />
-                    </Button>
+                    </IconButton>
                   ) : null}
                 </div>
               </TableCell>

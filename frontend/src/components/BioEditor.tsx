@@ -6,11 +6,10 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useRef, useState } from "react";
 import { sanitizeBioHtml } from "../lib/sanitize";
-import { Button } from "./catalyst/button";
 import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
 import { Text } from "./catalyst/text";
-import { FormDialog, Icon } from "./ui";
+import { FormDialog, Icon, IconButton } from "./ui";
 
 /** Turns a typed [text](https://address) into a link. */
 const MarkdownLink = Link.extend({
@@ -91,30 +90,24 @@ export function BioEditor({ label, value, onChange }: BioEditorProps) {
       <p className="text-base/6 font-medium sm:text-sm/6">{label}</p>
       <div className="mt-2 rounded-lg border border-zinc-950/10 dark:border-white/10">
         <div className="flex flex-wrap gap-1 border-b border-zinc-950/10 p-1 dark:border-white/10">
-          <Button
-            plain
-            aria-label="Bold"
-            onClick={() => editor?.chain().focus().toggleBold().run()}
-          >
+          <IconButton aria-label="Bold" onClick={() => editor?.chain().focus().toggleBold().run()}>
             <Icon icon={faBold} />
-          </Button>
-          <Button
-            plain
+          </IconButton>
+          <IconButton
             aria-label="Italic"
             onClick={() => editor?.chain().focus().toggleItalic().run()}
           >
             <Icon icon={faItalic} />
-          </Button>
-          <Button plain aria-label="Add link" onClick={() => setHref("")}>
+          </IconButton>
+          <IconButton aria-label="Add link" onClick={() => setHref("")}>
             <Icon icon={faLink} />
-          </Button>
-          <Button
-            plain
+          </IconButton>
+          <IconButton
             aria-label="Remove link"
             onClick={() => editor?.chain().focus().unsetLink().run()}
           >
             <Icon icon={faLinkSlash} />
-          </Button>
+          </IconButton>
         </div>
         <EditorContent editor={editor} className="rich-text p-3 text-sm/6" />
       </div>

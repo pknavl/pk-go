@@ -17,7 +17,13 @@ import { label } from "../lib/format";
 import { Badge } from "./catalyst/badge";
 import { Tip } from "./Tip";
 import { Button } from "./catalyst/button";
-import { Dialog, DialogActions, DialogBody, DialogTitle } from "./catalyst/dialog";
+import {
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogDescription,
+  DialogTitle
+} from "./catalyst/dialog";
 import { Field, Label } from "./catalyst/fieldset";
 import { Subheading } from "./catalyst/heading";
 import { Link } from "./catalyst/link";
@@ -166,11 +172,67 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge color={statusColors[status] ?? "zinc"}>{label(status)}</Badge>;
 }
 
+// Buttons and dialogs are used through these, so that they look the same everywhere. Lint
+// rejects a plain Button or a Catalyst Dialog anywhere else.
+
+// Button or link, without the style, which each of these settles. TypeScript can't follow
+// the style added back onto Catalyst's union of the two, hence the cast.
+type ActionProps = ComponentProps<typeof Button>;
+const Action = Button as unknown as (props: Record<string, unknown>) => ReactNode;
+
+/** A text action on one row or item of a list. */
+export function RowButton(props: ActionProps) {
+  return <Action {...(props as unknown as Record<string, unknown>)} outline />;
+}
+
+/** An action shown as an icon alone, which therefore has to be named. */
+export function IconButton(props: ActionProps & { "aria-label": string }) {
+  return <Action {...(props as unknown as Record<string, unknown>)} plain />;
+}
+
+type DialogSize = ComponentProps<typeof Dialog>["size"];
+
+/** A popup to read, closed with a button after any other actions. */
+export function InfoDialog({
+  open,
+  onClose,
+  title,
+  description,
+  size,
+  actions,
+  children
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  description?: ReactNode;
+  size?: DialogSize;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <Dialog open={open} onClose={onClose} size={size}>
+      <DialogTitle>{title}</DialogTitle>
+      {description ? <DialogDescription>{description}</DialogDescription> : null}
+      {children ? <DialogBody>{children}</DialogBody> : null}
+      <DialogActions>
+        {actions}
+        <Button outline onClick={onClose}>
+          Close
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** A popup that asks for something: to fill in a form, or to confirm an action. */
 export function FormDialog({
   open,
   onClose,
   title,
   submitLabel,
+  cancelLabel = "Cancel",
+  size,
   busy,
   onSubmit,
   children
@@ -179,12 +241,14 @@ export function FormDialog({
   onClose: () => void;
   title: ReactNode;
   submitLabel: string;
+  cancelLabel?: string;
+  size?: DialogSize;
   busy: boolean;
   onSubmit: () => void;
   children: ReactNode;
 }) {
   return (
-    <Dialog open={open} onClose={onClose}>
+    <Dialog open={open} onClose={onClose} size={size}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -197,7 +261,7 @@ export function FormDialog({
         <DialogBody className="space-y-6">{children}</DialogBody>
         <DialogActions>
           <Button plain onClick={onClose}>
-            Cancel
+            {cancelLabel}
           </Button>
           <Button type="submit" disabled={busy}>
             {submitLabel}
