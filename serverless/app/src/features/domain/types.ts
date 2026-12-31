@@ -425,6 +425,8 @@ export interface Presentation {
   /** What the video of the talk is published under, asked for after the night. */
   title?: string;
   description?: string;
+  /** The published video, shown on the website once the night is over. */
+  videoUrl?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -32,6 +32,7 @@ import {
   presentersOf,
   regroupPresenter,
   saveVideoDetails,
+  saveVideoLink,
   viewPresentation
 } from "./presentations";
 import type { MailchimpService } from "../integrations/mailchimp-service";
@@ -3803,13 +3804,16 @@ export function createAppService(
 
     async patchPresentation(context, eventId, presentationId, body) {
       const before = await loadPresentation(repository, eventId, presentationId);
-      const after = await saveVideoDetails({
+      const payload = optionalRecord(body, "body") ?? {};
+      // The link is saved on its own, apart from what the presenter says about the talk.
+      const save = payload.videoUrl === undefined ? saveVideoDetails : saveVideoLink;
+      const after = await save({
         repository,
         context,
         organizer: isOrganizer(context),
         eventId,
         presentationId,
-        payload: optionalRecord(body, "body") ?? {}
+        payload
       });
       await buildAudit(
         repository,

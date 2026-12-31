@@ -1183,6 +1183,7 @@ export interface PresentationRecord {
   /** What the video of the talk is published under. */
   title?: string;
   description?: string;
+  videoUrl?: string;
   presenters: { userId: string; name: string }[];
   template?: {
     url: string;
@@ -1220,7 +1221,7 @@ export function getPresentation(input: PresentationPath) {
 }
 
 export function patchPresentation(
-  input: PresentationPath & { body: { title: string; description: string } }
+  input: PresentationPath & { body: { title: string; description: string } | { videoUrl: string } }
 ) {
   return request<{ ok: true }>({
     ...input,

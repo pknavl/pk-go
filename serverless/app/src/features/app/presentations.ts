@@ -1,6 +1,7 @@
 import type { AppRepository } from "../data/repository";
 import { syncActionTasks } from "./task-actions";
 import { taskActions } from "../domain/task-actions";
+import { youtubeVideoId } from "../domain/youtube";
 import { computeReminderSchedule, computeTaskExpiry } from "../domain/task-templates";
 import type {
   AppRequestContext,
@@ -84,7 +85,7 @@ export async function viewPresentation(input: {
 }) {
   const { repository, context, organizer, eventId, presentationId } = input;
   const presenters = await requireAccess(repository, context, organizer, eventId, presentationId);
-  const { template, title, description } = await loadPresentation(
+  const { template, title, description, videoUrl } = await loadPresentation(
     repository,
     eventId,
     presentationId
@@ -103,6 +104,7 @@ export async function viewPresentation(input: {
     presentationId,
     title,
     description,
+    videoUrl,
     presenters: presenters.map((presenter) => ({
       userId: presenter.userId,
       name: presenter.programDisplayName ?? names.get(presenter.userId) ?? "Presenter"
@@ -229,7 +231,8 @@ export async function regroupPresenter(input: {
         ...theirs,
         template: theirs.template ?? mine.template,
         title: theirs.title ?? mine.title,
-        description: theirs.description ?? mine.description
+        description: theirs.description ?? mine.description,
+        videoUrl: theirs.videoUrl ?? mine.videoUrl
       });
     }
   }
@@ -277,6 +280,35 @@ export async function saveVideoDetails(input: {
     matches: (task) => presenters.some((p) => p.userId === task.subjectUserId),
     facts: { presentation }
   });
+  return presentation;
+}
+
+/** Organizers say where the video ended up; a blank address takes it away. */
+export async function saveVideoLink(input: {
+  repository: AppRepository;
+  context: AppRequestContext;
+  organizer: boolean;
+  eventId: string;
+  presentationId: string;
+  payload: Record<string, unknown>;
+}): Promise<Presentation> {
+  const { repository, context, organizer, eventId, presentationId, payload } = input;
+  if (!organizer) {
+    throw forbidden("GRANT_REQUIRED", "Only organizers may set the video link");
+  }
+  await requireAccess(repository, context, organizer, eventId, presentationId);
+
+  const videoUrl = optionalString(payload.videoUrl, "videoUrl")?.trim() || undefined;
+  if (videoUrl && !youtubeVideoId(videoUrl)) {
+    throw badRequest("VALIDATION_FAILED", "Enter the address of a YouTube video");
+  }
+
+  const presentation = {
+    ...(await loadPresentation(repository, eventId, presentationId)),
+    videoUrl,
+    updatedAt: nowIso()
+  };
+  await repository.savePresentation(presentation);
   return presentation;
 }
 

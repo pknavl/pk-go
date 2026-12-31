@@ -9,6 +9,7 @@ import type {
   VenueRecord
 } from "../domain/types";
 import { presentationIdFor } from "../app/presentations";
+import { youtubeVideoId } from "../domain/youtube";
 import { organizerIds } from "../auth/access";
 
 export interface PublicEventSummary {
@@ -33,7 +34,8 @@ export interface PublicEventSummary {
 
 export interface PublicPresenter {
   displayName: string;
-  presentationTitle?: string;
+  /** A YouTube video of their talk. */
+  videoId?: string;
   bio?: string;
   headshotUrl?: string;
   orderIndex?: string;
@@ -160,7 +162,7 @@ function toPublicPresenter(
 
   return {
     displayName,
-    presentationTitle: presentation?.title,
+    videoId: youtubeVideoId(presentation?.videoUrl ?? ""),
     bio: presenter.bio,
     headshotUrl: photoFor(user, presenter.headshotUrl || user?.photoUrl),
     orderIndex: presenter.orderIndex
@@ -220,7 +222,7 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
         repository.listVenues()
       ]);
       const usersById = new Map(users.map((user) => [user.userId, user]));
-      // Nothing about the talks themselves is given out until the night is over.
+      // Videos are given out only once the night is over. Titles and descriptions are not published.
       const over = localDay(event.date) < localDay(new Date().toISOString());
       const presentationsById = new Map(
         (over ? presentations : []).map((presentation) => [
@@ -242,15 +244,22 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
       const placeOf = (presenter: PresenterOnEvent) =>
         `${places.get(presentationIdFor(presenter))}#${presentationIdFor(presenter)}#${order(presenter)}`;
 
+      // A talk given together has one video, shown with whoever is listed first.
+      const shown = new Set<string>();
+      const videoFor = (presenter: PresenterOnEvent) => {
+        const id = presentationIdFor(presenter);
+        if (shown.has(id)) {
+          return undefined;
+        }
+        shown.add(id);
+        return presentationsById.get(id);
+      };
+
       const publicPresenters = presenters
         .filter(isListed)
         .sort((left, right) => placeOf(left).localeCompare(placeOf(right)))
         .map((presenter) =>
-          toPublicPresenter(
-            presenter,
-            usersById.get(presenter.userId),
-            presentationsById.get(presentationIdFor(presenter))
-          )
+          toPublicPresenter(presenter, usersById.get(presenter.userId), videoFor(presenter))
         )
         .filter((presenter): presenter is PublicPresenter => Boolean(presenter));
 

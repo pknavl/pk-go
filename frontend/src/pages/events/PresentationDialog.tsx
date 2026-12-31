@@ -1,12 +1,45 @@
 import { faArrowUpRightFromSquare } from "@fortawesome/free-solid-svg-icons";
+import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
+import { Field, Label } from "../../components/catalyst/fieldset";
+import { Input } from "../../components/catalyst/input";
 import { Text } from "../../components/catalyst/text";
 import { MaterialHistory } from "../../components/PresentationMaterials";
 import { Icon, Loaded, InfoDialog } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
 import { useResource } from "../../hooks/useResource";
-import { getPresentation, provisionPresenterTemplate } from "../../lib/api";
+import { getPresentation, patchPresentation, provisionPresenterTemplate } from "../../lib/api";
+
+function VideoLink({
+  saved,
+  busy,
+  onSave
+}: {
+  saved: string;
+  busy: boolean;
+  onSave: (videoUrl: string) => void;
+}) {
+  const [videoUrl, setVideoUrl] = useState(saved);
+
+  return (
+    <form
+      className="flex items-end gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(videoUrl);
+      }}
+    >
+      <Field className="flex-1">
+        <Label>YouTube Video Link</Label>
+        <Input type="url" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} />
+      </Field>
+      <Button type="submit" outline disabled={busy || videoUrl === saved}>
+        Save Link
+      </Button>
+    </form>
+  );
+}
 
 /** An organizer's view of one presentation: the shared PowerPoint and what was handed in. */
 export function PresentationDialog({
@@ -65,6 +98,19 @@ export function PresentationDialog({
                 <Text className="whitespace-pre-line">{presentation.description}</Text>
               </div>
             ) : null}
+            <VideoLink
+              key={presentation.videoUrl ?? ""}
+              saved={presentation.videoUrl ?? ""}
+              busy={busy}
+              onSave={(videoUrl) =>
+                void run(async () => {
+                  const body = { videoUrl };
+                  await patchPresentation({ ...api, eventId, presentationId, body });
+                  await resource.reload();
+                  return "Video link saved";
+                })
+              }
+            />
             <MaterialHistory eventId={eventId} presentation={presentation} />
           </div>
         )}
