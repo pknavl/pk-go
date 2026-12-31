@@ -3,6 +3,8 @@ import { vi } from "vitest";
 // The stand-in for src/lib/api in component tests.
 const apiMock = {
   SESSION_REVOKED_EVENT: "pkgo:session-revoked",
+  DATA_CHANGED_EVENT: "pkgo:data-changed",
+  getMyTaskCount: vi.fn(async () => ({ ok: true, count: 0 })),
   getMe: vi.fn(async () => ({
     ok: true,
     user: {

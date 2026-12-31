@@ -66,6 +66,10 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
+    if (segments.join("/") === "v1/me/task-count" && method === "GET") {
+      return ok(await service.countMyOpenTasks(context));
+    }
+
     if (segments[0] === "v1" && segments[1] === "me" && method === "POST") {
       const action = segments.slice(2).join("/");
 

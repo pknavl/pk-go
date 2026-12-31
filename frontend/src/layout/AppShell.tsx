@@ -8,7 +8,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import * as Headless from "@headlessui/react";
 import clsx from "clsx";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
@@ -36,6 +36,8 @@ import { Logo } from "../components/Logo";
 import { useToast } from "../components/toast";
 import { Icon, Loading } from "../components/ui";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
+import { useResource } from "../hooks/useResource";
+import { DATA_CHANGED_EVENT, getMyTaskCount } from "../lib/api";
 import { accountNav, NavItem, organizerNav, workspaceNav } from "./nav";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { useShortcuts } from "./useShortcuts";
@@ -66,16 +68,54 @@ function KeyHint({ letter, collapsed }: { letter: string; collapsed?: boolean })
   );
 }
 
+/** Open tasks of the signed-in person's, kept up with what they do and where they go. */
+function useOpenTaskCount(): number {
+  const { api } = useSignedIn();
+  const { pathname } = useLocation();
+  const { data, reload } = useResource(() => getMyTaskCount(api));
+  const visited = useRef(pathname);
+
+  useEffect(() => {
+    if (visited.current !== pathname) {
+      visited.current = pathname;
+      void reload();
+    }
+  }, [pathname, reload]);
+  useEffect(() => {
+    const changed = () => void reload();
+    window.addEventListener(DATA_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, changed);
+  }, [reload]);
+
+  return data?.count ?? 0;
+}
+
+function CountBadge({ count, collapsed }: { count: number; collapsed: boolean }) {
+  return (
+    <span
+      className={clsx(
+        "grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-accent px-1.5 text-xs font-bold text-white dark:text-zinc-950",
+        collapsed ? "absolute -top-1 -right-1" : "ml-auto"
+      )}
+    >
+      {count > 99 ? "99+" : count}
+      <span className="sr-only"> open</span>
+    </span>
+  );
+}
+
 function NavSection({
   heading,
   items,
   collapsed,
-  showHints
+  showHints,
+  counts = {}
 }: {
   heading?: string;
   items: NavItem[];
   collapsed: boolean;
   showHints: boolean;
+  counts?: Record<string, number>;
 }) {
   const { pathname } = useLocation();
 
@@ -101,7 +141,12 @@ function NavSection({
           >
             <Icon icon={item.icon} />
             <SidebarLabel className={collapsed ? "sr-only" : undefined}>{item.name}</SidebarLabel>
-            {showHints ? <KeyHint letter={item.shortcut} collapsed={collapsed} /> : null}
+            {/* The key hint takes the badge's place while it shows. */}
+            {showHints ? (
+              <KeyHint letter={item.shortcut} collapsed={collapsed} />
+            ) : counts[item.href] ? (
+              <CountBadge count={counts[item.href]!} collapsed={collapsed} />
+            ) : null}
           </SidebarItem>
         );
       })}
@@ -110,11 +155,13 @@ function NavSection({
 }
 
 function SidebarContent({
+  openTasks,
   collapsed,
   showHints = false,
   onToggle,
   onShortcuts
 }: {
+  openTasks: number;
   collapsed: boolean;
   showHints?: boolean;
   onToggle?: () => void;
@@ -157,6 +204,7 @@ function SidebarContent({
           items={workspaceNav.filter((item) => item.show(access))}
           collapsed={collapsed}
           showHints={showHints}
+          counts={{ "/tasks": openTasks }}
         />
         <NavSection
           heading="Organize"
@@ -240,6 +288,7 @@ export function AppShell() {
   };
 
   const showHints = useShortcuts(items, openHelp);
+  const openTasks = useOpenTaskCount();
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -273,6 +322,7 @@ export function AppShell() {
         )}
       >
         <SidebarContent
+          openTasks={openTasks}
           collapsed={collapsed}
           showHints={showHints}
           onToggle={toggle}
@@ -294,7 +344,7 @@ export function AppShell() {
                 <Icon icon={faXmark} />
               </Button>
             </div>
-            <SidebarContent collapsed={false} onShortcuts={openHelp} />
+            <SidebarContent openTasks={openTasks} collapsed={false} onShortcuts={openHelp} />
           </div>
         </Headless.DialogPanel>
       </Headless.Dialog>

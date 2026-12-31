@@ -577,6 +577,17 @@ describe("presenter self-service", () => {
     );
   });
 
+  it("counts open tasks on the navigation, and again once something changes", async () => {
+    apiMock.getMyTaskCount.mockResolvedValue({ ok: true, count: 3 });
+    renderApp("/presentations");
+    expect(await screen.findByRole("link", { name: "Tasks 3 open" })).toBeInTheDocument();
+
+    apiMock.getMyTaskCount.mockResolvedValue({ ok: true, count: 2 });
+    window.dispatchEvent(new Event(apiMock.DATA_CHANGED_EVENT));
+
+    expect(await screen.findByRole("link", { name: "Tasks 2 open" })).toBeInTheDocument();
+  });
+
   it("says so when there is nothing to present", async () => {
     apiMock.listPresenterMeEvents.mockResolvedValue({ ok: true, events: [] });
     renderApp("/presentations");

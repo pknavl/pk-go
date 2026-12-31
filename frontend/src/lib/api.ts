@@ -305,6 +305,9 @@ async function authorizationHeader(signInToken: string): Promise<string> {
 /** Fired when the API refuses a session that was ended elsewhere. */
 export const SESSION_REVOKED_EVENT = "pkgo:session-revoked";
 
+/** Fired after anything is changed, for what is shown outside the page that changed it. */
+export const DATA_CHANGED_EVENT = "pkgo:data-changed";
+
 async function request<T>(input: {
   baseUrl: string;
   token: string;
@@ -335,11 +338,19 @@ async function request<T>(input: {
     );
   }
 
+  if (input.method && input.method !== "GET") {
+    window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
+  }
+
   if (response.status === 204) {
     return undefined as T;
   }
 
   return (await response.json()) as T;
+}
+
+export function getMyTaskCount(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; count: number }>({ ...input, path: "/v1/me/task-count" });
 }
 
 export function getMe(input: { baseUrl: string; token: string }) {

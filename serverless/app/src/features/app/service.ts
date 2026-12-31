@@ -360,6 +360,8 @@ export interface AppService {
     presentationId: string,
     materialId: string
   ): Promise<PresentationMaterial>;
+  /** How many open tasks are the signed-in person's to do, across everything. */
+  countMyOpenTasks(context: AppRequestContext): Promise<{ ok: true; count: number }>;
   listSponsors(context: AppRequestContext): Promise<{ ok: true; sponsors: SponsorRecord[] }>;
   createSponsor(
     context: AppRequestContext,
@@ -3815,6 +3817,40 @@ export function createAppService(
         presentationId,
         materialId
       });
+    },
+
+    async countMyOpenTasks(context) {
+      const me = context.actor.userId;
+      const events = isOrganizer(context)
+        ? await repository.listEvents()
+        : await Promise.all(
+            [
+              ...new Set([
+                ...(await repository.listPresentationsForUser(me))
+                  .filter((presenter) => presenter.pipelineStatus === "confirmed")
+                  .map((presenter) => presenter.eventId),
+                ...context.grants.flatMap((grant) => (grant.eventId ? [grant.eventId] : []))
+              ])
+            ].map((eventId) => repository.findEventById(eventId))
+          );
+      const eventIds = [
+        GENERAL_EVENT_ID,
+        ...events.flatMap((event) => (event && !event.archivedAt ? [event.eventId] : []))
+      ];
+      const now = nowIso();
+      const tasks = (
+        await Promise.all(eventIds.map((eventId) => repository.listTasksForEvent(eventId)))
+      ).flat();
+
+      // The same tasks the Tasks page lists as mine and open.
+      const count = tasks.filter(
+        (task) =>
+          (task.subjectUserId === me || task.assigneeIds.includes(me)) &&
+          task.status !== "completed" &&
+          task.status !== "dismissed" &&
+          !(task.expiresAt && task.expiresAt <= now)
+      ).length;
+      return { ok: true, count };
     },
 
     async listSponsors(context) {
