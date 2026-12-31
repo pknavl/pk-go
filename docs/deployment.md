@@ -65,7 +65,7 @@ apply fails.
 The uploads bucket is split by prefix:
 
 - `public/...` — anonymously readable marketing/program assets (headshots,
-  event posters, sponsor logos, page images). Plain S3 URLs are stored on
+  event posters, sponsor logos). Plain S3 URLs are stored on
   records and rendered directly by the app and public site.
 - `private/...` — receipts and presentation files. These are **not** publicly
   readable. Records store a `s3-private://{key}` reference and the app

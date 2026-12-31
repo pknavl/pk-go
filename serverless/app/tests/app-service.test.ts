@@ -18,7 +18,7 @@ import type {
   PresentationMaterial,
   PresenterOnEvent,
   SessionRecord,
-  SitePageRecord,
+  RedirectsRecord,
   SponsorRecord,
   TaskRecord,
   User,
@@ -37,7 +37,7 @@ interface MemoryState {
   comments: Map<string, CommentRecord[]>;
   audits: Map<string, AuditEntry[]>;
   sponsors: Map<string, SponsorRecord>;
-  sitePages: Map<string, SitePageRecord>;
+  redirects?: RedirectsRecord;
 }
 
 import { createProfilePhotoStore } from "../src/features/uploads/profile-photos";
@@ -141,7 +141,7 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     comments: seed?.comments ?? new Map(),
     audits: seed?.audits ?? new Map(),
     sponsors: seed?.sponsors ?? new Map(),
-    sitePages: seed?.sitePages ?? new Map()
+    redirects: seed?.redirects
   };
 
   let rsvps: EventRsvp[] = [];
@@ -371,14 +371,11 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     async deleteSponsor(sponsorId) {
       state.sponsors.delete(sponsorId);
     },
-    async listSitePages() {
-      return [...state.sitePages.values()];
+    async findRedirects() {
+      return state.redirects;
     },
-    async findSitePage(pageId) {
-      return state.sitePages.get(pageId);
-    },
-    async saveSitePage(page) {
-      state.sitePages.set(page.pageId, page);
+    async saveRedirects(redirects) {
+      state.redirects = redirects;
     },
     async saveComment(targetPk, comment) {
       state.comments.set(targetPk, [...(state.comments.get(targetPk) ?? []), comment]);
@@ -1075,7 +1072,7 @@ describe("app service MVP flows", () => {
     const presenter = makePresenter({
       eventId: event.eventId,
       userId: presenterUser.userId,
-      pipelineStatus: "confirmed",
+      pipelineStatus: "confirmed"
     });
 
     const repository = createMemoryRepository({
@@ -1167,7 +1164,9 @@ describe("app service MVP flows", () => {
         [organizer.userId, organizer],
         [invited.userId, invited]
       ]),
-      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId, kind: "event", role: "presenter" })]]])
+      grants: new Map([
+        [invited.userId, [makeGrant({ userId: invited.userId, kind: "event", role: "presenter" })]]
+      ])
     });
     const identity = createIdentityStub();
     const service = createAppService(repository, undefined, identity);
@@ -1208,7 +1207,9 @@ describe("app service MVP flows", () => {
         [organizer.userId, organizer],
         [invited.userId, invited]
       ]),
-      grants: new Map([[invited.userId, [makeGrant({ userId: invited.userId, kind: "event", role: "presenter" })]]])
+      grants: new Map([
+        [invited.userId, [makeGrant({ userId: invited.userId, kind: "event", role: "presenter" })]]
+      ])
     });
     const identity = createIdentityStub();
     const service = createAppService(repository, undefined, identity);
@@ -1579,19 +1580,12 @@ describe("app service MVP flows", () => {
     });
     expect(patched.sponsor.active).toBe(false);
 
-    const page = await service.putSitePage(context, "what-is-pechakucha", {
-      title: "What is PechaKucha?",
-      bodyHtml: "<p>20 slides x 20 seconds</p>",
-      published: true
+    const mappings = "/apply -> https://forms.example.org/present 301";
+    await expect(service.putRedirects(context, { mappings })).resolves.toMatchObject({ count: 1 });
+    await expect(service.putRedirects(context, { mappings: "nonsense" })).rejects.toMatchObject({
+      statusCode: 400
     });
-    expect(page.page.published).toBe(true);
-
-    const pages = await service.listSitePages(context);
-    expect(pages.pages.map((entry) => entry.pageId)).toEqual(["what-is-pechakucha"]);
-
-    await expect(
-      service.putSitePage(context, "not-a-real-page", { title: "Nope" })
-    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    await expect(service.getRedirects(context)).resolves.toMatchObject({ mappings });
 
     await service.deleteSponsor(context, created.sponsor.sponsorId);
     const sponsors = await service.listSponsors(context);
@@ -2207,6 +2201,26 @@ describe("events feature", () => {
     await expect(blocked.patchTask(context, bio.taskId, { status: "completed" })).rejects.toThrow(
       "doing what"
     );
+  });
+
+  it("lets an organizer take back a ticket link and public description", async () => {
+    const service = createAppService(
+      createMemoryRepository({
+        events: new Map([
+          ["event-1", makeEvent({ ticketUrl: "https://example.org/t", publicDescription: "Soon" })]
+        ])
+      })
+    );
+
+    const kept = await service.patchEvent(makeContext(), "event-1", { name: "Renamed" });
+    expect(kept.event.ticketUrl).toBe("https://example.org/t");
+
+    const cleared = await service.patchEvent(makeContext(), "event-1", {
+      ticketUrl: "",
+      publicDescription: ""
+    });
+    expect(cleared.event.ticketUrl).toBeUndefined();
+    expect(cleared.event.publicDescription).toBeUndefined();
   });
 
   it("files general tasks under no event and lets them be completed", async () => {

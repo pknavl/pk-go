@@ -1,291 +1,131 @@
-import { faHandshake } from "@fortawesome/free-solid-svg-icons";
-import { useState } from "react";
+import { faPlus, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { useRef, useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
-import { Badge } from "../components/catalyst/badge";
 import { Button } from "../components/catalyst/button";
-import { Checkbox, CheckboxField } from "../components/catalyst/checkbox";
-import { Field, FieldGroup, Label } from "../components/catalyst/fieldset";
+import { Checkbox } from "../components/catalyst/checkbox";
 import { Input } from "../components/catalyst/input";
-import { Select } from "../components/catalyst/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from "../components/catalyst/table";
-import { Text } from "../components/catalyst/text";
-import { Textarea } from "../components/catalyst/textarea";
-import { EmptyState, Loaded, PageHeader, Panel, RowButton } from "../components/ui";
+import { Icon, IconButton, Loaded, PageHeader, Panel, RowButton } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useResource } from "../hooks/useResource";
-import {
-  createSponsor,
-  deleteSponsor,
-  listSitePages,
-  listSponsors,
-  patchSponsor,
-  putSitePage,
-  SitePageRecord
-} from "../lib/api";
-import { label } from "../lib/format";
+import { getRedirects, putRedirects } from "../lib/api";
+import { fromMappings, isBlank, Redirect, redirectProblems, toMappings } from "../lib/redirects";
 
-const pageIds = ["what-is-pechakucha", "be-a-presenter", "attend", "organizers", "sponsors"];
-const pageName = (id: string) => label(id.replaceAll("-", "_"));
-const emptySponsor = { name: "", tier: "", url: "", logoUrl: "", blurb: "" };
+const columns = "grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_3rem_2.5rem] items-start gap-3";
+const blank: Redirect = { from: "", to: "", temporary: false };
 
-function Sponsors() {
-  const { api } = useSignedIn();
-  const resource = useResource(() => listSponsors(api));
-  const { busy, run } = useAction();
-  const [form, setForm] = useState(emptySponsor);
-
-  const change = (action: () => Promise<string>) =>
-    run(async () => {
-      const message = await action();
-      await resource.reload();
-      return message;
-    });
-
-  const text = (key: keyof typeof emptySponsor, name: string) => (
-    <Field>
-      <Label>{name}</Label>
-      <Input value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
-    </Field>
-  );
-
-  return (
-    <Panel title="Sponsors">
-      <form
-        onSubmit={(submitted) => {
-          submitted.preventDefault();
-          void change(async () => {
-            await createSponsor({
-              ...api,
-              body: {
-                name: form.name,
-                tier: form.tier || undefined,
-                url: form.url || undefined,
-                logoUrl: form.logoUrl || undefined,
-                blurb: form.blurb || undefined
-              }
-            });
-            setForm(emptySponsor);
-            return "Sponsor added";
-          });
-        }}
-      >
-        <FieldGroup>
-          <div className="grid gap-6 sm:grid-cols-2">
-            {text("name", "Sponsor Name")}
-            {text("tier", "Tier")}
-            {text("url", "Website URL")}
-            {text("logoUrl", "Logo URL")}
-          </div>
-          <Field>
-            <Label>Blurb</Label>
-            <Textarea
-              value={form.blurb}
-              onChange={(e) => setForm({ ...form, blurb: e.target.value })}
-            />
-          </Field>
-          <Button type="submit" disabled={busy || !form.name}>
-            Add Sponsor
-          </Button>
-        </FieldGroup>
-      </form>
-
-      <div className="mt-8">
-        <Loaded resource={resource}>
-          {({ sponsors }) =>
-            sponsors.length === 0 ? (
-              <EmptyState icon={faHandshake}>No sponsors yet.</EmptyState>
-            ) : (
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableHeader>Name</TableHeader>
-                    <TableHeader>Tier</TableHeader>
-                    <TableHeader>Active</TableHeader>
-                    <TableHeader>
-                      <span className="sr-only">Actions</span>
-                    </TableHeader>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {sponsors.map((sponsor) => (
-                    <TableRow key={sponsor.sponsorId}>
-                      <TableCell className="font-medium">{sponsor.name}</TableCell>
-                      <TableCell>{sponsor.tier ?? "—"}</TableCell>
-                      <TableCell>
-                        <Badge color={sponsor.active ? "green" : "zinc"}>
-                          {sponsor.active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <RowButton
-                          disabled={busy}
-                          onClick={() =>
-                            void change(async () => {
-                              await patchSponsor({
-                                ...api,
-                                sponsorId: sponsor.sponsorId,
-                                body: { active: !sponsor.active }
-                              });
-                              return `Sponsor ${sponsor.active ? "deactivated" : "activated"}: ${sponsor.name}`;
-                            })
-                          }
-                        >
-                          {sponsor.active ? "Deactivate" : "Activate"}
-                        </RowButton>
-                        <RowButton
-                          disabled={busy}
-                          onClick={() =>
-                            void change(async () => {
-                              await deleteSponsor({ ...api, sponsorId: sponsor.sponsorId });
-                              return `Sponsor removed: ${sponsor.name}`;
-                            })
-                          }
-                        >
-                          Remove
-                        </RowButton>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )
-          }
-        </Loaded>
-      </div>
-    </Panel>
-  );
-}
-
-function PageForm({
-  pageId,
-  existing,
-  onSaved
-}: {
-  pageId: string;
-  existing?: SitePageRecord;
-  onSaved: () => Promise<void>;
-}) {
+function RedirectsForm({ saved }: { saved: string }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const [form, setForm] = useState({
-    title: existing?.title ?? "",
-    bodyHtml: existing?.bodyHtml ?? "",
-    heroImageUrl: existing?.heroImageUrl ?? "",
-    published: existing?.published ?? false
+  const nextId = useRef(0);
+  const withId = (redirect: Redirect) => ({ ...redirect, id: nextId.current++ });
+  const [rows, setRows] = useState(() => {
+    const held = fromMappings(saved);
+    return (held.length > 0 ? held : [blank]).map(withId);
   });
+  // Problems are pointed out once saving has been tried, not while a row is first typed.
+  const [tried, setTried] = useState(false);
+  const problems = tried ? redirectProblems(rows) : [];
+
+  const change = (id: number, changes: Partial<Redirect>) =>
+    setRows((current) => current.map((row) => (row.id === id ? { ...row, ...changes } : row)));
 
   return (
     <form
+      noValidate
       onSubmit={(submitted) => {
         submitted.preventDefault();
+        setTried(true);
+        if (redirectProblems(rows).some(({ from, to }) => from || to)) {
+          return;
+        }
         void run(async () => {
-          await putSitePage({
-            ...api,
-            pageId,
-            body: {
-              title: form.title || undefined,
-              bodyHtml: form.bodyHtml,
-              heroImageUrl: form.heroImageUrl || undefined,
-              published: form.published
-            }
+          const { count } = await putRedirects({ ...api, mappings: toMappings(rows) });
+          setRows((current) => {
+            const filled = current.filter((row) => !isBlank(row));
+            return filled.length > 0 ? filled : [withId(blank)];
           });
-          await onSaved();
-          return `Site page saved: ${pageName(pageId)}`;
+          setTried(false);
+          return `Redirects saved: ${count}`;
         });
       }}
     >
-      <FieldGroup>
-        <Field>
-          <Label>Page Title</Label>
-          <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-        </Field>
-        <Field>
-          <Label>Body HTML</Label>
-          <Textarea
-            rows={8}
-            value={form.bodyHtml}
-            onChange={(e) => setForm({ ...form, bodyHtml: e.target.value })}
-          />
-        </Field>
-        <Field>
-          <Label>Hero Image URL</Label>
-          <Input
-            value={form.heroImageUrl}
-            onChange={(e) => setForm({ ...form, heroImageUrl: e.target.value })}
-          />
-        </Field>
-        <CheckboxField>
-          <Checkbox
-            checked={form.published}
-            onChange={(published) => setForm({ ...form, published })}
-          />
-          <Label>Published</Label>
-        </CheckboxField>
+      <div aria-hidden="true" className={`${columns} text-sm font-medium`}>
+        <span>From</span>
+        <span>To</span>
+        <span className="text-center">Temp</span>
+      </div>
+      <ul className="mt-2 space-y-3">
+        {rows.map((row, index) => {
+          const number = index + 1;
+          const problem = problems[index] ?? {};
+          const error = `redirect-${row.id}-error`;
+          const field = (key: "from" | "to", name: string, placeholder: string) => (
+            <div>
+              <Input
+                aria-label={`${name}, row ${number}`}
+                aria-describedby={problem[key] ? `${error}-${key}` : undefined}
+                invalid={Boolean(problem[key])}
+                placeholder={placeholder}
+                spellCheck={false}
+                autoCapitalize="none"
+                value={row[key]}
+                onChange={(e) => change(row.id, { [key]: e.target.value })}
+              />
+              {problem[key] ? (
+                <p id={`${error}-${key}`} className="mt-1 text-sm text-red-600">
+                  {problem[key]}
+                </p>
+              ) : null}
+            </div>
+          );
+
+          return (
+            <li key={row.id} className={columns}>
+              {field("from", "From", "/apply")}
+              {field("to", "To", "https://…")}
+              <div className="flex h-9 items-center justify-center">
+                <Checkbox
+                  aria-label={`Temporary, row ${number}`}
+                  checked={row.temporary}
+                  onChange={(temporary) => change(row.id, { temporary })}
+                />
+              </div>
+              <IconButton
+                aria-label={`Delete row ${number}`}
+                onClick={() => setRows((current) => current.filter(({ id }) => id !== row.id))}
+              >
+                <Icon icon={faTrash} />
+              </IconButton>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="mt-6 flex flex-wrap justify-between gap-3">
+        <RowButton onClick={() => setRows((current) => [...current, withId(blank)])}>
+          <Icon icon={faPlus} />
+          Add Redirect
+        </RowButton>
         <Button type="submit" disabled={busy}>
-          Save Page
+          Save Redirects
         </Button>
-      </FieldGroup>
+      </div>
     </form>
   );
 }
 
-function Pages() {
-  const { api } = useSignedIn();
-  const resource = useResource(() => listSitePages(api));
-  const [pageId, setPageId] = useState(pageIds[0]!);
-
-  return (
-    <Panel title="Site pages">
-      <Loaded resource={resource}>
-        {({ pages }) => (
-          <div className="space-y-8">
-            <Field>
-              <Label>Page</Label>
-              <Select value={pageId} onChange={(e) => setPageId(e.target.value)}>
-                {pageIds.map((id) => (
-                  <option key={id} value={id}>
-                    {pageName(id)}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {/* Keyed so that choosing a page starts from what is saved for it. */}
-            <PageForm
-              key={pageId}
-              pageId={pageId}
-              existing={pages.find((page) => page.pageId === pageId)}
-              onSaved={resource.reload}
-            />
-            <Text>
-              Saved pages:{" "}
-              {pages.length > 0
-                ? pages
-                    .map((p) => `${pageName(p.pageId)}${p.published ? "" : " (draft)"}`)
-                    .join(", ")
-                : "none yet"}
-            </Text>
-          </div>
-        )}
-      </Loaded>
-    </Panel>
-  );
-}
-
 export default function SitePage() {
+  const { api } = useSignedIn();
+  const resource = useResource(() => getRedirects(api));
+
   return (
     <>
       <PageHeader title="Website" />
-      <div className="space-y-6">
-        <Sponsors />
-        <Pages />
-      </div>
+      <Panel
+        title="Redirects"
+        description="Old or short addresses on the website that lead somewhere else. Temp makes it a temporary (302) redirect. Changes apply when saved."
+      >
+        <Loaded resource={resource}>{({ mappings }) => <RedirectsForm saved={mappings} />}</Loaded>
+      </Panel>
     </>
   );
 }

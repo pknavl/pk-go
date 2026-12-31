@@ -59,7 +59,7 @@ describe("navigation", () => {
     await heading("Profile");
 
     expect(apiMock.listExpenses).not.toHaveBeenCalled();
-    expect(apiMock.listSponsors).not.toHaveBeenCalled();
+    expect(apiMock.getRedirects).not.toHaveBeenCalled();
     expect(apiMock.getEventDashboard).not.toHaveBeenCalled();
   });
 
@@ -198,15 +198,20 @@ describe("navigation", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     // jsdom prints the expected error itself unless the event is cancelled.
     const expected = (event: ErrorEvent) => {
-      if (event.message.includes("reading 'find'")) {
+      if (event.message.includes("unreadable response")) {
         event.preventDefault();
       }
     };
     window.addEventListener("error", expected);
     onTestFinished(() => window.removeEventListener("error", expected));
     await signInAs([grant("organizer")]);
-    // A response of the wrong shape, which the page does not expect.
-    apiMock.listSitePages.mockResolvedValue({ ok: true } as any);
+    // A response the page cannot read.
+    apiMock.getRedirects.mockResolvedValue({
+      ok: true,
+      get mappings(): string {
+        throw new Error("unreadable response");
+      }
+    });
     renderApp("/site");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("This page couldn't be shown.");

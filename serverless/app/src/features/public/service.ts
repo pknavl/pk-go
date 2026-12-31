@@ -3,7 +3,6 @@ import type { AppRepository } from "../data/repository";
 import type {
   EventRecord,
   PresenterOnEvent,
-  SitePageRecord,
   SponsorRecord,
   User
 } from "../domain/types";
@@ -46,18 +45,10 @@ export interface PublicSponsor {
   blurb?: string;
 }
 
-export interface PublicSitePage {
-  pageId: string;
-  title: string;
-  bodyHtml: string;
-  heroImageUrl?: string;
-}
-
 export interface PublicSitePayload {
   upcomingEvents: PublicEventSummary[];
   pastEvents: PublicEventSummary[];
   sponsors: PublicSponsor[];
-  pages: PublicSitePage[];
 }
 
 export interface PublicSiteService {
@@ -95,15 +86,6 @@ function toPublicSponsor(sponsor: SponsorRecord): PublicSponsor {
     url: sponsor.url,
     logoUrl: sponsor.logoUrl,
     blurb: sponsor.blurb
-  };
-}
-
-function toPublicPage(page: SitePageRecord): PublicSitePage {
-  return {
-    pageId: page.pageId,
-    title: page.title,
-    bodyHtml: page.bodyHtml,
-    heroImageUrl: page.heroImageUrl
   };
 }
 
@@ -150,10 +132,9 @@ function toPublicPresenter(
 export function createPublicSiteService(repository: AppRepository): PublicSiteService {
   return {
     async getSite(now = new Date().toISOString()) {
-      const [events, sponsors, pages] = await Promise.all([
+      const [events, sponsors] = await Promise.all([
         repository.listEvents(),
-        repository.listSponsors(),
-        repository.listSitePages()
+        repository.listSponsors()
       ]);
 
       const published = events.filter(isPublished);
@@ -167,8 +148,7 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
       return {
         upcomingEvents: upcoming.map(toSummary),
         pastEvents: past.map(toSummary),
-        sponsors: sponsors.filter((sponsor) => sponsor.active).map(toPublicSponsor),
-        pages: pages.filter((page) => page.published).map(toPublicPage)
+        sponsors: sponsors.filter((sponsor) => sponsor.active).map(toPublicSponsor)
       };
     },
 

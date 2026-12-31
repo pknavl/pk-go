@@ -21,7 +21,7 @@ import {
   materialKey,
   presenterKey,
   sessionKey,
-  sitePageKey,
+  redirectsKey,
   sponsorKey,
   taskKey,
   taskLookupKey,
@@ -41,7 +41,7 @@ import type {
   PresentationMaterial,
   PresenterOnEvent,
   SessionRecord,
-  SitePageRecord,
+  RedirectsRecord,
   SponsorRecord,
   TaskRecord,
   User,
@@ -211,9 +211,8 @@ export interface AppRepository {
   findSponsorById(sponsorId: string): Promise<SponsorRecord | undefined>;
   saveSponsor(sponsor: SponsorRecord): Promise<void>;
   deleteSponsor(sponsorId: string): Promise<void>;
-  listSitePages(): Promise<SitePageRecord[]>;
-  findSitePage(pageId: string): Promise<SitePageRecord | undefined>;
-  saveSitePage(page: SitePageRecord): Promise<void>;
+  findRedirects(): Promise<RedirectsRecord | undefined>;
+  saveRedirects(redirects: RedirectsRecord): Promise<void>;
   listComments(targetPk: string): Promise<CommentRecord[]>;
   saveComment(targetPk: string, comment: CommentRecord): Promise<void>;
   listAudit(entityType: string, entityId: string): Promise<AuditEntry[]>;
@@ -681,29 +680,14 @@ class DynamoAppRepository implements AppRepository {
     await deleteTableItem(key.PK, key.SK);
   }
 
-  async listSitePages(): Promise<SitePageRecord[]> {
-    const items = await scanAll();
-    return items
-      .filter((item) => item.entityType === "SitePage")
-      .map((item) => item.data as SitePageRecord)
-      .sort((left, right) => left.pageId.localeCompare(right.pageId));
+  async findRedirects(): Promise<RedirectsRecord | undefined> {
+    const key = redirectsKey();
+    return decodeData<RedirectsRecord>(await getTableItem(key.PK, key.SK));
   }
 
-  async findSitePage(pageId: string): Promise<SitePageRecord | undefined> {
-    const key = sitePageKey(pageId);
-    return decodeData<SitePageRecord>(await getTableItem(key.PK, key.SK));
-  }
-
-  async saveSitePage(page: SitePageRecord): Promise<void> {
-    const key = sitePageKey(page.pageId);
-    await putTableItem({
-      PK: key.PK,
-      SK: key.SK,
-      entityType: "SitePage",
-      data: page,
-      pageId: page.pageId,
-      published: page.published
-    });
+  async saveRedirects(redirects: RedirectsRecord): Promise<void> {
+    const key = redirectsKey();
+    await putTableItem({ PK: key.PK, SK: key.SK, entityType: "Redirects", data: redirects });
   }
 
   async listComments(targetPk: string): Promise<CommentRecord[]> {

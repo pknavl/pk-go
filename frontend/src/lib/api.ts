@@ -265,7 +265,7 @@ export interface UserAccountRecord {
 }
 
 export interface PresenterAssetUploadRecord {
-  assetKind: "headshot" | "presentation" | "receipt" | "poster" | "sponsorLogo" | "pageImage";
+  assetKind: "headshot" | "presentation" | "receipt" | "poster" | "sponsorLogo";
   assetKey: string;
   assetUrl: string;
   uploadUrl: string;
@@ -884,31 +884,6 @@ export async function fetchExpenseExport(input: {
   return { blob: await response.blob(), fileName };
 }
 
-export interface SponsorRecord {
-  sponsorId: string;
-  name: string;
-  tier?: string;
-  url?: string;
-  logoUrl?: string;
-  blurb?: string;
-  active: boolean;
-  orderIndex?: string;
-  createdAt: string;
-  createdBy: string;
-  updatedAt: string;
-}
-
-export interface SitePageRecord {
-  pageId: string;
-  title: string;
-  bodyHtml: string;
-  heroImageUrl?: string;
-  published: boolean;
-  createdAt: string;
-  createdBy: string;
-  updatedAt: string;
-}
-
 export function patchEvent(input: {
   baseUrl: string;
   token: string;
@@ -923,66 +898,16 @@ export function patchEvent(input: {
   });
 }
 
-export function listSponsors(input: { baseUrl: string; token: string }) {
-  return request<{ ok: true; sponsors: SponsorRecord[] }>({
-    ...input,
-    path: "/v1/sponsors"
-  });
+export function getRedirects(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; mappings: string }>({ ...input, path: "/v1/redirects" });
 }
 
-export function createSponsor(input: {
-  baseUrl: string;
-  token: string;
-  body: Record<string, unknown>;
-}) {
-  return request<{ ok: true; sponsor: SponsorRecord }>({
+export function putRedirects(input: { baseUrl: string; token: string; mappings: string }) {
+  return request<{ ok: true; count: number }>({
     ...input,
-    path: "/v1/sponsors",
-    method: "POST",
-    body: input.body
-  });
-}
-
-export function patchSponsor(input: {
-  baseUrl: string;
-  token: string;
-  sponsorId: string;
-  body: Record<string, unknown>;
-}) {
-  return request<{ ok: true; sponsor: SponsorRecord }>({
-    ...input,
-    path: `/v1/sponsors/${input.sponsorId}`,
-    method: "PATCH",
-    body: input.body
-  });
-}
-
-export function deleteSponsor(input: { baseUrl: string; token: string; sponsorId: string }) {
-  return request<{ ok: true }>({
-    ...input,
-    path: `/v1/sponsors/${input.sponsorId}`,
-    method: "DELETE"
-  });
-}
-
-export function listSitePages(input: { baseUrl: string; token: string }) {
-  return request<{ ok: true; pages: SitePageRecord[] }>({
-    ...input,
-    path: "/v1/site-pages"
-  });
-}
-
-export function putSitePage(input: {
-  baseUrl: string;
-  token: string;
-  pageId: string;
-  body: Record<string, unknown>;
-}) {
-  return request<{ ok: true; page: SitePageRecord }>({
-    ...input,
-    path: `/v1/site-pages/${input.pageId}`,
+    path: "/v1/redirects",
     method: "PUT",
-    body: input.body
+    body: { mappings: input.mappings }
   });
 }
 
