@@ -31,9 +31,7 @@ import {
   isOpen,
   isOverdue,
   nextSort,
-  rsvpTemplateId,
   shownStatus,
-  taskActionFor,
   TaskSort,
   TaskSortKey,
   sortTasks
@@ -92,13 +90,15 @@ export function TaskActions({
     });
 
   // Some tasks are completed only by doing what they ask.
-  const required = taskActionFor(task);
+  const { action: required } = task;
   const offered =
-    required && (required.forOrganizers ? access.isOrganizer : isMine(task, access.userId));
+    required &&
+    (required.performedBy === "organizer" ? access.isOrganizer : isMine(task, access.userId));
 
   const open = isOpen(task);
-  // An RSVP can still be changed after it has been answered.
-  const linked = offered && (open || task.templateId === rsvpTemplateId);
+  const current = !task.expiresAt || task.expiresAt > new Date().toISOString();
+  const linked =
+    offered && (open || (required.revisitable && task.status === "completed" && current));
 
   const act = async (change: () => Promise<unknown>, message: string) =>
     run(async () => {
@@ -110,8 +110,8 @@ export function TaskActions({
   return (
     <div className="flex items-center justify-end">
       {linked ? (
-        <Button outline href={required.href}>
-          {required.name}
+        <Button outline href={required.href} title={`Done when ${required.completesWhen}`}>
+          {required.label}
         </Button>
       ) : null}
       <Slot>

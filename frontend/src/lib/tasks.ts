@@ -11,37 +11,6 @@ export interface TaskFilters {
   search: string;
 }
 
-export const rsvpTemplateId = "presenter-rsvp-rehearsals";
-
-export interface TaskAction {
-  name: string;
-  href: string;
-  /** Carried out by an organizer on someone's behalf, not by the assignee. */
-  forOrganizers?: boolean;
-}
-
-/** What has to be done to complete a task that can't simply be ticked off. */
-export function taskActionFor(task: TaskRecord): TaskAction | undefined {
-  switch (task.templateId) {
-    case "presenter-submit-bio":
-      return { name: "Add bio", href: "/profile" };
-    case "presenter-submit-photo":
-      return { name: "Add headshot", href: `/presentations?event=${task.eventId}#headshot` };
-    case rsvpTemplateId:
-      return { name: "Open RSVP", href: `/presentations/${task.eventId}/rsvp` };
-    case "presenter-mailing-lists":
-      return { name: "Choose lists", href: "/settings#mailing-lists" };
-    case "presenter-add-email":
-      return {
-        name: "Add email",
-        href: `/users/${task.generatorId?.split(":")[1]}`,
-        forOrganizers: true
-      };
-    default:
-      return undefined;
-  }
-}
-
 /** Never done, and no longer worth doing. */
 export function isExpired(task: TaskRecord, now = new Date().toISOString()): boolean {
   return (

@@ -62,7 +62,6 @@ function makeTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
     reminderPolicy: overrides.reminderPolicy ?? "default",
     status: overrides.status ?? "open",
     visibility: overrides.visibility ?? "eligible_and_organizers",
-    verificationKind: overrides.verificationKind ?? "self_attest",
     dueDate: overrides.dueDate,
     nextReminderAt: overrides.nextReminderAt,
     reminderStepIndex: overrides.reminderStepIndex,

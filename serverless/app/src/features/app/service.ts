@@ -19,7 +19,7 @@ import {
 } from "../auth/access";
 import type { IdentityService } from "../auth/identity";
 import type { AppRepository } from "../data/repository";
-import { mailingListTemplateId } from "./mailing-lists";
+import { syncActionTasks } from "./task-actions";
 import type { MailchimpService } from "../integrations/mailchimp-service";
 import type { OneDriveService } from "../integrations/onedrive-service";
 import type { NotificationService } from "../notifications/service";
@@ -32,6 +32,7 @@ import {
   rsvpSessions
 } from "./rsvp";
 import { grantIdFor, userPk } from "../domain/keys";
+import { actionTypeOf, taskActions, withAction } from "../domain/task-actions";
 import {
   computeInitialReminderAt,
   computeReminderSchedule,
@@ -82,8 +83,7 @@ import {
   taskStatuses,
   accentColors,
   themes,
-  timeFormats,
-  verificationKinds
+  timeFormats
 } from "../domain/types";
 
 export interface MyRsvp {
@@ -456,6 +456,7 @@ async function updateMailingLists(input: {
     : undefined;
   const next = {
     ...before,
+    chosenAt: nowIso(),
     general: general ?? before?.general ?? false,
     presenterAlumni: presenterAlumni ?? before?.presenterAlumni ?? false
   };
@@ -496,31 +497,17 @@ async function hasPresented(repository: AppRepository, userId: string): Promise<
 async function completeMailingListTasks(
   repository: AppRepository,
   context: AppRequestContext,
-  userId: string
+  user: User
 ): Promise<void> {
-  for (const presenter of await repository.listPresentationsForUser(userId)) {
-    for (const task of await repository.listTasksForEvent(presenter.eventId)) {
-      if (
-        task.templateId !== mailingListTemplateId ||
-        task.subjectUserId !== userId ||
-        task.status === "completed" ||
-        task.status === "dismissed"
-      ) {
-        continue;
-      }
-
-      const updated: TaskRecord = {
-        ...task,
-        status: "completed",
-        completedAt: nowIso(),
-        completedBy: userId,
-        completionEvidence: { kind: "self_attest" },
-        nextReminderAt: undefined,
-        updatedAt: nowIso()
-      };
-      await repository.saveTask(updated);
-      await buildAudit(repository, context, "Task", task.taskId, "complete", task, updated);
-    }
+  for (const { eventId } of await repository.listPresentationsForUser(user.userId)) {
+    await syncActionTasks({
+      repository,
+      actorUserId: context.actor.userId,
+      eventId,
+      type: "choose_mailing_lists",
+      matches: (task) => task.subjectUserId === user.userId,
+      facts: { user }
+    });
   }
 }
 
@@ -883,42 +870,6 @@ async function restorePresenterTasks(
   }
 }
 
-async function syncPresenterSubmissionTask(
-  repository: AppRepository,
-  context: AppRequestContext,
-  eventId: string,
-  userId: string,
-  templateId: "presenter-submit-bio" | "presenter-submit-photo",
-  isComplete: boolean
-): Promise<void> {
-  const tasks = await repository.listTasksForEvent(eventId);
-  const task = tasks.find(
-    (entry) => entry.subjectUserId === userId && entry.templateId === templateId
-  );
-
-  if (!task || task.deactivatedAt) {
-    return;
-  }
-
-  const desiredStatus = isComplete ? "completed" : "open";
-  if (task.status === desiredStatus) {
-    return;
-  }
-
-  const updated: TaskRecord = {
-    ...task,
-    status: desiredStatus,
-    completedAt: isComplete ? (task.completedAt ?? nowIso()) : undefined,
-    completedBy: isComplete ? (task.completedBy ?? userId) : undefined,
-    completionEvidence: isComplete
-      ? (task.completionEvidence ?? { kind: "self_attest" })
-      : undefined,
-    updatedAt: nowIso()
-  };
-  await repository.saveTask(updated);
-  await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
-}
-
 /** Over once its day is, after which what its program says no longer changes. */
 function isPastEvent(event: EventRecord): boolean {
   return Boolean(event.archivedAt) || computeTaskExpiry(event) <= nowIso();
@@ -993,14 +944,14 @@ async function followProfile(input: {
     );
 
     if (!past && rebio && presenter.pipelineStatus === "confirmed") {
-      await syncPresenterSubmissionTask(
+      await syncActionTasks({
         repository,
-        context,
-        event.eventId,
-        after.userId,
-        "presenter-submit-bio",
-        Boolean(after.bio)
-      );
+        actorUserId: context.actor.userId,
+        eventId: event.eventId,
+        type: "submit_bio",
+        matches: (task) => task.subjectUserId === after.userId,
+        facts: { presenter: updated }
+      });
       if (after.bio) {
         await input.notifications?.queuePresenterSubmissionNotifications(
           context,
@@ -1339,6 +1290,7 @@ async function ensurePresenterTasks(
       title: template.title,
       description: template.description,
       templateId: template.templateId,
+      actionType: template.actionType,
       generatorId: `generator:${template.templateId}`,
       assigneeIds: [presenter.userId],
       eligibleRoles: template.eligibleRoles,
@@ -1346,19 +1298,16 @@ async function ensurePresenterTasks(
       dueDate: computeTaskDueDate(event, template.dueOffsetDays),
       expiresAt: computeTaskExpiry(event),
       reminderPolicy: template.reminderPolicy,
-      // A bio already on their profile is the one the event will use.
-      ...(template.templateId === "presenter-submit-bio" && presenter.bio
+      // Already done, where the rule is met: their profile bio is the one the event will use.
+      ...(template.actionType && taskActions[template.actionType].isComplete({ presenter })
         ? {
             status: "completed" as const,
             completedAt: nowIso(),
-            completedBy: presenter.userId,
-            completionEvidence: { kind: "self_attest" as const }
+            completedBy: presenter.userId
           }
         : { status: "open" as const }),
       subjectUserId: presenter.userId,
       visibility: "subject_and_organizers",
-      verificationKind: template.verificationKind,
-      targetAnchor: template.targetAnchor,
       nextReminderAt: computeInitialReminderAt(computeTaskDueDate(event, template.dueOffsetDays)),
       reminderStepIndex: 0,
       createdAt: nowIso(),
@@ -1382,25 +1331,18 @@ async function findEmailTask(
   return tasks.find((task) => task.generatorId === `${ADD_EMAIL}:${userId}`);
 }
 
-async function closeEmailTask(
+async function dismissEmailTask(
   repository: AppRepository,
   context: AppRequestContext,
   eventId: string,
-  userId: string,
-  status: "completed" | "dismissed"
+  userId: string
 ): Promise<void> {
   const task = await findEmailTask(repository, eventId, userId);
   if (!task || ["completed", "dismissed"].includes(task.status)) {
     return;
   }
 
-  const updated: TaskRecord = {
-    ...task,
-    status,
-    completedAt: status === "completed" ? nowIso() : undefined,
-    completedBy: status === "completed" ? context.actor.userId : undefined,
-    updatedAt: nowIso()
-  };
+  const updated: TaskRecord = { ...task, status: "dismissed", updatedAt: nowIso() };
   await repository.saveTask(updated);
   await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
 }
@@ -1423,6 +1365,7 @@ async function requestEmail(
     title: `Add an email address for ${user.displayName}`,
     description: "They are confirmed. Their invitation is sent once the address is added.",
     templateId: ADD_EMAIL,
+    actionType: "add_email",
     generatorId: `${ADD_EMAIL}:${user.userId}`,
     assigneeIds: [],
     eligibleRoles: ["organizer"],
@@ -1430,8 +1373,6 @@ async function requestEmail(
     reminderPolicy: "default",
     status: "open",
     visibility: "eligible_and_organizers",
-    verificationKind: "self_attest",
-    targetAnchor: "email",
     createdAt: nowIso(),
     createdBy: context.actor.userId,
     updatedAt: nowIso()
@@ -1472,7 +1413,14 @@ async function onboardPresenter(input: {
   await ensurePresenterGrant(repository, context, eventId, userId);
   await ensurePresenterTasks(repository, context, event, presenter);
   await syncRsvpTasks(repository, context.actor.userId, event);
-  await closeEmailTask(repository, context, eventId, userId, "completed");
+  await syncActionTasks({
+    repository,
+    actorUserId: context.actor.userId,
+    eventId,
+    type: "add_email",
+    matches: (task) => task.generatorId === `${ADD_EMAIL}:${userId}`,
+    facts: { user }
+  });
   const invited =
     identity && input.invite !== false
       ? await identity.inviteUser(user, await repository.listGrantsForUser(userId))
@@ -1510,31 +1458,10 @@ async function onboardAfterEmailAdded(input: {
   }
 }
 
-/** These are completed by the thing itself being done, never by ticking them off. */
-const actionTaskTemplates = new Set([
-  "presenter-submit-bio",
-  "presenter-submit-photo",
-  rsvpTemplateId,
-  ADD_EMAIL,
-  mailingListTemplateId
-]);
-
 function requireNoAction(task: TaskRecord): void {
-  if (task.templateId && actionTaskTemplates.has(task.templateId)) {
+  if (actionTypeOf(task)) {
     throw badRequest("TASK_NEEDS_ACTION", "This task is completed by doing what it asks");
   }
-}
-
-function verificationSatisfied(task: TaskRecord, event: EventRecord): boolean {
-  if (task.verificationKind !== "verified") {
-    return true;
-  }
-
-  if (task.templateId === "event-poster-ready") {
-    return Array.isArray(event.posterAssetIds) && event.posterAssetIds.length > 0;
-  }
-
-  return false;
 }
 
 export function createAppService(
@@ -1609,7 +1536,7 @@ export function createAppService(
         after: updated
       });
       if (payload.mailingListPreferences) {
-        await completeMailingListTasks(repository, context, updated.userId);
+        await completeMailingListTasks(repository, context, updated);
       }
       if (photos && current.photoUrl && current.photoUrl !== updated.photoUrl) {
         await discardPhoto(repository, photos, current.userId, current.photoUrl);
@@ -2279,6 +2206,7 @@ export function createAppService(
           title: template.title,
           description: template.description,
           templateId: template.templateId,
+          actionType: template.actionType,
           assigneeIds: [],
           eligibleRoles: template.eligibleRoles,
           assignmentMode: template.assignmentMode,
@@ -2287,7 +2215,6 @@ export function createAppService(
           reminderPolicy: template.reminderPolicy,
           status: "open",
           visibility: "eligible_and_organizers",
-          verificationKind: template.verificationKind,
           nextReminderAt: computeInitialReminderAt(
             computeTaskDueDate(event, template.dueOffsetDays)
           ),
@@ -2395,6 +2322,15 @@ export function createAppService(
       }
       if (updated.status === "cancelled" && current.status !== "cancelled") {
         await dismissOpenTasks(repository, context, eventId);
+      }
+      if (!isPastEvent(updated)) {
+        await syncActionTasks({
+          repository,
+          actorUserId: context.actor.userId,
+          eventId,
+          type: "publish_poster",
+          facts: { event: updated }
+        });
       }
       return { ok: true, event: updated };
     },
@@ -2864,7 +2800,7 @@ export function createAppService(
         });
       } else {
         if (nextStatus !== "confirmed") {
-          await closeEmailTask(repository, context, eventId, userId, "dismissed");
+          await dismissEmailTask(repository, context, eventId, userId);
         }
         if (identity) {
           await identity.syncUser(user, await repository.listGrantsForUser(userId));
@@ -3065,7 +3001,7 @@ export function createAppService(
 
       const grantId = grantIdFor({ kind: "event", eventId, role: "presenter" });
       await repository.deleteGrant(userId, grantId);
-      await closeEmailTask(repository, context, eventId, userId, "dismissed");
+      await dismissEmailTask(repository, context, eventId, userId);
       // Reopened if they are added again.
       await deactivatePresenterTasks(repository, context, eventId, userId);
       await syncRsvpTasks(repository, context.actor.userId, event);
@@ -3135,7 +3071,7 @@ export function createAppService(
         tasks = tasks.filter((task) => currentUserCanSeeTask(context, eventId, task));
       }
 
-      return { ok: true, tasks };
+      return { ok: true, tasks: tasks.map(withAction) };
     },
 
     async createTask(context, eventId, body) {
@@ -3167,12 +3103,6 @@ export function createAppService(
         status: assertEnumValue(payload.status ?? "open", "status", taskStatuses),
         subjectUserId: optionalString(payload.subjectUserId, "subjectUserId"),
         visibility: payload.subjectUserId ? "subject_and_organizers" : "eligible_and_organizers",
-        verificationKind: assertEnumValue(
-          payload.verificationKind ?? "self_attest",
-          "verificationKind",
-          verificationKinds
-        ),
-        targetAnchor: optionalString(payload.targetAnchor, "targetAnchor"),
         nextReminderAt:
           optionalString(payload.nextReminderAt, "nextReminderAt") ??
           computeInitialReminderAt(dueDate),
@@ -3186,7 +3116,7 @@ export function createAppService(
       await repository.saveTask(task);
       await buildAudit(repository, context, "Task", task.taskId, "create", undefined, task);
       await notifications?.queueAssignmentNotifications(context, task);
-      return { ok: true, task };
+      return { ok: true, task: withAction(task) };
     },
 
     async patchTask(context, taskId, body) {
@@ -3279,7 +3209,7 @@ export function createAppService(
       if (isOrganizer(context) && updated.assigneeIds.join(",") !== current.assigneeIds.join(",")) {
         await notifications?.queueAssignmentNotifications(context, updated);
       }
-      return { ok: true, task: updated };
+      return { ok: true, task: withAction(updated) };
     },
 
     async claimTask(context, taskId) {
@@ -3301,7 +3231,7 @@ export function createAppService(
 
       await repository.saveTask(updated);
       await buildAudit(repository, context, "Task", taskId, "claim", current, updated);
-      return { ok: true, task: updated };
+      return { ok: true, task: withAction(updated) };
     },
 
     async completeTask(context, taskId, body) {
@@ -3315,33 +3245,18 @@ export function createAppService(
 
       const payload = optionalRecord(body, "body") ?? {};
       const note = optionalString(payload.note, "note");
-      const verified =
-        current.eventId === GENERAL_EVENT_ID
-          ? current.verificationKind !== "verified"
-          : verificationSatisfied(current, await requireEvent(repository, current.eventId));
-
-      if (!verified && !note) {
-        throw badRequest(
-          "VERIFICATION_NOTE_REQUIRED",
-          "This verified task needs a note because the expected artifact is not present"
-        );
-      }
-
       const updated: TaskRecord = {
         ...current,
         status: "completed",
         completedAt: nowIso(),
         completedBy: context.actor.userId,
-        completionEvidence: {
-          kind: current.verificationKind,
-          note
-        },
+        completionEvidence: note ? { note } : undefined,
         updatedAt: nowIso()
       };
 
       await repository.saveTask(updated);
       await buildAudit(repository, context, "Task", taskId, "complete", current, updated);
-      return { ok: true, task: updated };
+      return { ok: true, task: withAction(updated) };
     },
 
     async dismissTask(context, taskId, body) {
@@ -3353,18 +3268,13 @@ export function createAppService(
       const updated: TaskRecord = {
         ...current,
         status: "dismissed",
-        completionEvidence: note
-          ? {
-              kind: current.verificationKind,
-              note
-            }
-          : current.completionEvidence,
+        completionEvidence: note ? { note } : current.completionEvidence,
         updatedAt: nowIso()
       };
 
       await repository.saveTask(updated);
       await buildAudit(repository, context, "Task", taskId, "dismiss", current, updated);
-      return { ok: true, task: updated };
+      return { ok: true, task: withAction(updated) };
     },
 
     async getEventDashboard(context, eventId) {
@@ -3414,7 +3324,7 @@ export function createAppService(
           sessions,
           rsvpSessions: rsvpSessions(sessions),
           presenters,
-          tasks,
+          tasks: tasks.map(withAction),
           organizerRsvps,
           presenterCounts,
           taskCounts
@@ -3566,7 +3476,7 @@ export function createAppService(
             event: {
               ...event,
               sessions,
-              tasks
+              tasks: tasks.map(withAction)
             } as EventRecord & { sessions: SessionRecord[]; tasks: TaskRecord[] },
             presenter
           });
@@ -3748,14 +3658,14 @@ export function createAppService(
         updatedPresenter
       );
 
-      await syncPresenterSubmissionTask(
+      await syncActionTasks({
         repository,
-        context,
+        actorUserId: context.actor.userId,
         eventId,
-        context.actor.userId,
-        "presenter-submit-photo",
-        Boolean(updatedPresenter.photoSubmittedAt)
-      );
+        type: "submit_headshot",
+        matches: (task) => task.subjectUserId === context.actor.userId,
+        facts: { presenter: updatedPresenter }
+      });
 
       await syncRsvpTasks(repository, context.actor.userId, event);
 

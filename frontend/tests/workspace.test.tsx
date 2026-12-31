@@ -96,6 +96,13 @@ describe("home, tasks and calendar", () => {
     const task = {
       ...response.dashboard.tasks[0]!,
       templateId: "presenter-submit-bio",
+      action: {
+        type: "submit_bio",
+        label: "Add bio",
+        href: "/profile",
+        performedBy: "assignee",
+        completesWhen: "it is done"
+      },
       subjectUserId: "user-1",
       assigneeIds: ["user-1"]
     };
@@ -243,7 +250,14 @@ describe("home, tasks and calendar", () => {
     const task = {
       ...response.dashboard.tasks[0]!,
       templateId: "presenter-rsvp-rehearsals",
-      targetAnchor: "rsvp",
+      action: {
+        type: "rsvp",
+        label: "Open RSVP",
+        href: "/presentations/event-1/rsvp",
+        performedBy: "assignee",
+        completesWhen: "it is done",
+        revisitable: true
+      },
       subjectUserId: "user-1",
       assigneeIds: ["user-1"]
     };

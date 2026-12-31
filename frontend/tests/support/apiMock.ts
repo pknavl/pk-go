@@ -111,7 +111,6 @@ const apiMock = {
           reminderPolicy: "default",
           status: "open",
           visibility: "eligible_and_organizers",
-          verificationKind: "self_attest",
           createdAt: "2026-01-01T00:00:00.000Z",
           createdBy: "user-1",
           updatedAt: "2026-01-01T00:00:00.000Z"
@@ -224,9 +223,15 @@ const apiMock = {
               reminderPolicy: "default",
               status: "open",
               visibility: "subject_and_organizers",
-              verificationKind: "self_attest",
-              targetAnchor: "rsvp",
               templateId: "presenter-rsvp-rehearsals",
+              action: {
+                type: "rsvp",
+                label: "Open RSVP",
+                href: "/presentations/event-1/rsvp",
+                performedBy: "assignee",
+                completesWhen: "every upcoming session is answered",
+                revisitable: true
+              },
               createdAt: "2026-01-01T00:00:00.000Z",
               createdBy: "user-1",
               updatedAt: "2026-01-01T00:00:00.000Z"

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AppError } from "../src/shared/app-error";
 import { participants } from "../src/features/app/rsvp";
 import { requestMailingListChoices } from "../src/features/app/mailing-lists";
 import { createAppService } from "../src/features/app/service";
@@ -110,7 +109,6 @@ function makeTask(overrides: Partial<TaskRecord> = {}): TaskRecord {
     reminderPolicy: overrides.reminderPolicy ?? "default",
     status: overrides.status ?? "open",
     visibility: overrides.visibility ?? "eligible_and_organizers",
-    verificationKind: overrides.verificationKind ?? "self_attest",
     createdAt: overrides.createdAt ?? "2026-01-01T00:00:00.000Z",
     createdBy: overrides.createdBy ?? "user-1",
     updatedAt: overrides.updatedAt ?? "2026-01-01T00:00:00.000Z",
@@ -855,40 +853,39 @@ describe("app service MVP flows", () => {
     ).rejects.toThrow("only one");
   });
 
-  it("requires a note to complete a verified poster task when no poster asset exists", async () => {
-    const organizer = makeUser();
-    const event = makeEvent({ posterAssetIds: [] });
-    const verifiedTask = makeTask({
-      taskId: "task-verified",
-      eventId: event.eventId,
-      templateId: "event-poster-ready",
-      verificationKind: "verified",
-      assigneeIds: [organizer.userId]
-    });
-
+  it("completes the poster task when a poster is added, not by ticking it off", async () => {
+    const context = makeContext();
     const repository = createMemoryRepository({
-      users: new Map([[organizer.userId, organizer]]),
-      events: new Map([[event.eventId, event]]),
-      tasks: new Map([[event.eventId, [verifiedTask]]])
+      users: new Map([[context.actor.userId, context.actor]])
     });
     const service = createAppService(repository);
+    const { event } = await service.createEvent(context, {
+      name: "Poster night",
+      slug: "poster-night",
+      date: "2099-06-01T00:00:00.000Z",
+      venueName: "Hall"
+    });
+    const posterTask = async () =>
+      (await service.listTasks(context, event.eventId, {})).tasks.find(
+        (task) => task.templateId === "event-poster-ready"
+      )!;
 
+    expect(await posterTask()).toMatchObject({
+      status: "open",
+      actionType: "publish_poster",
+      action: { label: "Add poster", href: `/events/${event.eventId}/marketing` }
+    });
     await expect(
-      service.completeTask(makeContext({ actor: organizer }), verifiedTask.taskId, {})
-    ).rejects.toMatchObject({
-      code: "VERIFICATION_NOTE_REQUIRED"
-    } satisfies Partial<AppError>);
+      service.completeTask(context, (await posterTask()).taskId, {})
+    ).rejects.toMatchObject({ code: "TASK_NEEDS_ACTION" });
 
-    const result = await service.completeTask(
-      makeContext({ actor: organizer }),
-      verifiedTask.taskId,
-      {
-        note: "Using prior-year poster"
-      }
-    );
+    await service.patchEvent(context, event.eventId, {
+      posters: [{ url: "https://example.org/poster.jpg", slot: "landscape" }]
+    });
+    expect((await posterTask()).status).toBe("completed");
 
-    expect(result.task.status).toBe("completed");
-    expect(result.task.completionEvidence?.note).toBe("Using prior-year poster");
+    await service.patchEvent(context, event.eventId, { posters: [] });
+    expect((await posterTask()).status).toBe("open");
   });
 
   it("clears, reschedules and unassigns an edited task", async () => {
@@ -2125,7 +2122,9 @@ describe("events feature", () => {
     });
     const { userId } = added.user;
     const emailTask = async () =>
-      (await repository.listTasksForEvent("event-2")).find((task) => task.targetAnchor === "email");
+      (await repository.listTasksForEvent("event-2")).find(
+        (task) => task.actionType === "add_email"
+      );
     expect(await emailTask()).toMatchObject({ status: "open" });
     expect((await repository.findUserById(userId))?.status).toBe("contact");
     expect(identity.inviteUser).not.toHaveBeenCalled();

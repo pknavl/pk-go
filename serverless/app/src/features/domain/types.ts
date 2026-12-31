@@ -1,3 +1,4 @@
+import type { TaskActionType } from "./task-actions";
 export const orgRoles = ["admin", "organizer"] as const;
 export const eventRoles = ["presenter", "emcee", "volunteer"] as const;
 export const allRoles = ["admin", "organizer", "presenter", "emcee", "volunteer"] as const;
@@ -23,7 +24,6 @@ export const presenterPipelineStatuses = [
 ] as const;
 export const taskStatuses = ["open", "claimed", "in_progress", "completed", "dismissed"] as const;
 export const taskAssignmentModes = ["claimable", "assigned"] as const;
-export const verificationKinds = ["self_attest", "verified"] as const;
 export const commentVisibilities = ["organizer_only", "task_visible"] as const;
 export const notificationChannels = ["slack", "email", "sms"] as const;
 export const notificationStates = ["queued", "sent", "failed", "skipped"] as const;
@@ -39,7 +39,6 @@ export type SessionKind = (typeof sessionKinds)[number];
 export type PresenterPipelineStatus = (typeof presenterPipelineStatuses)[number];
 export type TaskStatus = (typeof taskStatuses)[number];
 export type TaskAssignmentMode = (typeof taskAssignmentModes)[number];
-export type VerificationKind = (typeof verificationKinds)[number];
 export type CommentVisibility = (typeof commentVisibilities)[number];
 export type NotificationChannel = (typeof notificationChannels)[number];
 export type NotificationState = (typeof notificationStates)[number];
@@ -78,6 +77,8 @@ export interface SocialLinks {
 }
 
 export interface MailingListPreferences {
+  /** When they last saved their choices. */
+  chosenAt?: string;
   general?: boolean;
   presenterAlumni?: boolean;
   syncedAt?: string;
@@ -247,8 +248,7 @@ export interface PresenterOnEvent {
 }
 
 export interface TaskCompletionEvidence {
-  kind: VerificationKind;
-  note?: string;
+  note: string;
 }
 
 /** The rehearsal answers of an organizer, who has no presenter record to hold them. */
@@ -268,6 +268,8 @@ export interface TaskRecord {
   description?: string;
   templateId?: string;
   generatorId?: string;
+  /** Set on a task that is done by doing something, rather than ticked off. */
+  actionType?: TaskActionType;
   assigneeIds: string[];
   eligibleRoles: Role[];
   assignmentMode: TaskAssignmentMode;
@@ -290,8 +292,6 @@ export interface TaskRecord {
   completionEvidence?: TaskCompletionEvidence;
   subjectUserId?: string;
   visibility: "eligible_and_organizers" | "subject_and_organizers";
-  verificationKind: VerificationKind;
-  targetAnchor?: string;
   nextReminderAt?: string;
   reminderStepIndex?: number;
   createdAt: string;
