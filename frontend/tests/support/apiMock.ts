@@ -351,6 +351,7 @@ const apiMock = {
       ]
     }
   })),
+  patchPresentation: vi.fn(async () => ({ ok: true })),
   addPresentationMaterial: vi.fn(async () => ({ ok: true })),
   getPresentationFileUrl: vi.fn(async () => ({
     ok: true,

@@ -490,6 +490,22 @@ describe("presenter self-service", () => {
     ).toHaveLength(20);
   });
 
+  it("takes the talk's title and description once the night is over", async () => {
+    renderApp("/presentations");
+    await screen.findByLabelText("Title");
+    type("Title", "City gardens");
+    type("Description", "What grows between the pavements.");
+    await press("Save video details");
+
+    await waitFor(() =>
+      expect(apiMock.patchPresentation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: { title: "City gardens", description: "What grows between the pavements." }
+        })
+      )
+    );
+  });
+
   it("keeps tips for presenters in a guide", async () => {
     renderApp("/presentations?tab=guide");
 

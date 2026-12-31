@@ -114,6 +114,9 @@ function createRepository(state: State): AppRepository {
     async findPresentation() {
       return undefined;
     },
+    async listPresentations() {
+      return [];
+    },
     async savePresentation() {},
     async listPresentationMaterials() {
       return [];

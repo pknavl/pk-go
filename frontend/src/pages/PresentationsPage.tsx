@@ -7,6 +7,7 @@ import { Select } from "../components/catalyst/select";
 import { EmptyState, Icon, Loaded, PageHeader, Tabs } from "../components/ui";
 import { useResource } from "../hooks/useResource";
 import { listPresenterMeEvents } from "../lib/api";
+import { dayKey, localDayKey } from "../lib/dates";
 import { isOpen } from "../lib/tasks";
 import { DetailsTab } from "./presentations/DetailsTab";
 import { EventTab } from "./presentations/EventTab";
@@ -99,6 +100,7 @@ export default function PresentationsPage() {
                 key={event.eventId}
                 eventId={event.eventId}
                 presentationId={presenter.presentationId!}
+                over={dayKey(event.date) < localDayKey(new Date())}
               />
             )}
           </>

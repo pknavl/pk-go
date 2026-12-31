@@ -62,6 +62,12 @@ export function PresentationDialog({
                   {presentation.template ? "Recreate PPT Template" : "Create PPT Template"}
                 </Button>
               </div>
+              {presentation.title ? (
+                <div>
+                  <p className="font-medium">{presentation.title}</p>
+                  <Text className="whitespace-pre-line">{presentation.description}</Text>
+                </div>
+              ) : null}
               <MaterialHistory eventId={eventId} presentation={presentation} />
             </div>
           )}

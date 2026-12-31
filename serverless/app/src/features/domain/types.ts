@@ -433,6 +433,9 @@ export interface Presentation {
   presentationId: string;
   eventId: string;
   template?: PresentationTemplate;
+  /** What the video of the talk is published under, asked for after the night. */
+  title?: string;
+  description?: string;
   createdAt: string;
   updatedAt: string;
 }
