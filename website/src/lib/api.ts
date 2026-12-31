@@ -20,7 +20,7 @@ export interface PublicEventSummary {
 
 export interface PublicPresenter {
   displayName: string;
-  presentationTitle?: string;
+  videoId?: string;
   bio?: string;
   headshotUrl?: string;
   orderIndex?: string;

@@ -333,7 +333,7 @@ describe("public program details", () => {
     expect((await service.getSite("2026-09-02T04:30:00.000Z")).pastEvents).toHaveLength(1);
   });
 
-  it("adds the venue address, visitor notes, portrait poster and talk titles", async () => {
+  it("adds the venue address, visitor notes, portrait poster and talk videos", async () => {
     const service = createPublicSiteService({
       ...createStubRepository({
         events: [
@@ -352,6 +352,7 @@ describe("public program details", () => {
           presentationId: "presentation_user-2",
           eventId: "event-1",
           title: "On Moss",
+          videoUrl: "https://www.youtube.com/watch?v=abcdefghijk",
           createdAt: published,
           updatedAt: published
         }
@@ -377,11 +378,12 @@ describe("public program details", () => {
       accessibilityNotes: "Step-free entry",
       posterPortraitUrl: "https://example.org/tall.png"
     });
-    expect(detail?.presenters[0]?.presentationTitle).toBe("On Moss");
+    expect(detail?.presenters[0]?.videoId).toBe("abcdefghijk");
+    expect(JSON.stringify(detail)).not.toContain("On Moss");
     expect(JSON.stringify(detail)).not.toContain("Internal only");
   });
 
-  it("keeps talk titles back until the night is over", async () => {
+  it("keeps videos back until the night is over", async () => {
     const service = createPublicSiteService({
       ...createStubRepository({
         events: [makeEvent({ date: "2099-09-01T12:00:00.000Z", programPublishedAt: published })],
@@ -392,7 +394,7 @@ describe("public program details", () => {
         {
           presentationId: "presentation_user-2",
           eventId: "event-1",
-          title: "On Moss",
+          videoUrl: "https://youtu.be/abcdefghijk",
           createdAt: published,
           updatedAt: published
         }
@@ -402,7 +404,7 @@ describe("public program details", () => {
     const detail = await service.getEventBySlug("v42");
 
     expect(detail?.presenters).toHaveLength(1);
-    expect(JSON.stringify(detail)).not.toContain("On Moss");
+    expect(JSON.stringify(detail)).not.toContain("abcdefghijk");
   });
 
   it("lists sponsors in their display order", async () => {

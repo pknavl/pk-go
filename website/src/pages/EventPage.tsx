@@ -14,7 +14,7 @@ import { fetchEvent, type PublicEventDetail } from "../lib/api";
 import { formatDate, formatTime, mapUrl, safeUrl } from "../lib/format";
 import { useSite } from "../site";
 
-function Details({ event }: { event: PublicEventDetail }) {
+function Details({ event, upcoming }: { event: PublicEventDetail; upcoming: boolean }) {
   const place = [event.venueName, event.venueAddress].filter(Boolean).join(", ");
 
   return (
@@ -33,22 +33,27 @@ function Details({ event }: { event: PublicEventDetail }) {
           <DescriptionDetails>{formatTime(event.eventStartTime)}</DescriptionDetails>
         </>
       ) : null}
-      <DescriptionTerm>Venue</DescriptionTerm>
-      <DescriptionDetails>
-        {event.venueName === "TBD" ? (
-          "To be announced"
-        ) : (
-          <a
-            href={mapUrl(place)}
-            target="_blank"
-            rel="noreferrer"
-            className="underline decoration-yellow-500 decoration-2 underline-offset-4"
-          >
-            {event.venueName}
-          </a>
-        )}
-        {event.venueAddress ? <span className="block">{event.venueAddress}</span> : null}
-      </DescriptionDetails>
+      {/* Some past nights have no venue on record. */}
+      {upcoming || event.venueName !== "TBD" ? (
+        <>
+          <DescriptionTerm>Venue</DescriptionTerm>
+          <DescriptionDetails>
+            {event.venueName === "TBD" ? (
+              "To be announced"
+            ) : (
+              <a
+                href={mapUrl(place)}
+                target="_blank"
+                rel="noreferrer"
+                className="underline decoration-yellow-500 decoration-2 underline-offset-4"
+              >
+                {event.venueName}
+              </a>
+            )}
+            {event.venueAddress ? <span className="block">{event.venueAddress}</span> : null}
+          </DescriptionDetails>
+        </>
+      ) : null}
       {event.foodTruckInfo ? (
         <>
           <DescriptionTerm>Food</DescriptionTerm>
@@ -109,7 +114,7 @@ export default function EventPage() {
         </div>
         <div className="space-y-6 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <Poster event={event} className="max-h-[36rem] max-lg:max-w-md" />
-          <Details event={event} />
+          <Details event={event} upcoming={upcoming} />
           {ticketUrl ? (
             <Button
               color="yellow"

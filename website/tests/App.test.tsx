@@ -64,7 +64,7 @@ beforeEach(() => {
     presenters: [
       {
         displayName: "Pat Presenter",
-        presentationTitle: "On Moss",
+        videoId: "abcdefghijk",
         bio: "<p>Maker of things</p>",
         headshotUrl: "/public/headshots/user-2"
       }
@@ -140,7 +140,10 @@ describe("public website", () => {
     renderAt("/events/v42");
 
     expect(await screen.findByText("Pat Presenter")).toBeInTheDocument();
-    expect(screen.getByText("“On Moss”")).toBeInTheDocument();
+    expect(screen.getByTitle("Video of Pat Presenter’s talk")).toHaveAttribute(
+      "src",
+      "https://www.youtube-nocookie.com/embed/abcdefghijk"
+    );
     expect(screen.getByText("185 Clingman Ave")).toBeInTheDocument();
     expect(screen.getByText("7:30 PM")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Pat Presenter headshot" })).toHaveAttribute(

@@ -46,13 +46,18 @@ export function PresenterList({ presenters }: { presenters: PublicPresenter[] })
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="text-xl font-bold">{presenter.displayName}</h3>
-            {presenter.presentationTitle ? (
-              <p className="font-medium text-yellow-700 dark:text-yellow-400">
-                “{presenter.presentationTitle}”
-              </p>
-            ) : null}
             {presenter.bio ? (
               <RichHtml html={presenter.bio} className="mt-3 text-zinc-700 dark:text-zinc-300" />
+            ) : null}
+            {presenter.videoId ? (
+              <iframe
+                src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(presenter.videoId)}`}
+                title={`Video of ${presenter.displayName}’s talk`}
+                loading="lazy"
+                allow="encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                className="mt-4 aspect-video w-full max-w-xl rounded-xl bg-zinc-200 dark:bg-zinc-800"
+              />
             ) : null}
           </div>
         </li>
