@@ -17,7 +17,15 @@ import {
 } from "../components/catalyst/table";
 import { Text } from "../components/catalyst/text";
 import { Textarea } from "../components/catalyst/textarea";
-import { FormDialog, Icon, Loaded, PageHeader, Panel, StatusBadge } from "../components/ui";
+import {
+  FormDialog,
+  Icon,
+  Loaded,
+  PageHeader,
+  Panel,
+  StatusBadge,
+  RowButton
+} from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
@@ -311,8 +319,7 @@ function UserDetail({ userId }: { userId: string }) {
                         <TableCell>{formatDate(entry.expiresAt)}</TableCell>
                         <TableCell className="text-right">
                           {mayManage && (access.isAdmin || entry.kind !== "org") ? (
-                            <Button
-                              outline
+                            <RowButton
                               disabled={busy}
                               aria-label={`Revoke ${entry.role} grant`}
                               onClick={() =>
@@ -323,7 +330,7 @@ function UserDetail({ userId }: { userId: string }) {
                               }
                             >
                               Revoke
-                            </Button>
+                            </RowButton>
                           ) : null}
                         </TableCell>
                       </TableRow>

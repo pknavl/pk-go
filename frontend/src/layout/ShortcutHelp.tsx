@@ -1,5 +1,3 @@
-import { Button } from "../components/catalyst/button";
-import { Dialog, DialogActions, DialogBody, DialogTitle } from "../components/catalyst/dialog";
 import {
   Table,
   TableBody,
@@ -9,6 +7,7 @@ import {
   TableRow
 } from "../components/catalyst/table";
 import type { NavItem } from "./nav";
+import { InfoDialog } from "../components/ui";
 
 export function ShortcutHelp({
   open,
@@ -34,31 +33,25 @@ export function ShortcutHelp({
   ];
 
   return (
-    <Dialog open={open} onClose={onClose}>
-      <DialogTitle>Keyboard shortcuts</DialogTitle>
-      <DialogBody>
-        <Table dense>
-          <TableHead>
-            <TableRow>
-              <TableHeader>Keys</TableHeader>
-              <TableHeader>Action</TableHeader>
+    <InfoDialog open={open} onClose={onClose} title="Keyboard shortcuts">
+      <Table dense>
+        <TableHead>
+          <TableRow>
+            <TableHeader>Keys</TableHeader>
+            <TableHeader>Action</TableHeader>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {shortcuts.map((shortcut) => (
+            <TableRow key={shortcut.keys}>
+              <TableCell>
+                <kbd className="font-mono">{shortcut.keys}</kbd>
+              </TableCell>
+              <TableCell>{shortcut.description}</TableCell>
             </TableRow>
-          </TableHead>
-          <TableBody>
-            {shortcuts.map((shortcut) => (
-              <TableRow key={shortcut.keys}>
-                <TableCell>
-                  <kbd className="font-mono">{shortcut.keys}</kbd>
-                </TableCell>
-                <TableCell>{shortcut.description}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </DialogBody>
-      <DialogActions>
-        <Button onClick={onClose}>Close</Button>
-      </DialogActions>
-    </Dialog>
+          ))}
+        </TableBody>
+      </Table>
+    </InfoDialog>
   );
 }

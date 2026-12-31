@@ -5,7 +5,7 @@ import { useAuth, useSignedIn } from "../../auth/AuthContext";
 import { Badge } from "../../components/catalyst/badge";
 import { Button } from "../../components/catalyst/button";
 import { Text } from "../../components/catalyst/text";
-import { Icon, Loaded, Panel } from "../../components/ui";
+import { Icon, Loaded, Panel, RowButton } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
 import type { Resource } from "../../hooks/useResource";
 import {
@@ -108,8 +108,7 @@ export function SlackPanel({ status }: { status: Resource<SlackStatus | undefine
               <div className="flex flex-wrap items-center gap-3">
                 <Badge color="green">Connected</Badge>
                 <Text>Member ID {slackUserId}</Text>
-                <Button
-                  plain
+                <RowButton
                   disabled={busy}
                   onClick={() =>
                     void save(async () => {
@@ -120,7 +119,7 @@ export function SlackPanel({ status }: { status: Resource<SlackStatus | undefine
                   }
                 >
                   Disconnect
-                </Button>
+                </RowButton>
               </div>
             );
           }

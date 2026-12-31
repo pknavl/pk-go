@@ -12,19 +12,12 @@ import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../components/catalyst/checkbox";
-import {
-  Dialog,
-  DialogActions,
-  DialogBody,
-  DialogDescription,
-  DialogTitle
-} from "../components/catalyst/dialog";
 import { Field, Label } from "../components/catalyst/fieldset";
 import { Subheading } from "../components/catalyst/heading";
 import { Select } from "../components/catalyst/select";
 import { Text } from "../components/catalyst/text";
 import { TaskActions } from "../components/TaskTable";
-import { ErrorNotice, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
+import { ErrorNotice, Icon, Loaded, PageHeader, StatusBadge, InfoDialog } from "../components/ui";
 import { useResource } from "../hooks/useResource";
 import { useWorkspace, Workspace } from "../hooks/useWorkspace";
 import { monthDays, rollUpTasks, TaskRollup } from "../lib/calendar";
@@ -272,46 +265,49 @@ function EntryDialog({
     entry.day >= localDayKey(new Date());
 
   return (
-    <Dialog open onClose={onClose} size="2xl">
-      <DialogTitle>{[entry.text, entry.badge].filter(Boolean).join(" ")}</DialogTitle>
-      <DialogDescription>
-        {entry.when ?? formatDate(entry.day)}
-        {event ? ` · ${event.name} · ${event.venueName}` : ""}
-        {entry.rsvp ? ` · ${entry.rsvp}` : ""}
-      </DialogDescription>
+    <InfoDialog
+      open
+      onClose={onClose}
+      size="2xl"
+      title={[entry.text, entry.badge].filter(Boolean).join(" ")}
+      description={
+        <>
+          {entry.when ?? formatDate(entry.day)}
+          {event ? ` · ${event.name} · ${event.venueName}` : ""}
+          {entry.rsvp ? ` · ${entry.rsvp}` : ""}
+        </>
+      }
+      actions={
+        <>
+          {access.isOrganizer && event ? (
+            <Button outline href={`/events/${event.eventId}${page}`}>
+              Open event
+            </Button>
+          ) : null}
+          {canAnswer ? (
+            <Button outline href={`/presentations/${entry.eventId}/rsvp`}>
+              RSVP
+            </Button>
+          ) : null}
+        </>
+      }
+    >
       {entry.rollup ? (
-        <DialogBody>
-          <ul className="divide-y divide-zinc-950/5 dark:divide-white/5">
-            {entry.rollup.tasks.map((task) => (
-              <li key={task.taskId} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-                <span className="min-w-0 flex-1">
-                  {task.subjectUserId
-                    ? data.nameFor(task.subjectUserId)
-                    : task.assigneeIds.map(data.nameFor).join(", ") || "Unassigned"}
-                </span>
-                <StatusBadge status={shownStatus(task)} />
-                <TaskActions task={task} onChanged={onChanged} />
-              </li>
-            ))}
-          </ul>
-        </DialogBody>
+        <ul className="divide-y divide-zinc-950/5 dark:divide-white/5">
+          {entry.rollup.tasks.map((task) => (
+            <li key={task.taskId} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+              <span className="min-w-0 flex-1">
+                {task.subjectUserId
+                  ? data.nameFor(task.subjectUserId)
+                  : task.assigneeIds.map(data.nameFor).join(", ") || "Unassigned"}
+              </span>
+              <StatusBadge status={shownStatus(task)} />
+              <TaskActions task={task} onChanged={onChanged} />
+            </li>
+          ))}
+        </ul>
       ) : null}
-      <DialogActions>
-        {access.isOrganizer && event ? (
-          <Button outline href={`/events/${event.eventId}${page}`}>
-            Open event
-          </Button>
-        ) : null}
-        {canAnswer ? (
-          <Button outline href={`/presentations/${entry.eventId}/rsvp`}>
-            RSVP
-          </Button>
-        ) : null}
-        <Button outline onClick={onClose}>
-          Close
-        </Button>
-      </DialogActions>
-    </Dialog>
+    </InfoDialog>
   );
 }
 

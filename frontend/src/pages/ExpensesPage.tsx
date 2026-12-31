@@ -23,7 +23,8 @@ import {
   Loaded,
   PageHeader,
   Panel,
-  StatusBadge
+  StatusBadge,
+  RowButton
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { People } from "../components/People";
@@ -300,33 +301,29 @@ export default function ExpensesPage() {
                         <div className="flex flex-wrap justify-end gap-1">
                           {expense.receiptAssetUrl ? (
                             isPrivateAssetValue(expense.receiptAssetUrl) ? (
-                              <Button
-                                plain
+                              <RowButton
                                 disabled={busy}
                                 onClick={() => openReceipt(expense.receiptAssetUrl!)}
                               >
                                 Open receipt
-                              </Button>
+                              </RowButton>
                             ) : (
-                              <Button
-                                plain
+                              <RowButton
                                 href={expense.receiptAssetUrl}
                                 target="_blank"
                                 rel="noreferrer"
                               >
                                 Open receipt
-                              </Button>
+                              </RowButton>
                             )
                           ) : null}
-                          <Button
-                            plain
+                          <RowButton
                             disabled={busy}
                             onClick={() => void update(expense, { status: "paid" })}
                           >
                             Mark Paid
-                          </Button>
-                          <Button
-                            plain
+                          </RowButton>
+                          <RowButton
                             onClick={() =>
                               setReimbursement({
                                 expenseId: expense.expenseId,
@@ -337,7 +334,7 @@ export default function ExpensesPage() {
                             }
                           >
                             Reimburse…
-                          </Button>
+                          </RowButton>
                         </div>
                       </TableCell>
                     </TableRow>

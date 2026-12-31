@@ -6,7 +6,7 @@ import { Subheading } from "../../components/catalyst/heading";
 import { Select } from "../../components/catalyst/select";
 import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
-import { FileField, FormDialog, Panel } from "../../components/ui";
+import { FileField, FormDialog, Panel, RowButton } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
 import { EventPoster, EventRecord, patchEvent, PosterSlot } from "../../lib/api";
 import { errorMessage } from "../../lib/format";
@@ -170,9 +170,9 @@ export default function MarketingTab() {
           <option value="">Other posters</option>
         </Select>
       </Field>
-      <Button plain disabled={busy} onClick={() => setRemoving(poster.url)}>
+      <RowButton disabled={busy} onClick={() => setRemoving(poster.url)}>
         Remove
-      </Button>
+      </RowButton>
     </div>
   );
 

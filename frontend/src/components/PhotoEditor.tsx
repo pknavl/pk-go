@@ -2,8 +2,7 @@ import { faRotateLeft, faRotateRight } from "@fortawesome/free-solid-svg-icons";
 import { PointerEvent, useRef, useState } from "react";
 import { Crop, clampCrop, drawCrop, initialCrop } from "../lib/crop";
 import { Button } from "./catalyst/button";
-import { Dialog, DialogActions, DialogBody, DialogTitle } from "./catalyst/dialog";
-import { Icon } from "./ui";
+import { FormDialog, Icon } from "./ui";
 
 const FRAME = 512;
 const STEP = 0.02;
@@ -54,81 +53,75 @@ export function PhotoEditor({
   };
 
   return (
-    <Dialog open onClose={onCancel} size="sm">
-      <DialogTitle>Edit photo</DialogTitle>
-      <DialogBody className="space-y-4">
-        <div className="relative mx-auto aspect-square w-full max-w-72 overflow-hidden rounded-lg">
-          <canvas
-            ref={paint}
-            width={FRAME}
-            height={FRAME}
-            tabIndex={0}
-            aria-label="Photo crop. Drag or use the arrow keys to reposition."
-            className="size-full cursor-move touch-none"
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-              drag.current = { x: event.clientX, y: event.clientY };
-            }}
-            onPointerMove={onPointerMove}
-            onPointerUp={stop}
-            onPointerCancel={stop}
-            onKeyDown={(event) => {
-              const moves: Record<string, [number, number]> = {
-                ArrowLeft: [-STEP, 0],
-                ArrowRight: [STEP, 0],
-                ArrowUp: [0, -STEP],
-                ArrowDown: [0, STEP]
-              };
-              const by = moves[event.key];
-              if (by) {
-                event.preventDefault();
-                move(...by);
-              }
-            }}
-          />
-          {/* Shows what the round avatar will keep. */}
-          <div className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_999px_rgb(0_0_0/0.45)]" />
-        </div>
-        <label className="flex items-center gap-3 text-sm">
-          Zoom
-          <input
-            type="range"
-            min={1}
-            max={4}
-            step={0.01}
-            value={crop.zoom}
-            onChange={(event) => {
-              const zoom = Number(event.target.value);
-              change(() => ({ zoom }));
-            }}
-            className="flex-1 accent-accent"
-          />
-        </label>
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button outline onClick={() => turn(-1)}>
-            <Icon icon={faRotateLeft} />
-            Rotate left
-          </Button>
-          <Button outline onClick={() => turn(1)}>
-            <Icon icon={faRotateRight} />
-            Rotate right
-          </Button>
-          <Button plain onClick={() => setCrop(initialCrop)}>
-            Reset
-          </Button>
-        </div>
-      </DialogBody>
-      <DialogActions>
-        <Button plain onClick={onCancel}>
-          Cancel
+    <FormDialog
+      open
+      onClose={onCancel}
+      size="sm"
+      title="Edit photo"
+      submitLabel="Save photo"
+      busy={busy}
+      onSubmit={() => canvas.current?.toBlob((blob) => blob && onSave(blob), "image/jpeg", 0.9)}
+    >
+      <div className="relative mx-auto aspect-square w-full max-w-72 overflow-hidden rounded-lg">
+        <canvas
+          ref={paint}
+          width={FRAME}
+          height={FRAME}
+          tabIndex={0}
+          aria-label="Photo crop. Drag or use the arrow keys to reposition."
+          className="size-full cursor-move touch-none"
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            drag.current = { x: event.clientX, y: event.clientY };
+          }}
+          onPointerMove={onPointerMove}
+          onPointerUp={stop}
+          onPointerCancel={stop}
+          onKeyDown={(event) => {
+            const moves: Record<string, [number, number]> = {
+              ArrowLeft: [-STEP, 0],
+              ArrowRight: [STEP, 0],
+              ArrowUp: [0, -STEP],
+              ArrowDown: [0, STEP]
+            };
+            const by = moves[event.key];
+            if (by) {
+              event.preventDefault();
+              move(...by);
+            }
+          }}
+        />
+        {/* Shows what the round avatar will keep. */}
+        <div className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_999px_rgb(0_0_0/0.45)]" />
+      </div>
+      <label className="flex items-center gap-3 text-sm">
+        Zoom
+        <input
+          type="range"
+          min={1}
+          max={4}
+          step={0.01}
+          value={crop.zoom}
+          onChange={(event) => {
+            const zoom = Number(event.target.value);
+            change(() => ({ zoom }));
+          }}
+          className="flex-1 accent-accent"
+        />
+      </label>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button outline onClick={() => turn(-1)}>
+          <Icon icon={faRotateLeft} />
+          Rotate left
         </Button>
-        <Button
-          disabled={busy}
-          onClick={() => canvas.current?.toBlob((blob) => blob && onSave(blob), "image/jpeg", 0.9)}
-        >
-          Save photo
+        <Button outline onClick={() => turn(1)}>
+          <Icon icon={faRotateRight} />
+          Rotate right
         </Button>
-      </DialogActions>
-    </Dialog>
+        <Button outline onClick={() => setCrop(initialCrop)}>
+          Reset
+        </Button>
+      </div>
+    </FormDialog>
   );
 }

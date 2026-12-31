@@ -12,7 +12,7 @@ import {
   TableRow
 } from "../../components/catalyst/table";
 import { Text } from "../../components/catalyst/text";
-import { EmptyState, FormDialog, Icon, Loaded, PageHeader } from "../../components/ui";
+import { EmptyState, FormDialog, Icon, Loaded, PageHeader, RowButton } from "../../components/ui";
 import { VenueDialog } from "../../components/VenueDialog";
 import { useAction } from "../../hooks/useAction";
 import { useResource } from "../../hooks/useResource";
@@ -62,12 +62,8 @@ export default function VenuesPage() {
                     <TableCell>{venue.address ?? "—"}</TableCell>
                     <TableCell className="whitespace-normal">{venue.notes ?? "—"}</TableCell>
                     <TableCell className="text-right">
-                      <Button plain onClick={() => setEditing(venue)}>
-                        Edit
-                      </Button>
-                      <Button plain onClick={() => setRemoving(venue)}>
-                        Delete
-                      </Button>
+                      <RowButton onClick={() => setEditing(venue)}>Edit</RowButton>
+                      <RowButton onClick={() => setRemoving(venue)}>Delete</RowButton>
                     </TableCell>
                   </TableRow>
                 ))}

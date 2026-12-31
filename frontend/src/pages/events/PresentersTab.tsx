@@ -32,7 +32,7 @@ import {
 } from "../../components/catalyst/table";
 import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
-import { EmptyState, FormDialog, Icon, Panel } from "../../components/ui";
+import { EmptyState, FormDialog, Icon, Panel, IconButton } from "../../components/ui";
 import { People } from "../../components/People";
 import { gravatarFor, UserAvatar } from "../../components/UserAvatar";
 import { ConfirmPresenterDialog } from "./ConfirmPresenterDialog";
@@ -292,22 +292,20 @@ export default function PresentersTab() {
             <div className="flex items-center [&_button]:!px-1.5">
               <Icon icon={faGripVertical} className="cursor-grab text-zinc-400" />
               <span className="w-5 text-center">{index + 1}</span>
-              <Button
-                plain
+              <IconButton
                 aria-label={`Move ${names} up`}
                 disabled={busy || index === 0}
                 onClick={() => move(userId, index - 1)}
               >
                 <Icon icon={faArrowUp} />
-              </Button>
-              <Button
-                plain
+              </IconButton>
+              <IconButton
                 aria-label={`Move ${names} down`}
                 disabled={busy || index === running.length - 1}
                 onClick={() => move(userId, index + 1)}
               >
                 <Icon icon={faArrowDown} />
-              </Button>
+              </IconButton>
             </div>
           </TableCell>
         )}
@@ -592,7 +590,7 @@ export default function PresentersTab() {
         onClose={() => setDetails(null)}
         title={
           details ? (
-            <span className="flex items-center gap-4 text-2xl/8">
+            <span className="flex items-center gap-4">
               <UserAvatar
                 person={users.find((user) => user.userId === details.userId)}
                 src={

@@ -11,7 +11,6 @@ import clsx from "clsx";
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
-import { Button } from "../components/catalyst/button";
 import {
   Dropdown,
   DropdownButton,
@@ -34,7 +33,7 @@ import {
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Logo } from "../components/Logo";
 import { useToast } from "../components/toast";
-import { Icon, Loading } from "../components/ui";
+import { Icon, Loading, IconButton } from "../components/ui";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useResource } from "../hooks/useResource";
 import { DATA_CHANGED_EVENT, getMyTaskCount, listEvents } from "../lib/api";
@@ -257,14 +256,13 @@ function SidebarContent({
             </span>
           )}
           {onToggle ? (
-            <Button
-              plain
+            <IconButton
               onClick={onToggle}
               aria-expanded={!collapsed}
               aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
             >
               <Icon icon={collapsed ? faAnglesRight : faAnglesLeft} />
-            </Button>
+            </IconButton>
           ) : null}
         </div>
       </SidebarHeader>
@@ -414,9 +412,9 @@ export function AppShell() {
           <div className="relative flex h-full flex-col rounded-lg bg-white shadow-xs ring-1 ring-zinc-950/5 dark:bg-zinc-900 dark:ring-white/10">
             {/* Catalyst buttons are position: relative, so the wrapper does the placing. */}
             <div className="absolute top-4 right-3 z-10">
-              <Button plain aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
+              <IconButton aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
                 <Icon icon={faXmark} />
-              </Button>
+              </IconButton>
             </div>
             <SidebarContent
               openTasks={openTasks}
@@ -429,9 +427,9 @@ export function AppShell() {
       </Headless.Dialog>
 
       <header className="flex items-center gap-3 px-4 py-2.5 lg:hidden">
-        <Button plain aria-label="Open navigation" onClick={() => setDrawerOpen(true)}>
+        <IconButton aria-label="Open navigation" onClick={() => setDrawerOpen(true)}>
           <Icon icon={faBars} />
-        </Button>
+        </IconButton>
         <Logo className="size-8" />
         <span className="truncate text-lg font-bold text-accent">PK GO</span>
       </header>

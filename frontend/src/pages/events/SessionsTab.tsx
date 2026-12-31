@@ -18,7 +18,7 @@ import {
 } from "../../components/catalyst/table";
 import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
-import { EmptyState, FormDialog, Icon, Panel } from "../../components/ui";
+import { EmptyState, FormDialog, Icon, Panel, RowButton } from "../../components/ui";
 import { TimeSelect } from "../../components/TimeSelect";
 import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
@@ -228,14 +228,10 @@ export default function SessionsTab() {
                   <TableCell>{formatDateTime(session.date)}</TableCell>
                   <TableCell>{session.venueOverride ?? dashboard.event.venueName}</TableCell>
                   <TableCell className="text-right">
-                    <Button plain onClick={() => setForm(formFor(session))}>
-                      Edit
-                    </Button>
+                    <RowButton onClick={() => setForm(formFor(session))}>Edit</RowButton>
                     {/* The event's own session goes only with the event. */}
                     {session.kind === "event" ? null : (
-                      <Button plain onClick={() => setDeleting(session)}>
-                        Delete
-                      </Button>
+                      <RowButton onClick={() => setDeleting(session)}>Delete</RowButton>
                     )}
                   </TableCell>
                 </TableRow>

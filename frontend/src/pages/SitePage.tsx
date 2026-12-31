@@ -17,7 +17,7 @@ import {
 } from "../components/catalyst/table";
 import { Text } from "../components/catalyst/text";
 import { Textarea } from "../components/catalyst/textarea";
-import { EmptyState, Loaded, PageHeader, Panel } from "../components/ui";
+import { EmptyState, Loaded, PageHeader, Panel, RowButton } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useResource } from "../hooks/useResource";
 import {
@@ -124,8 +124,7 @@ function Sponsors() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button
-                          plain
+                        <RowButton
                           disabled={busy}
                           onClick={() =>
                             void change(async () => {
@@ -139,9 +138,8 @@ function Sponsors() {
                           }
                         >
                           {sponsor.active ? "Deactivate" : "Activate"}
-                        </Button>
-                        <Button
-                          plain
+                        </RowButton>
+                        <RowButton
                           disabled={busy}
                           onClick={() =>
                             void change(async () => {
@@ -151,7 +149,7 @@ function Sponsors() {
                           }
                         >
                           Remove
-                        </Button>
+                        </RowButton>
                       </TableCell>
                     </TableRow>
                   ))}

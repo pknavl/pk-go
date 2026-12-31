@@ -5,7 +5,7 @@ import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
 import { Description, Field, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
 import { Text } from "../../components/catalyst/text";
-import { Panel } from "../../components/ui";
+import { Panel, RowButton } from "../../components/ui";
 import {
   GrantRecord,
   linkUserSlack,
@@ -69,7 +69,9 @@ export function SlackAccessPanel({
             event.preventDefault();
             void onChange(async () => {
               const result = await linkUserSlack({ ...api, userId, slackUserId: memberId });
-              return result.verified ? "Slack member ID saved" : "Saved, but not confirmed by Slack";
+              return result.verified
+                ? "Slack member ID saved"
+                : "Saved, but not confirmed by Slack";
             });
           }}
         >
@@ -83,8 +85,7 @@ export function SlackAccessPanel({
               Save Member ID
             </Button>
             {user.slackUserId ? (
-              <Button
-                plain
+              <RowButton
                 disabled={busy}
                 onClick={() =>
                   void onChange(async () => {
@@ -95,7 +96,7 @@ export function SlackAccessPanel({
                 }
               >
                 Disconnect
-              </Button>
+              </RowButton>
             ) : null}
           </div>
         </form>

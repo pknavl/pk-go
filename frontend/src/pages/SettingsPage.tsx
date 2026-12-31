@@ -1,16 +1,9 @@
 import { useState } from "react";
 import { useLocation } from "react-router";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
-import { Button } from "../components/catalyst/button";
 import { Checkbox, CheckboxField, CheckboxGroup } from "../components/catalyst/checkbox";
-import {
-  Dialog,
-  DialogActions,
-  DialogDescription,
-  DialogTitle
-} from "../components/catalyst/dialog";
 import { Description, Label } from "../components/catalyst/fieldset";
-import { PageHeader, Panel } from "../components/ui";
+import { PageHeader, Panel, FormDialog } from "../components/ui";
 import { useAction } from "../hooks/useAction";
 import { useResource } from "../hooks/useResource";
 import { getSlackStatus, patchMe } from "../lib/api";
@@ -18,6 +11,7 @@ import { AppearancePanel } from "./settings/AppearancePanel";
 import { MailingListPanel } from "./settings/MailingListPanel";
 import { PasswordPanel } from "./settings/PasswordPanel";
 import { SlackPanel } from "./settings/SlackPanel";
+import { Text } from "../components/catalyst/text";
 
 export default function SettingsPage() {
   const { me, access, api } = useSignedIn();
@@ -125,19 +119,20 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <Dialog open={silencing !== null} onClose={() => setSilencing(null)}>
-        <DialogTitle>Turn off all reminders?</DialogTitle>
-        <DialogDescription>
+      <FormDialog
+        open={silencing !== null}
+        onClose={() => setSilencing(null)}
+        title="Turn off all reminders?"
+        cancelLabel="Keep Reminders"
+        submitLabel="Turn Off Reminders"
+        busy={false}
+        onSubmit={() => save(silencing!)}
+      >
+        <Text>
           You won't be reminded about your tasks or events. You can turn reminders back on here at
           any time.
-        </DialogDescription>
-        <DialogActions>
-          <Button outline onClick={() => setSilencing(null)}>
-            Keep Reminders
-          </Button>
-          <Button onClick={() => save(silencing!)}>Turn Off Reminders</Button>
-        </DialogActions>
-      </Dialog>
+        </Text>
+      </FormDialog>
     </>
   );
 }
