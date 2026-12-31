@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import type { AppRepository } from "../data/repository";
 import type {
   EventRecord,
+  Presentation,
   PresenterOnEvent,
   SponsorRecord,
-  User
+  User,
+  VenueRecord
 } from "../domain/types";
 import { presentationIdFor } from "../app/presentations";
+import { organizerIds } from "../auth/access";
 
 export interface PublicEventSummary {
   slug: string;
@@ -15,21 +18,24 @@ export interface PublicEventSummary {
   volumeNumber?: number;
   date: string;
   venueName: string;
+  venueAddress?: string;
+  foodTruckInfo?: string;
+  accessibilityNotes?: string;
   doorsTime?: string;
   eventStartTime?: string;
   eventEndTime?: string;
   publicDescription?: string;
   posterImageUrl?: string;
+  posterPortraitUrl?: string;
   ticketUrl?: string;
   status: string;
 }
 
 export interface PublicPresenter {
   displayName: string;
-  pronouns?: string;
+  presentationTitle?: string;
   bio?: string;
   headshotUrl?: string;
-  socialLinks?: PresenterOnEvent["socialLinks"];
   orderIndex?: string;
 }
 
@@ -45,10 +51,17 @@ export interface PublicSponsor {
   blurb?: string;
 }
 
+export interface PublicOrganizer {
+  displayName: string;
+  bio?: string;
+  photoUrl?: string;
+}
+
 export interface PublicSitePayload {
   upcomingEvents: PublicEventSummary[];
   pastEvents: PublicEventSummary[];
   sponsors: PublicSponsor[];
+  organizers: PublicOrganizer[];
 }
 
 export interface PublicSiteService {
@@ -61,7 +74,16 @@ function isPublished(event: EventRecord): boolean {
   return Boolean(event.programPublishedAt) && !event.archivedAt && event.status !== "cancelled";
 }
 
-function toSummary(event: EventRecord): PublicEventSummary {
+/** The calendar day where the events happen, so a show stays upcoming until that day is over. */
+function localDay(date: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(date));
+}
+
+// Events hold a venue's name; the address comes from the venue of that name.
+function toSummary(event: EventRecord, venues: VenueRecord[]): PublicEventSummary {
+  const venue = venues.find(
+    (entry) => entry.name.toLowerCase() === event.venueName.trim().toLowerCase()
+  );
   return {
     slug: event.slug,
     name: event.name,
@@ -69,11 +91,15 @@ function toSummary(event: EventRecord): PublicEventSummary {
     volumeNumber: event.volumeNumber,
     date: event.date,
     venueName: event.venueName,
+    venueAddress: venue?.address,
+    foodTruckInfo: event.foodTruckInfo,
+    accessibilityNotes: event.accessibilityNotesOverride,
     doorsTime: event.doorsTime,
     eventStartTime: event.eventStartTime,
     eventEndTime: event.eventEndTime,
     publicDescription: event.publicDescription,
     posterImageUrl: event.posterImageUrl,
+    posterPortraitUrl: event.posters?.find((poster) => poster.slot === "portrait")?.url,
     ticketUrl: event.ticketUrl,
     status: event.status
   };
@@ -94,11 +120,10 @@ function isListed(presenter: PresenterOnEvent): boolean {
 }
 
 /**
- * The event headshot, else the profile photo, else their Gravatar. Gravatar is fetched
- * through this API: its address holds a hash of the email, which mustn't be published.
+ * The uploaded photo, else their Gravatar. Gravatar is fetched through this API: its
+ * address holds a hash of the email, which mustn't be published.
  */
-function headshotFor(presenter: PresenterOnEvent, user: User | undefined): string | undefined {
-  const uploaded = presenter.headshotUrl || user?.photoUrl;
+function photoFor(user: User | undefined, uploaded = user?.photoUrl): string | undefined {
   if (uploaded || !user?.email || user.photoRemoved) {
     return uploaded;
   }
@@ -106,9 +131,23 @@ function headshotFor(presenter: PresenterOnEvent, user: User | undefined): strin
   return `/public/headshots/${encodeURIComponent(user.userId)}`;
 }
 
+/** Those shown on the organizers page. */
+function isCurrent(user: User): boolean {
+  return user.status !== "deactivated" && !user.archivedAt;
+}
+
+function toPublicOrganizer(user: User): PublicOrganizer {
+  return {
+    displayName: user.displayName,
+    bio: user.bio,
+    photoUrl: photoFor(user)
+  };
+}
+
 function toPublicPresenter(
   presenter: PresenterOnEvent,
-  user: User | undefined
+  user: User | undefined,
+  presentation: Presentation | undefined
 ): PublicPresenter | undefined {
   if (!isListed(presenter)) {
     return undefined;
@@ -121,10 +160,9 @@ function toPublicPresenter(
 
   return {
     displayName,
-    pronouns: presenter.preferredPronouns,
+    presentationTitle: presentation?.title,
     bio: presenter.bio,
-    headshotUrl: headshotFor(presenter, user),
-    socialLinks: presenter.socialLinks,
+    headshotUrl: photoFor(user, presenter.headshotUrl || user?.photoUrl),
     orderIndex: presenter.orderIndex
   };
 }
@@ -132,23 +170,39 @@ function toPublicPresenter(
 export function createPublicSiteService(repository: AppRepository): PublicSiteService {
   return {
     async getSite(now = new Date().toISOString()) {
-      const [events, sponsors] = await Promise.all([
+      const [events, venues, sponsors, users, grants] = await Promise.all([
         repository.listEvents(),
-        repository.listSponsors()
+        repository.listVenues(),
+        repository.listSponsors(),
+        repository.listUsers(),
+        repository.listAllGrants()
       ]);
+      const organizers = organizerIds(grants);
 
       const published = events.filter(isPublished);
+      const today = localDay(now);
       const upcoming = published
-        .filter((event) => event.date >= now)
+        .filter((event) => localDay(event.date) >= today)
         .sort((left, right) => left.date.localeCompare(right.date));
       const past = published
-        .filter((event) => event.date < now)
+        .filter((event) => localDay(event.date) < today)
         .sort((left, right) => right.date.localeCompare(left.date));
 
       return {
-        upcomingEvents: upcoming.map(toSummary),
-        pastEvents: past.map(toSummary),
-        sponsors: sponsors.filter((sponsor) => sponsor.active).map(toPublicSponsor)
+        upcomingEvents: upcoming.map((event) => toSummary(event, venues)),
+        pastEvents: past.map((event) => toSummary(event, venues)),
+        sponsors: sponsors
+          .filter((sponsor) => sponsor.active)
+          .sort(
+            (left, right) =>
+              (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999") ||
+              left.name.localeCompare(right.name)
+          )
+          .map(toPublicSponsor),
+        organizers: users
+          .filter((user) => organizers.has(user.userId) && isCurrent(user))
+          .sort((left, right) => left.displayName.localeCompare(right.displayName))
+          .map(toPublicOrganizer)
       };
     },
 
@@ -159,11 +213,21 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
         return undefined;
       }
 
-      const [presenters, users] = await Promise.all([
+      const [presenters, presentations, users, venues] = await Promise.all([
         repository.listPresentersForEvent(event.eventId),
-        repository.listUsers()
+        repository.listPresentations(event.eventId),
+        repository.listUsers(),
+        repository.listVenues()
       ]);
       const usersById = new Map(users.map((user) => [user.userId, user]));
+      // Nothing about the talks themselves is given out until the night is over.
+      const over = localDay(event.date) < localDay(new Date().toISOString());
+      const presentationsById = new Map(
+        (over ? presentations : []).map((presentation) => [
+          presentation.presentationId,
+          presentation
+        ])
+      );
 
       // Each is listed on their own, next to anyone they present with.
       const order = (presenter: PresenterOnEvent) => presenter.orderIndex ?? "999";
@@ -181,11 +245,17 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
       const publicPresenters = presenters
         .filter(isListed)
         .sort((left, right) => placeOf(left).localeCompare(placeOf(right)))
-        .map((presenter) => toPublicPresenter(presenter, usersById.get(presenter.userId)))
+        .map((presenter) =>
+          toPublicPresenter(
+            presenter,
+            usersById.get(presenter.userId),
+            presentationsById.get(presentationIdFor(presenter))
+          )
+        )
         .filter((presenter): presenter is PublicPresenter => Boolean(presenter));
 
       return {
-        ...toSummary(event),
+        ...toSummary(event, venues),
         presenters: publicPresenters
       };
     },
@@ -196,13 +266,17 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
         return undefined;
       }
 
-      // Only for people the public program already names.
-      const events = (await repository.listEvents()).filter(isPublished);
-      const rosters = await Promise.all(
-        events.map((event) => repository.listPresentersForEvent(event.eventId))
-      );
-      if (!rosters.flat().some((entry) => entry.userId === userId && isListed(entry))) {
-        return undefined;
+      // Only for people the site already names: organizers and listed presenters.
+      const isOrganizer =
+        isCurrent(user) && organizerIds(await repository.listGrantsForUser(userId)).has(userId);
+      if (!isOrganizer) {
+        const events = (await repository.listEvents()).filter(isPublished);
+        const rosters = await Promise.all(
+          events.map((event) => repository.listPresentersForEvent(event.eventId))
+        );
+        if (!rosters.flat().some((entry) => entry.userId === userId && isListed(entry))) {
+          return undefined;
+        }
       }
 
       const hash = createHash("sha256").update(user.email.trim().toLowerCase()).digest("hex");

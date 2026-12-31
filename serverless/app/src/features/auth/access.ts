@@ -20,6 +20,13 @@ export function isOrganizerOrAdmin(grants: Grant[]): boolean {
   );
 }
 
+/** The people who currently hold organizer or admin access. */
+export function organizerIds(grants: Grant[]): Set<string> {
+  return new Set(
+    grants.filter((grant) => isOrganizerOrAdmin([grant])).map((grant) => grant.userId)
+  );
+}
+
 /** Organizers and admins always have Slack; anyone else needs it switched on. */
 export function canUseSlack(user: User, grants: Grant[]): boolean {
   return user.slackEnabled === true || isOrganizerOrAdmin(grants);
