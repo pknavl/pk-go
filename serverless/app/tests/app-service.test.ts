@@ -1723,6 +1723,37 @@ describe("app service MVP flows", () => {
     expect(task?.status).toBe("completed");
   });
 
+  it("counts the open tasks that are the person's to do", async () => {
+    const user = makeUser();
+    const event = makeEvent();
+    const repository = createMemoryRepository({
+      users: new Map([[user.userId, user]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const task = (taskId: string, change: Partial<TaskRecord>) =>
+      repository.saveTask({
+        taskId,
+        eventId: event.eventId,
+        title: taskId,
+        assigneeIds: [user.userId],
+        status: "open",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        createdBy: user.userId,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        ...change
+      } as TaskRecord);
+    await task("mine", {});
+    await task("about-me", { assigneeIds: [], subjectUserId: user.userId });
+    await task("general", { eventId: "general" });
+    await task("done", { status: "completed" });
+    await task("expired", { expiresAt: "2020-01-01T00:00:00.000Z" });
+    await task("theirs", { assigneeIds: ["someone-else"] });
+
+    await expect(
+      createAppService(repository).countMyOpenTasks(makeContext({ actor: user }))
+    ).resolves.toEqual({ ok: true, count: 3 });
+  });
+
   it("shares one presentation between the presenters put on it", async () => {
     const organizer = makeUser();
     const ann = makeUser({ userId: "ann", email: "ann@example.org", displayName: "Ann" });
