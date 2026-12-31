@@ -8,7 +8,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import * as Headless from "@headlessui/react";
 import clsx from "clsx";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useAuth, useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
@@ -37,10 +37,11 @@ import { useToast } from "../components/toast";
 import { Icon, Loading } from "../components/ui";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useResource } from "../hooks/useResource";
-import { DATA_CHANGED_EVENT, getMyTaskCount } from "../lib/api";
+import { DATA_CHANGED_EVENT, getMyTaskCount, listEvents } from "../lib/api";
 import { accountNav, NavItem, organizerNav, workspaceNav } from "./nav";
+import { navEvents, NavEvent } from "./navEvents";
 import { ShortcutHelp } from "./ShortcutHelp";
-import { useShortcuts } from "./useShortcuts";
+import { Chord, useShortcuts } from "./useShortcuts";
 
 const COLLAPSED_KEY = "pkn.sidebarCollapsed";
 
@@ -68,11 +69,10 @@ function KeyHint({ letter, collapsed }: { letter: string; collapsed?: boolean })
   );
 }
 
-/** Open tasks of the signed-in person's, kept up with what they do and where they go. */
-function useOpenTaskCount(): number {
-  const { api } = useSignedIn();
+/** Something shown in the navigation, kept up with what is changed and where the user goes. */
+function useNavResource<T>(load: () => Promise<T>): T | undefined {
   const { pathname } = useLocation();
-  const { data, reload } = useResource(() => getMyTaskCount(api));
+  const { data, reload } = useResource(load);
   const visited = useRef(pathname);
 
   useEffect(() => {
@@ -87,7 +87,61 @@ function useOpenTaskCount(): number {
     return () => window.removeEventListener(DATA_CHANGED_EVENT, changed);
   }, [reload]);
 
-  return data?.count ?? 0;
+  return data;
+}
+
+const within = (pathname: string, href: string) =>
+  pathname === href || pathname.startsWith(`${href}/`);
+
+/** The last event and those coming up, listed under Events. */
+function EventLinks({
+  events,
+  collapsed,
+  showKeys
+}: {
+  events: NavEvent[];
+  collapsed: boolean;
+  showKeys: boolean;
+}) {
+  const { pathname } = useLocation();
+
+  return events.map((event) => {
+    const current = within(pathname, event.href);
+    return (
+      <SidebarItem
+        key={event.eventId}
+        href={event.href}
+        current={current}
+        aria-current={current ? "page" : undefined}
+        title={collapsed ? `${event.name} · ${event.date}` : undefined}
+      >
+        <span
+          className={clsx(
+            "flex min-w-0 flex-1 items-center gap-2 text-sm/5 font-normal",
+            collapsed ? "justify-center" : "pl-8"
+          )}
+        >
+          {/* Folded away, there is only room for the number or the day. */}
+          {collapsed ? (
+            <>
+              <span aria-hidden="true">{event.name.match(/\d+/)?.[0] ?? event.date}</span>
+              <span className="sr-only">
+                {event.name} {event.date}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="min-w-0 flex-1 truncate">{event.name}</span>{" "}
+              <span className="shrink-0 text-zinc-500">{event.date}</span>
+            </>
+          )}
+        </span>
+        {showKeys && event.shortcut ? (
+          <KeyHint letter={event.shortcut} collapsed={collapsed} />
+        ) : null}
+      </SidebarItem>
+    );
+  });
 }
 
 function CountBadge({ count, collapsed }: { count: number; collapsed: boolean }) {
@@ -108,13 +162,15 @@ function NavSection({
   heading,
   items,
   collapsed,
-  showHints,
+  chord = null,
+  events = [],
   counts = {}
 }: {
   heading?: string;
   items: NavItem[];
   collapsed: boolean;
-  showHints: boolean;
+  chord?: Chord;
+  events?: NavEvent[];
   counts?: Record<string, number>;
 }) {
   const { pathname } = useLocation();
@@ -127,11 +183,15 @@ function NavSection({
     <SidebarSection>
       {heading && !collapsed ? <SidebarHeading>{heading}</SidebarHeading> : null}
       {items.map((item) => {
+        const listed = item.href === "/events" ? events : [];
+        // An event listed below is marked there instead.
         const current =
           item.href === "/"
             ? pathname === "/"
-            : pathname === item.href || pathname.startsWith(`${item.href}/`);
-        return (
+            : within(pathname, item.href) && !listed.some((e) => within(pathname, e.href));
+        // Once "e" is pressed, only the ways on from it are marked.
+        const hint = chord === "go" || (chord === "events" && item.href === "/events");
+        const link = (
           <SidebarItem
             key={item.href}
             href={item.href}
@@ -142,12 +202,20 @@ function NavSection({
             <Icon icon={item.icon} />
             <SidebarLabel className={collapsed ? "sr-only" : undefined}>{item.name}</SidebarLabel>
             {/* The key hint takes the badge's place while it shows. */}
-            {showHints ? (
+            {hint ? (
               <KeyHint letter={item.shortcut} collapsed={collapsed} />
             ) : counts[item.href] ? (
               <CountBadge count={counts[item.href]!} collapsed={collapsed} />
             ) : null}
           </SidebarItem>
+        );
+        return listed.length === 0 ? (
+          link
+        ) : (
+          <Fragment key={item.href}>
+            {link}
+            <EventLinks events={listed} collapsed={collapsed} showKeys={chord === "events"} />
+          </Fragment>
         );
       })}
     </SidebarSection>
@@ -156,14 +224,16 @@ function NavSection({
 
 function SidebarContent({
   openTasks,
+  events,
   collapsed,
-  showHints = false,
+  chord = null,
   onToggle,
   onShortcuts
 }: {
   openTasks: number;
+  events: NavEvent[];
   collapsed: boolean;
-  showHints?: boolean;
+  chord?: Chord;
   onToggle?: () => void;
   onShortcuts: () => void;
 }) {
@@ -203,21 +273,22 @@ function SidebarContent({
         <NavSection
           items={workspaceNav.filter((item) => item.show(access))}
           collapsed={collapsed}
-          showHints={showHints}
+          chord={chord}
           counts={{ "/tasks": openTasks }}
         />
         <NavSection
           heading="Organize"
           items={organizerNav.filter((item) => item.show(access))}
           collapsed={collapsed}
-          showHints={showHints}
+          chord={chord}
+          events={events}
         />
         <SidebarSpacer />
       </SidebarBody>
 
       <SidebarFooter className={clsx("relative", collapsed && "!px-2")}>
         {/* The account pages share one button, so their hints are named. */}
-        {showHints ? (
+        {chord === "go" ? (
           <ul
             aria-hidden="true"
             className={clsx(
@@ -274,7 +345,7 @@ function SidebarContent({
 }
 
 export function AppShell() {
-  const { access } = useSignedIn();
+  const { api, access } = useSignedIn();
   const { pathname } = useLocation();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -287,8 +358,10 @@ export function AppShell() {
     setHelpOpen(true);
   };
 
-  const showHints = useShortcuts(items, openHelp);
-  const openTasks = useOpenTaskCount();
+  const openTasks = useNavResource(() => getMyTaskCount(api))?.count ?? 0;
+  const listed = useNavResource(async () => (access.isOrganizer ? listEvents(api) : undefined));
+  const events = navEvents(listed?.events ?? []);
+  const chord = useShortcuts(items, openHelp, events);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -323,8 +396,9 @@ export function AppShell() {
       >
         <SidebarContent
           openTasks={openTasks}
+          events={events}
           collapsed={collapsed}
-          showHints={showHints}
+          chord={chord}
           onToggle={toggle}
           onShortcuts={openHelp}
         />
@@ -344,7 +418,12 @@ export function AppShell() {
                 <Icon icon={faXmark} />
               </Button>
             </div>
-            <SidebarContent openTasks={openTasks} collapsed={false} onShortcuts={openHelp} />
+            <SidebarContent
+              openTasks={openTasks}
+              events={events}
+              collapsed={false}
+              onShortcuts={openHelp}
+            />
           </div>
         </Headless.DialogPanel>
       </Headless.Dialog>
