@@ -25,7 +25,7 @@ function postersOf(event: EventRecord): EventPoster[] {
 
 export default function MarketingTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, reload } = useEventContext();
+  const { eventId, dashboard, reload, locked } = useEventContext();
   const { busy, run } = useAction();
   const [posters, setPosters] = useState(() => postersOf(dashboard.event));
   const [uploads, setUploads] = useState(0);
@@ -117,6 +117,9 @@ export default function MarketingTab() {
     onDragOver: (event: DragEvent) => event.preventDefault(),
     onDrop: (event: DragEvent) => {
       event.preventDefault();
+      if (locked) {
+        return;
+      }
       const files = Array.from(event.dataTransfer?.files ?? []);
       if (dragged) {
         move(dragged, slot);
@@ -129,7 +132,7 @@ export default function MarketingTab() {
 
   const card = (poster: EventPoster, name: string) => (
     <div
-      draggable
+      draggable={!locked}
       onDragStart={() => setDragged(poster.url)}
       onDragEnd={() => setDragged(null)}
       className="space-y-4"

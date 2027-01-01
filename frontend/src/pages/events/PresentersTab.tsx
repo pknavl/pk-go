@@ -48,6 +48,7 @@ import {
   removePresenter,
   reorderPresenters
 } from "../../lib/api";
+import { hasPassed } from "../../lib/dates";
 import { historyLine } from "../../lib/history";
 import { byPresentation, presentationIdOf, rosterOrder } from "../../lib/presentations";
 import { label } from "../../lib/format";
@@ -139,7 +140,9 @@ function Suggestions({
 
 export default function PresentersTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, users, organizerIds, nameFor, reload } = useEventContext();
+  const { eventId, dashboard, users, organizerIds, nameFor, reload, locked } = useEventContext();
+  // Nobody is invited to a night that is over.
+  const past = hasPassed(dashboard.event);
   const { busy, run } = useAction();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(emptyPresenter);
@@ -272,7 +275,7 @@ export default function PresentersTab() {
       <TableRow
         key={userId}
         data-testid={`roster-row-${userId}`}
-        draggable={index !== undefined}
+        draggable={index !== undefined && !locked}
         onDragStart={() => setDragId(userId)}
         onDragEnd={() => setDragId(null)}
         onDragOver={(event) => event.preventDefault()}
@@ -294,14 +297,14 @@ export default function PresentersTab() {
               <span className="w-5 text-center">{index + 1}</span>
               <IconButton
                 aria-label={`Move ${names} up`}
-                disabled={busy || index === 0}
+                disabled={busy || locked || index === 0}
                 onClick={() => move(userId, index - 1)}
               >
                 <Icon icon={faArrowUp} />
               </IconButton>
               <IconButton
                 aria-label={`Move ${names} down`}
-                disabled={busy || index === running.length - 1}
+                disabled={busy || locked || index === running.length - 1}
                 onClick={() => move(userId, index + 1)}
               >
                 <Icon icon={faArrowDown} />
@@ -315,6 +318,7 @@ export default function PresentersTab() {
             type="button"
             aria-label={`Details for ${name}`}
             className="group flex cursor-pointer items-center gap-3 rounded-lg text-left"
+            disabled={locked}
             onClick={openDetails}
           >
             <UserAvatar
@@ -336,10 +340,10 @@ export default function PresentersTab() {
             aria-label={`Status of ${name}`}
             className="min-w-32"
             value={presenter.pipelineStatus}
-            disabled={busy}
+            disabled={busy || locked}
             onChange={(e) => {
               const status = e.target.value;
-              if (status === "confirmed") {
+              if (status === "confirmed" && !past) {
                 setConfirming({
                   name,
                   email: emailOf(userId),
@@ -378,10 +382,11 @@ export default function PresentersTab() {
               <Icon icon={faEllipsis} />
             </DropdownButton>
             <DropdownMenu anchor="bottom end">
-              <DropdownItem onClick={openDetails}>
+              <DropdownItem disabled={locked} onClick={openDetails}>
                 <DropdownLabel>Details</DropdownLabel>
               </DropdownItem>
-              {presenter.pipelineStatus === "confirmed" &&
+              {!past &&
+              presenter.pipelineStatus === "confirmed" &&
               emailOf(userId) &&
               !isDeactivated(userId) ? (
                 <DropdownItem
@@ -401,7 +406,7 @@ export default function PresentersTab() {
               <DropdownItem onClick={() => setViewing(userId)}>
                 <DropdownLabel>Presentation</DropdownLabel>
               </DropdownItem>
-              <DropdownItem disabled={busy} onClick={() => setRemoving(userId)}>
+              <DropdownItem disabled={busy || locked} onClick={() => setRemoving(userId)}>
                 <DropdownLabel>Remove from event</DropdownLabel>
               </DropdownItem>
             </DropdownMenu>
@@ -446,7 +451,7 @@ export default function PresentersTab() {
         title="Lineup"
         description="Confirmed presenters. Drag rows, or use the arrows, to set the running order."
         actions={
-          <Button onClick={() => setAdding(true)}>
+          <Button disabled={locked} onClick={() => setAdding(true)}>
             <Icon icon={faPlus} />
             Add presenter
           </Button>
@@ -497,7 +502,7 @@ export default function PresentersTab() {
         submitLabel="Attach Presenter"
         busy={busy}
         onSubmit={() => {
-          if (form.pipelineStatus === "confirmed") {
+          if (form.pipelineStatus === "confirmed" && !past) {
             setConfirming({
               name: form.displayName,
               email: form.email || undefined,

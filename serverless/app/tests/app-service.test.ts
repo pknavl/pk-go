@@ -73,7 +73,7 @@ function makeEvent(overrides: Partial<EventRecord> = {}): EventRecord {
     name: overrides.name ?? "PechaKucha Night Vol. 42",
     isVolume: overrides.isVolume ?? true,
     volumeNumber: overrides.volumeNumber ?? 42,
-    date: overrides.date ?? "2026-09-01T00:00:00.000Z",
+    date: overrides.date ?? "2099-09-01T00:00:00.000Z",
     venueName: overrides.venueName ?? "TBD",
     doorsTime: overrides.doorsTime ?? "18:00",
     eventStartTime: overrides.eventStartTime ?? "19:30",
@@ -1543,6 +1543,31 @@ describe("app service MVP flows", () => {
         service.issueGrant(context, person.userId, { kind: "standing", role: "volunteer" })
       ).rejects.toThrow("Invite them");
     });
+  });
+
+  it("corrects a night that is over without inviting anyone", async () => {
+    const event = makeEvent({ date: "2020-03-01T19:00:00.000Z", status: "completed" });
+    const person = makeUser({ userId: "user-late", email: "late@example.org" });
+    const repository = createMemoryRepository({
+      users: new Map([[person.userId, { ...person, status: "contact" }]]),
+      events: new Map([[event.eventId, event]])
+    });
+    const identity = createIdentityStub();
+    const service = createAppService(repository, undefined, identity);
+    const context = makeContext();
+
+    await service.createPresenter(context, event.eventId, {
+      userId: person.userId,
+      pipelineStatus: "confirmed"
+    });
+
+    expect(identity.inviteUser).not.toHaveBeenCalled();
+    await expect(repository.findUserById(person.userId)).resolves.toMatchObject({
+      status: "contact"
+    });
+    await expect(
+      service.deletePresenter(context, event.eventId, person.userId)
+    ).resolves.toMatchObject({ ok: true });
   });
 
   it("takes a new email only from a verified token and only when it is free", async () => {

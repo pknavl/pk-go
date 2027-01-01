@@ -1525,6 +1525,11 @@ async function onboardPresenter(input: {
   const { repository, identity, context, event, presenter } = input;
   const { userId, eventId } = presenter;
 
+  // Correcting who was on a night that is over sends nothing and asks nothing of anyone.
+  if (isPastEvent(event)) {
+    return { user: input.user, presenter, invitationSent: false };
+  }
+
   // They stay on the roster, but only an admin can give them access again.
   if (input.user.status === "deactivated") {
     return { user: input.user, presenter, invitationSent: false };
@@ -3193,10 +3198,6 @@ export function createAppService(
     async deletePresenter(context, eventId, userId) {
       requireOrganizer(context);
       const event = await requireEvent(repository, eventId);
-      if (event.status === "completed") {
-        throw conflict("EVENT_COMPLETED", "Presenters cannot be removed from completed events");
-      }
-
       const presenter = await requirePresenter(repository, eventId, userId);
       // Someone who was never asked was only a note to ourselves, with no history to keep.
       const asked =

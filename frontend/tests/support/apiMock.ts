@@ -57,7 +57,7 @@ const apiMock = {
         name: "PechaKucha Night Vol. 42",
         isVolume: true,
         volumeNumber: 42,
-        date: "2026-09-01T00:00:00.000Z",
+        date: "2099-09-01T00:00:00.000Z",
         venueName: "The Grey Eagle",
         status: "planned",
         createdAt: "2026-01-01T00:00:00.000Z",

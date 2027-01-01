@@ -108,3 +108,7 @@ export function fromDateTimeInput(value: string): string {
   // A real time can land on one that marks a date without a time (7pm EST is midnight UTC).
   return isDateOnly(stored) ? stored.replace(".000Z", ".001Z") : stored;
 }
+
+/** Whether the night is over: from a day after the time it was set for. */
+export const hasPassed = (event: { date: string; status: string }) =>
+  event.status === "completed" || Date.parse(event.date) + 86_400_000 <= Date.now();
