@@ -302,13 +302,14 @@ VITE_PUBLIC_API_URL=https://app-api-dev.<domain> npm run dev --workspace @pkgo/w
 - Content is managed in the admin portal:
   - "Website" page: redirects, which work as SquareSpace's URL mappings do. The app copies them to a
     CloudFront key-value store, and a CloudFront Function answers them with real 301s and 302s
-    (`infra/terraform/main/redirects.js`). Other page text is fixed in `website/`
+    (`infra/terraform/main/redirects.js`). Other page text is fixed in `website/src/pages/`
+  - Organizers are listed from their own profiles (name, bio, photo): everyone with organizer or
+    admin access
   - "Event program" tab per event: description, ticket URL, publish/unpublish
   - "Marketing materials" tab per event: posters shown on the website
 - Pages are addressed by path, so the distribution returns `index.html` for unknown paths.
 - Go-live: the prod apex Route53 alias record is intentionally disabled in
-  `infra/terraform/main/main.tf`. See [`marketing-site.md`](marketing-site.md) for the cutover
-  checklist and the SquareSpace migration.
+  `infra/terraform/main/main.tf`.
 
 ## Verifying a deployment
 
