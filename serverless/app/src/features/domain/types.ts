@@ -370,20 +370,6 @@ export interface ExpenseRecord {
   updatedAt: string;
 }
 
-export interface SponsorRecord {
-  sponsorId: string;
-  name: string;
-  tier?: string;
-  url?: string;
-  logoUrl?: string;
-  blurb?: string;
-  active: boolean;
-  orderIndex?: string;
-  createdAt: string;
-  createdBy: string;
-  updatedAt: string;
-}
-
 /** The public website's redirects, kept as the list organizers edit. */
 export interface RedirectsRecord {
   mappings: string;

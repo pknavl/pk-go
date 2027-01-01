@@ -44,7 +44,6 @@ const past = {
 const site = {
   upcomingEvents: [upcoming],
   pastEvents: [past],
-  sponsors: [{ name: "Grey Eagle", tier: "venue", url: "https://thegreyeagle.com" }],
   organizers: [{ displayName: "Olive Organizer", bio: "<p>Runs the nights</p>" }]
 };
 
@@ -176,13 +175,10 @@ describe("public website", () => {
     );
   });
 
-  it("shows the sponsors", async () => {
+  it("invites people to sponsor", async () => {
     renderAt("/sponsors");
 
-    expect(await screen.findByRole("link", { name: "Grey Eagle" })).toHaveAttribute(
-      "href",
-      "https://thegreyeagle.com"
-    );
+    expect(await screen.findByRole("link", { name: "I want to sponsor" })).toBeVisible();
   });
 
   it.each([

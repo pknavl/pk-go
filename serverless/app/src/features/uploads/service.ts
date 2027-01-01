@@ -5,18 +5,9 @@ import { randomUUID } from "node:crypto";
 const PRESENTER_UPLOADS_BUCKET_NAME = process.env.PRESENTER_UPLOADS_BUCKET_NAME;
 const AWS_REGION = process.env.AWS_REGION ?? "us-east-2";
 
-export type PresenterUploadAssetKind =
-  | "headshot"
-  | "presentation"
-  | "receipt"
-  | "poster"
-  | "sponsorLogo";
+export type PresenterUploadAssetKind = "headshot" | "presentation" | "receipt" | "poster";
 
-export const organizerOnlyAssetKinds: PresenterUploadAssetKind[] = [
-  "receipt",
-  "poster",
-  "sponsorLogo"
-];
+export const organizerOnlyAssetKinds: PresenterUploadAssetKind[] = ["receipt", "poster"];
 
 /**
  * Public assets are rendered on the marketing site / program pages and are
@@ -24,7 +15,7 @@ export const organizerOnlyAssetKinds: PresenterUploadAssetKind[] = [
  * (receipts, presentation files) are stored under private/ and only served
  * through short-lived presigned GET URLs.
  */
-const publicAssetKinds = new Set<PresenterUploadAssetKind>(["headshot", "poster", "sponsorLogo"]);
+const publicAssetKinds = new Set<PresenterUploadAssetKind>(["headshot", "poster"]);
 
 export const PRIVATE_ASSET_SCHEME = "s3-private://";
 
@@ -100,10 +91,7 @@ function validateContentType(assetKind: PresenterUploadAssetKind, contentType: s
     }
   }
 
-  if (
-    (assetKind === "poster" || assetKind === "sponsorLogo") &&
-    !contentType.startsWith("image/")
-  ) {
+  if (assetKind === "poster" && !contentType.startsWith("image/")) {
     throw new Error("Site image uploads must use an image content type");
   }
 }

@@ -65,7 +65,7 @@ apply fails.
 The uploads bucket is split by prefix:
 
 - `public/...` — anonymously readable marketing/program assets (headshots,
-  event posters, sponsor logos). Plain S3 URLs are stored on
+  event posters). Plain S3 URLs are stored on
   records and rendered directly by the app and public site.
 - `private/...` — receipts and presentation files. These are **not** publicly
   readable. Records store a `s3-private://{key}` reference and the app
@@ -297,7 +297,7 @@ VITE_PUBLIC_API_URL=https://app-api-dev.<domain> npm run dev --workspace @pkgo/w
   `https://app-api.<domain>`); optional `VITE_SUBSCRIBE_URL` to override the
   Mailchimp signup link.
 - Data comes from unauthenticated app-service routes:
-  - `GET /public/site`: published events (upcoming/past), active sponsors, current organizers
+  - `GET /public/site`: published events (upcoming/past), current organizers
   - `GET /public/events/{slug}`: event detail with confirmed presenters not hidden from the program
 - Content is managed in the admin portal:
   - "Website" page: redirects, which work as SquareSpace's URL mappings do. The app copies them to a

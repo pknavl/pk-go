@@ -53,7 +53,7 @@ const steps = [
 ];
 
 export default function HomePage() {
-  const { upcomingEvents, pastEvents, sponsors } = useSite();
+  const { upcomingEvents, pastEvents } = useSite();
   const [next, ...later] = upcomingEvents;
   useTitle();
 
@@ -143,34 +143,6 @@ export default function HomePage() {
             Be a presenter
           </Button>
         </section>
-
-        {sponsors.length > 0 ? (
-          <section>
-            <SectionHeading
-              title="Made possible by"
-              action={
-                <Link to="/sponsors" className="text-sm font-semibold">
-                  Become a sponsor →
-                </Link>
-              }
-            />
-            <ul role="list" className="flex flex-wrap items-center gap-6">
-              {sponsors.map((sponsor) => (
-                <li key={sponsor.name}>
-                  {sponsor.logoUrl ? (
-                    <img
-                      src={sponsor.logoUrl}
-                      alt={sponsor.name}
-                      className="h-20 max-w-48 rounded-lg bg-white object-contain p-2"
-                    />
-                  ) : (
-                    <span className="text-lg font-bold text-zinc-500">{sponsor.name}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
       </Container>
     </>
   );

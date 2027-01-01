@@ -79,7 +79,6 @@ import type {
   Role,
   SessionRecord,
   RedirectsRecord,
-  SponsorRecord,
   TaskRecord,
   User,
   VenueRecord
@@ -374,17 +373,6 @@ export interface AppService {
   ): Promise<PresentationMaterial>;
   /** How many open tasks are the signed-in person's to do, across everything. */
   countMyOpenTasks(context: AppRequestContext): Promise<{ ok: true; count: number }>;
-  listSponsors(context: AppRequestContext): Promise<{ ok: true; sponsors: SponsorRecord[] }>;
-  createSponsor(
-    context: AppRequestContext,
-    body: unknown
-  ): Promise<{ ok: true; sponsor: SponsorRecord }>;
-  patchSponsor(
-    context: AppRequestContext,
-    sponsorId: string,
-    body: unknown
-  ): Promise<{ ok: true; sponsor: SponsorRecord }>;
-  deleteSponsor(context: AppRequestContext, sponsorId: string): Promise<{ ok: true }>;
   getRedirects(context: AppRequestContext): Promise<{ ok: true; mappings: string }>;
   putRedirects(context: AppRequestContext, body: unknown): Promise<{ ok: true; count: number }>;
 }
@@ -3888,83 +3876,6 @@ export function createAppService(
           !(task.expiresAt && task.expiresAt <= now)
       ).length;
       return { ok: true, count };
-    },
-
-    async listSponsors(context) {
-      requireOrganizer(context);
-      const sponsors = await repository.listSponsors();
-      return { ok: true, sponsors };
-    },
-
-    async createSponsor(context, body) {
-      requireOrganizer(context);
-      const payload = optionalRecord(body, "body") ?? {};
-      const now = nowIso();
-      const sponsor: SponsorRecord = {
-        sponsorId: makeId("sponsor"),
-        name: requireString(payload.name, "name"),
-        tier: optionalString(payload.tier, "tier"),
-        url: optionalString(payload.url, "url"),
-        logoUrl: optionalString(payload.logoUrl, "logoUrl"),
-        blurb: optionalString(payload.blurb, "blurb"),
-        active: optionalBoolean(payload.active, "active") ?? true,
-        orderIndex: optionalString(payload.orderIndex, "orderIndex"),
-        createdAt: now,
-        createdBy: context.actor.userId,
-        updatedAt: now
-      };
-
-      await repository.saveSponsor(sponsor);
-      await buildAudit(
-        repository,
-        context,
-        "Sponsor",
-        sponsor.sponsorId,
-        "create",
-        undefined,
-        sponsor
-      );
-      return { ok: true, sponsor };
-    },
-
-    async patchSponsor(context, sponsorId, body) {
-      requireOrganizer(context);
-      const current = await repository.findSponsorById(sponsorId);
-      if (!current) {
-        throw notFound("SPONSOR_NOT_FOUND", `Sponsor '${sponsorId}' was not found`);
-      }
-
-      const payload = optionalRecord(body, "body") ?? {};
-      // Absent keeps a value; blank clears it.
-      const clearable = (field: "tier" | "url" | "logoUrl" | "blurb" | "orderIndex") =>
-        payload[field] === undefined ? current[field] : optionalString(payload[field], field);
-      const updated: SponsorRecord = {
-        ...current,
-        name: optionalString(payload.name, "name") ?? current.name,
-        tier: clearable("tier"),
-        url: clearable("url"),
-        logoUrl: clearable("logoUrl"),
-        blurb: clearable("blurb"),
-        active: optionalBoolean(payload.active, "active") ?? current.active,
-        orderIndex: clearable("orderIndex"),
-        updatedAt: nowIso()
-      };
-
-      await repository.saveSponsor(updated);
-      await buildAudit(repository, context, "Sponsor", sponsorId, "update", current, updated);
-      return { ok: true, sponsor: updated };
-    },
-
-    async deleteSponsor(context, sponsorId) {
-      requireOrganizer(context);
-      const current = await repository.findSponsorById(sponsorId);
-      if (!current) {
-        throw notFound("SPONSOR_NOT_FOUND", `Sponsor '${sponsorId}' was not found`);
-      }
-
-      await repository.deleteSponsor(sponsorId);
-      await buildAudit(repository, context, "Sponsor", sponsorId, "delete", current, undefined);
-      return { ok: true };
     },
 
     async getRedirects(context) {
