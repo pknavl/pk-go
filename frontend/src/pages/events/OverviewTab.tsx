@@ -10,6 +10,7 @@ import { formatDateTime } from "../../lib/dates";
 import { sessionName } from "../../lib/format";
 import { filterByAudience, isOpen, sortByDueDate, TaskAudience } from "../../lib/tasks";
 import { useEventContext } from "./context";
+import { EventDetails } from "./EventDetails";
 
 /** The statuses of the roster, in the order they are shown. */
 const statuses = ["confirmed", "invited", "prospective"];
@@ -134,7 +135,8 @@ function Attendance({
 }
 
 export default function OverviewTab() {
-  const { eventId, dashboard, organizerIds, nameFor, reload, users } = useEventContext();
+  const context = useEventContext();
+  const { eventId, dashboard, organizerIds, nameFor, reload, users } = context;
   const [audience, setAudience] = useState<TaskAudience>("all");
 
   const sessions = dashboard.rsvpSessions ?? dashboard.sessions;
@@ -159,6 +161,13 @@ export default function OverviewTab() {
 
   return (
     <div className="space-y-6">
+      <EventDetails
+        event={dashboard.event}
+        editing={context.editing}
+        draft={context.drafts.of("details")}
+        onSaved={reload}
+        onDone={context.doneEditing}
+      />
       <div className="max-w-xs">
         <Counts presenters={dashboard.presenters} />
       </div>

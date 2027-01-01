@@ -25,16 +25,23 @@ function postersOf(event: EventRecord): EventPoster[] {
 
 export default function MarketingTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, reload, locked } = useEventContext();
+  const { eventId, dashboard, reload, locked, drafts } = useEventContext();
   const { busy, run } = useAction();
-  const [posters, setPosters] = useState(() => postersOf(dashboard.event));
+  const [stored, setStored] = useState(() => postersOf(dashboard.event));
+  // Descriptions typed and not yet saved, by the poster's address.
+  const draft = drafts.of("marketing");
+  const posters = stored.map((poster) =>
+    poster.url in draft.changes ? { ...poster, description: draft.changes[poster.url] } : poster
+  );
   const [uploads, setUploads] = useState(0);
   const [dragged, setDragged] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
 
   async function save(next: EventPoster[]) {
     const { event } = await patchEvent({ ...api, eventId, body: { posters: next } });
-    setPosters(event.posters ?? next);
+    setStored(event.posters ?? next);
+    // Every save carries the descriptions as typed.
+    draft.discard();
     await reload();
   }
 
@@ -150,10 +157,9 @@ export default function MarketingTab() {
           rows={2}
           value={poster.description ?? ""}
           onChange={(e) =>
-            setPosters((current) =>
-              current.map((item) =>
-                item.url === poster.url ? { ...item, description: e.target.value } : item
-              )
+            draft.change(
+              Object.fromEntries(stored.map((item) => [item.url, item.description ?? ""])),
+              { [poster.url]: e.target.value }
             )
           }
         />
@@ -185,7 +191,11 @@ export default function MarketingTab() {
   return (
     <Panel
       title="Posters"
-      description="Upload the whole set at once: names such as “portrait poster” or “landscape no text” go to their places. Drag to rearrange."
+      description={
+        locked
+          ? undefined
+          : "Upload the whole set at once: names such as “portrait poster” or “landscape no text” go to their places. Drag to rearrange."
+      }
     >
       <form
         className="space-y-6"
@@ -218,7 +228,7 @@ export default function MarketingTab() {
                   card(poster, title)
                 ) : (
                   <div className="space-y-3 rounded-lg border-2 border-dashed border-zinc-950/10 p-6 dark:border-white/10">
-                    <Text>Drag a poster here, or choose a file.</Text>
+                    <Text>{locked ? "No poster." : "Drag a poster here, or choose a file."}</Text>
                     <FileField
                       label={`Upload ${title.toLowerCase()}`}
                       accept="image/*"
@@ -251,9 +261,16 @@ export default function MarketingTab() {
         </section>
 
         {posters.length > 0 ? (
-          <Button type="submit" disabled={busy}>
-            Save Descriptions
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={busy || !draft.dirty}>
+              Save Descriptions
+            </Button>
+            {draft.dirty ? (
+              <Button outline disabled={busy} onClick={draft.discard}>
+                Discard changes
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </form>
 

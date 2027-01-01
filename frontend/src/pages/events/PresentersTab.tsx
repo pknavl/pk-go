@@ -293,22 +293,26 @@ export default function PresentersTab() {
         {index === undefined || !first ? null : (
           <TableCell rowSpan={group.length}>
             <div className="flex items-center [&_button]:!px-1.5">
-              <Icon icon={faGripVertical} className="cursor-grab text-zinc-400" />
+              {locked ? null : <Icon icon={faGripVertical} className="cursor-grab text-zinc-400" />}
               <span className="w-5 text-center">{index + 1}</span>
-              <IconButton
-                aria-label={`Move ${names} up`}
-                disabled={busy || locked || index === 0}
-                onClick={() => move(userId, index - 1)}
-              >
-                <Icon icon={faArrowUp} />
-              </IconButton>
-              <IconButton
-                aria-label={`Move ${names} down`}
-                disabled={busy || locked || index === running.length - 1}
-                onClick={() => move(userId, index + 1)}
-              >
-                <Icon icon={faArrowDown} />
-              </IconButton>
+              {locked ? null : (
+                <>
+                  <IconButton
+                    aria-label={`Move ${names} up`}
+                    disabled={busy || index === 0}
+                    onClick={() => move(userId, index - 1)}
+                  >
+                    <Icon icon={faArrowUp} />
+                  </IconButton>
+                  <IconButton
+                    aria-label={`Move ${names} down`}
+                    disabled={busy || index === running.length - 1}
+                    onClick={() => move(userId, index + 1)}
+                  >
+                    <Icon icon={faArrowDown} />
+                  </IconButton>
+                </>
+              )}
             </div>
           </TableCell>
         )}
@@ -374,7 +378,10 @@ export default function PresentersTab() {
           {tasks.length > 0 ? `${completed}/${tasks.length}` : "-"}
         </TableCell>
         <Tick done={Boolean(presenter.bio)} what="Bio" />
-        <Tick done={Boolean(presenter.photoSubmittedAt)} what="Photo" />
+        <Tick
+          done={Boolean(presenter.headshotUrl || user?.photoUrl || presenter.photoSubmittedAt)}
+          what="Photo"
+        />
         <Tick done={Boolean(presenter.hasVideoDetails)} what="Video details" />
         <TableCell>
           <Dropdown>
@@ -449,7 +456,11 @@ export default function PresentersTab() {
     <div className="space-y-6">
       <Panel
         title="Lineup"
-        description="Confirmed presenters. Drag rows, or use the arrows, to set the running order."
+        description={
+          locked
+            ? "Confirmed presenters."
+            : "Confirmed presenters. Drag rows, or use the arrows, to set the running order."
+        }
         actions={
           <Button disabled={locked} onClick={() => setAdding(true)}>
             <Icon icon={faPlus} />

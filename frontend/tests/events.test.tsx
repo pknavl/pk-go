@@ -205,11 +205,11 @@ describe("event management", () => {
   it("edits an event's details", async () => {
     renderApp("/events/event-1");
     fireEvent.click(await screen.findByRole("button", { name: "Edit event" }));
-    const form = await dialog("Edit event");
+    const form = within(await screen.findByRole("form", { name: "Event details" }));
     await form.findByRole("option", { name: "Eulogy" });
     type(form, "Venue", "Eulogy");
     type(form, "Volume number", "");
-    fireEvent.click(form.getByRole("button", { name: "Save Event" }));
+    fireEvent.click(form.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByText("Event saved")).toBeInTheDocument();
     const { body } = (apiMock.patchEvent.mock.calls[0] as any)[0];
