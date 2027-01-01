@@ -78,4 +78,26 @@ describe("contacts", () => {
 
     await waitFor(() => expect(apiMock.inviteUser).toHaveBeenCalled());
   });
+
+  it("asks for an address when inviting someone who has none", async () => {
+    apiMock.getUser.mockResolvedValue({
+      ok: true,
+      user: { userId: "user-7", displayName: "Robin Returning", status: "contact" },
+      grants: [],
+      history: []
+    } as never);
+    renderApp("/contacts/user-7");
+
+    await press("Invite to PK GO");
+    const dialog = await screen.findByRole("dialog", { name: "Invite Robin Returning to PK GO" });
+    fireEvent.change(within(dialog).getByLabelText("Email"), {
+      target: { value: "robin@example.org" }
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send Invitation" }));
+
+    await waitFor(() => expect(apiMock.inviteUser).toHaveBeenCalled());
+    expect(apiMock.changeUserEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "robin@example.org" })
+    );
+  });
 });

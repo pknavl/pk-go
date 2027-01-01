@@ -1143,7 +1143,12 @@ export function changeUserEmail(input: {
   userId: string;
   email: string;
 }) {
-  return request<{ ok: true; signInUpdated?: boolean; previousAddressNotified?: boolean }>({
+  return request<{
+    ok: true;
+    user?: UserRecord;
+    signInUpdated?: boolean;
+    previousAddressNotified?: boolean;
+  }>({
     baseUrl: input.baseUrl,
     token: input.token,
     path: `/v1/users/${input.userId}`,
