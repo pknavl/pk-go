@@ -1251,6 +1251,40 @@ describe("app service MVP flows", () => {
     expect(await repository.listGrantsForUser(peer.userId)).toHaveLength(2);
   });
 
+  it("never leaves the app without an admin whose access has no end date", async () => {
+    const admin = makeUser();
+    const other = makeUser({ userId: "user-2", email: "two@example.org" });
+    const own = makeGrant({ userId: admin.userId, role: "admin", grantId: "org:admin" });
+    const repository = createMemoryRepository({
+      users: new Map([admin, other].map((user) => [user.userId, user])),
+      grants: new Map([
+        [admin.userId, [own]],
+        // Admin for now, but not for good.
+        [
+          other.userId,
+          [makeGrant({ userId: other.userId, role: "admin", expiresAt: "2099-01-01" })]
+        ]
+      ])
+    });
+    const service = createAppService(repository, undefined, createIdentityStub());
+    const asAdmin = makeContext({ actor: admin, grants: [own] });
+    const asOther = makeContext({ actor: other, grants: [makeGrant({ role: "admin" })] });
+    const forNow = { kind: "org", role: "admin", expiresAt: "2099-01-01" };
+
+    for (const attempt of [
+      () => service.revokeGrant(asAdmin, admin.userId, own.grantId),
+      () => service.issueGrant(asAdmin, admin.userId, forNow),
+      () => service.deactivateUser(asOther, admin.userId)
+    ]) {
+      await expect(attempt()).rejects.toThrow("Make someone else an admin");
+    }
+
+    await service.issueGrant(asAdmin, other.userId, { kind: "org", role: "admin" });
+    await expect(service.issueGrant(asAdmin, admin.userId, forNow)).resolves.toMatchObject({
+      ok: true
+    });
+  });
+
   it("lets only admins deactivate, and reactivating restores the account and unarchives", async () => {
     const admin = makeUser();
     const target = makeUser({ userId: "user-2", email: "two@example.org" });
