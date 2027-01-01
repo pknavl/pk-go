@@ -1425,6 +1425,23 @@ async function ensurePresenterGrant(
   await buildAudit(repository, context, "Grant", grant.grantId, "create", undefined, grant);
 }
 
+const isAdminGrant = (grant: Grant) => grant.kind === "org" && grant.role === "admin";
+
+/**
+ * Call before taking away or limiting someone's admin access. Someone else has to hold it with
+ * no end date, or the app could be left with nobody able to give it back.
+ */
+async function requireAnotherAdmin(repository: AppRepository, userId: string): Promise<void> {
+  for (const grant of await repository.listAllGrants()) {
+    if (isAdminGrant(grant) && !grant.expiresAt && grant.userId !== userId) {
+      if ((await repository.findUserById(grant.userId))?.status === "active") {
+        return;
+      }
+    }
+  }
+  throw conflict("LAST_ADMIN", "Make someone else an admin with no expiry date first");
+}
+
 async function ensurePresenterTasks(
   repository: AppRepository,
   context: AppRequestContext,
@@ -2167,6 +2184,9 @@ export function createAppService(
       if (grantee.status === "contact") {
         throw conflict("USER_IS_CONTACT", "Invite them to PK GO first");
       }
+      if (isAdminGrant(grant) && expiresAt) {
+        await requireAnotherAdmin(repository, userId);
+      }
       await repository.saveGrant(grant);
       await buildAudit(repository, context, "Grant", grant.grantId, "create", undefined, grant);
       if (identity) {
@@ -2189,6 +2209,9 @@ export function createAppService(
       if (grant.kind === "org") {
         requireAdmin(context);
       }
+      if (isAdminGrant(grant)) {
+        await requireAnotherAdmin(repository, userId);
+      }
 
       await repository.deleteGrant(userId, grantId);
       await buildAudit(repository, context, "Grant", grant.grantId, "delete", grant, undefined);
@@ -2206,9 +2229,11 @@ export function createAppService(
       if (current.status !== "active") {
         throw conflict("USER_NOT_ACTIVE", "Only an active user can be deactivated");
       }
-      // Also means there is always an admin left.
       if (context.actor.userId === userId) {
         throw conflict("CANNOT_DEACTIVATE_SELF", "You cannot deactivate your own account");
+      }
+      if ((await repository.listGrantsForUser(userId)).some(isAdminGrant)) {
+        await requireAnotherAdmin(repository, userId);
       }
 
       // The account first, so that a failure there leaves the user as they were.
