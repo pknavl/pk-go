@@ -295,7 +295,8 @@ const apiMock = {
     ]
   })),
   createUser: vi.fn(async () => ({ ok: true })),
-  getUser: vi.fn(async () => ({ ok: true, user: null, grants: [] })),
+  getUser: vi.fn(async () => ({ ok: true, user: null, grants: [], history: [] })),
+  deleteUser: vi.fn(async () => ({ ok: true })),
   getUserAccount: vi.fn(async () => ({
     ok: true,
     user: null,

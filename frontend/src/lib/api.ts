@@ -89,6 +89,11 @@ export interface VenueRecord {
 export interface ContactEntry {
   userId: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
+  appearance?: UserRecord["appearance"];
+  photoUrl?: string;
+  photoRemoved?: boolean;
   email?: string;
   phone?: string;
   status: string;
@@ -410,10 +415,19 @@ export function createUser(input: {
 }
 
 export function getUser(input: { baseUrl: string; token: string; userId: string }) {
-  return request<{ ok: true; user: UserRecord; grants: GrantRecord[] }>({
+  return request<{
+    ok: true;
+    user: UserRecord;
+    grants: GrantRecord[];
+    history: ContactEntry["history"];
+  }>({
     ...input,
     path: `/v1/users/${input.userId}`
   });
+}
+
+export function deleteUser(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{ ok: true }>({ ...input, path: `/v1/users/${input.userId}`, method: "DELETE" });
 }
 
 export function issueGrant(input: {
