@@ -89,11 +89,9 @@ export default function EventLayout() {
                 current={pathname.replace(/\/$/, "")}
                 tabs={tabs.map((tab) => ({ href: `${base}${tab.path}`, name: tab.name }))}
               />
-              {past ? (
+              {past && !locked ? (
                 <Text className="mb-4" role="status">
-                  {locked
-                    ? "This event has passed, so it is locked against changes."
-                    : "Unlocked. Changes here alter the record of a past event."}
+                  Unlocked. Changes here alter the record of a past event.
                 </Text>
               ) : null}
               <Suspense fallback={<Loading what="Loading page" />}>

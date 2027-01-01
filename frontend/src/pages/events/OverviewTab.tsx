@@ -14,21 +14,34 @@ import { useEventContext } from "./context";
 /** The statuses of the roster, in the order they are shown. */
 const statuses = ["confirmed", "invited", "prospective"];
 
-/** How many there are at each status. Those shown are given by the furthest each has got. */
-function Counts({ title, reached }: { title: string; reached: string[] }) {
+/** How many presenters at each status, and how many talks when some are shared. */
+function Counts({
+  presenters
+}: {
+  presenters: { userId: string; pipelineStatus: string; presentationId?: string }[];
+}) {
   return (
-    <Panel title={title}>
+    <Panel title="Presenters">
       <dl className="grid w-fit grid-cols-[auto_auto] items-center gap-x-6 gap-y-2">
-        {statuses.map((status) => (
-          <Fragment key={status}>
-            <dt>
-              <StatusBadge status={status} />
-            </dt>
-            <dd className="text-right text-lg font-semibold">
-              {reached.filter((entry) => entry === status).length}
-            </dd>
-          </Fragment>
-        ))}
+        {statuses.map((status) => {
+          const reached = presenters.filter((p) => p.pipelineStatus === status);
+          const talks = byPresentation(reached).length;
+          return (
+            <Fragment key={status}>
+              <dt>
+                <StatusBadge status={status} />
+              </dt>
+              <dd className="text-lg font-semibold">
+                {reached.length}
+                {talks < reached.length ? (
+                  <span className="ml-2 text-sm font-normal text-zinc-500">
+                    ({talks} {talks === 1 ? "presentation" : "presentations"})
+                  </span>
+                ) : null}
+              </dd>
+            </Fragment>
+          );
+        })}
       </dl>
     </Panel>
   );
@@ -128,10 +141,6 @@ export default function OverviewTab() {
   // Confirmed presenters and organizers. Someone who is both answers as a presenter.
   const presenters = dashboard.presenters.filter((p) => p.pipelineStatus === "confirmed");
   const responses = dashboard.organizerRsvps ?? [];
-  // A talk has got as far as whichever of its presenters is furthest along.
-  const talks = byPresentation(dashboard.presenters).map(
-    (talk) => statuses.find((status) => talk.some((p) => p.pipelineStatus === status)) ?? ""
-  );
   const attendees: Attendee[] = [
     ...presenters.map((presenter) => ({ ...presenter, isPresenter: true })),
     ...[...new Set([...organizerIds, ...responses.map((response) => response.userId)])]
@@ -150,10 +159,8 @@ export default function OverviewTab() {
 
   return (
     <div className="space-y-6">
-      {/* Order is set by presentation; dinner and materials are counted by person. */}
-      <div className="grid max-w-xl gap-4 sm:grid-cols-2">
-        <Counts title="Presentations" reached={talks} />
-        <Counts title="Presenters" reached={dashboard.presenters.map((p) => p.pipelineStatus)} />
+      <div className="max-w-xs">
+        <Counts presenters={dashboard.presenters} />
       </div>
       {sessions.length === 0 ? (
         <Panel title="Attendance">
