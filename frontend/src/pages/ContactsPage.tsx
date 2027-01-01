@@ -1,6 +1,13 @@
-import { faAddressBook } from "@fortawesome/free-solid-svg-icons";
+import { faAddressBook, faEllipsis } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
+import {
+  Dropdown,
+  DropdownButton,
+  DropdownItem,
+  DropdownLabel,
+  DropdownMenu
+} from "../components/catalyst/dropdown";
 import { Field, Label } from "../components/catalyst/fieldset";
 import { Input } from "../components/catalyst/input";
 import {
@@ -11,18 +18,68 @@ import {
   TableHeader,
   TableRow
 } from "../components/catalyst/table";
+import { DeletePersonDialog } from "../components/DeletePersonDialog";
 import { ShowArchived } from "../components/ShowArchived";
-import { EmptyState, Loaded, PageHeader, StatusBadge } from "../components/ui";
+import { EmptyState, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
+import { gravatarFor, UserAvatar } from "../components/UserAvatar";
+import { useAction } from "../hooks/useAction";
 import { useResource } from "../hooks/useResource";
-import { listContacts } from "../lib/api";
-import { historyLine } from "../lib/history";
+import { archiveUser, ContactEntry, deleteUser, listContacts, unarchiveUser } from "../lib/api";
+import { hasPresented, historySummary } from "../lib/history";
 
 export default function ContactsPage() {
-  const { api } = useSignedIn();
+  const { api, access } = useSignedIn();
+  const { busy, run } = useAction();
+  const [deleting, setDeleting] = useState<ContactEntry>();
   const resource = useResource(() => listContacts(api));
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const query = search.trim().toLowerCase();
+
+  const change = (action: () => Promise<string>) =>
+    run(async () => {
+      const message = await action();
+      await resource.reload();
+      return message;
+    });
+
+  /** What may be done to someone. Anyone who has presented stays on record. */
+  function actionsFor(contact: ContactEntry) {
+    const { userId, name } = contact;
+    const presented = hasPresented(contact.history);
+    const archive =
+      contact.archivedAt || (!presented && contact.status !== "active")
+        ? () =>
+            void change(async () => {
+              await (contact.archivedAt ? unarchiveUser : archiveUser)({ ...api, userId });
+              return `${contact.archivedAt ? "Unarchived" : "Archived"}: ${name}`;
+            })
+        : undefined;
+    const remove =
+      access.isAdmin && !presented && userId !== access.userId
+        ? () => setDeleting(contact)
+        : undefined;
+
+    return archive || remove ? (
+      <Dropdown>
+        <DropdownButton plain aria-label={`Actions for ${name}`}>
+          <Icon icon={faEllipsis} />
+        </DropdownButton>
+        <DropdownMenu anchor="bottom end">
+          {archive ? (
+            <DropdownItem disabled={busy} onClick={archive}>
+              <DropdownLabel>{contact.archivedAt ? "Unarchive" : "Archive"}</DropdownLabel>
+            </DropdownItem>
+          ) : null}
+          {remove ? (
+            <DropdownItem disabled={busy} onClick={remove}>
+              <DropdownLabel>Delete</DropdownLabel>
+            </DropdownItem>
+          ) : null}
+        </DropdownMenu>
+      </Dropdown>
+    ) : null;
+  }
 
   return (
     <>
@@ -51,28 +108,40 @@ export default function ContactsPage() {
                   <TableHeader>Phone</TableHeader>
                   <TableHeader>History</TableHeader>
                   <TableHeader>Account</TableHeader>
+                  <TableHeader>
+                    <span className="sr-only">Actions</span>
+                  </TableHeader>
                 </TableRow>
               </TableHead>
               <TableBody>
                 {shown.map((contact) => (
                   <TableRow
                     key={contact.userId}
-                    href={`/users/${contact.userId}`}
+                    href={`/contacts/${contact.userId}`}
                     title={contact.name}
                   >
-                    <TableCell className="font-medium">{contact.name}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <UserAvatar
+                          person={{ ...contact, displayName: contact.name }}
+                          src={contact.photoUrl}
+                          gravatar={gravatarFor(contact)}
+                        />
+                        <span className="font-medium">{contact.name}</span>
+                      </div>
+                    </TableCell>
                     <TableCell className="text-zinc-500">{contact.email ?? "—"}</TableCell>
                     <TableCell>{contact.phone ?? "—"}</TableCell>
                     <TableCell className="whitespace-normal">
-                      {contact.history.length === 0
-                        ? "—"
-                        : contact.history.map((item) => (
-                            <div key={item.eventId}>{historyLine(item)}</div>
-                          ))}
+                      {historySummary(contact.history)}
                     </TableCell>
                     <TableCell>
                       <StatusBadge status={contact.status} />
                       {contact.archivedAt ? <StatusBadge status="archived" /> : null}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {/* Above the link that covers the row. */}
+                      <div className="relative">{actionsFor(contact)}</div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -81,6 +150,19 @@ export default function ContactsPage() {
           );
         }}
       </Loaded>
+      <DeletePersonDialog
+        name={deleting?.name}
+        busy={busy}
+        onClose={() => setDeleting(undefined)}
+        onDelete={() =>
+          void change(async () => {
+            const { userId, name } = deleting!;
+            await deleteUser({ ...api, userId });
+            setDeleting(undefined);
+            return `Deleted: ${name}`;
+          })
+        }
+      />
     </>
   );
 }

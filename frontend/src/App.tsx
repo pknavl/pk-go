@@ -114,6 +114,7 @@ function AppRoutes() {
         <Route path="expenses" element={organizerOnly(<ExpensesPage />)} />
         <Route path="site" element={organizerOnly(<SitePage />)} />
         <Route path="contacts" element={organizerOnly(<ContactsPage />)} />
+        <Route path="contacts/:userId" element={organizerOnly(<UserDetailPage />)} />
         <Route path="users" element={organizerOnly(<UsersPage />)} />
         <Route path="users/:userId" element={organizerOnly(<UserDetailPage />)} />
         <Route path="audit" element={organizerOnly(<AuditPage />)} />

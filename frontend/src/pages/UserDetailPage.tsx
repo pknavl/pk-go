@@ -1,6 +1,6 @@
 import { faChevronLeft } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
-import { useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
 import { Field, FieldGroup, Label } from "../components/catalyst/fieldset";
@@ -26,6 +26,8 @@ import {
   StatusBadge,
   RowButton
 } from "../components/ui";
+import { DeletePersonDialog } from "../components/DeletePersonDialog";
+import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
@@ -34,6 +36,7 @@ import {
   archiveUser,
   changeUserEmail,
   deactivateUser,
+  deleteUser,
   getSlackStatus,
   getUser,
   getUserAccount,
@@ -49,6 +52,8 @@ import {
 import { SlackAccessPanel } from "./users/SlackAccessPanel";
 import { formatDate, formatDateTime, fromExpiryInput } from "../lib/dates";
 import { isEmail } from "../lib/contact";
+import { hasPresented, historyLine } from "../lib/history";
+import { sanitizeBioHtml } from "../lib/sanitize";
 import { getAccess } from "../lib/access";
 import { accountState, label } from "../lib/format";
 
@@ -75,6 +80,9 @@ function UserDetail({ userId }: { userId: string }) {
   const [deactivating, setDeactivating] = useState(false);
   const directory = useDirectory();
   const { busy, run } = useAction();
+  const navigate = useNavigate();
+  const fromContacts = useLocation().pathname.startsWith("/contacts");
+  const [deleting, setDeleting] = useState(false);
   // Only admins make organizers and admins.
   const kinds: GrantKind[] = access.isAdmin ? ["org", "event", "standing"] : ["event", "standing"];
   const [grant, setGrant] = useState(() => newGrant(kinds[0]!));
@@ -92,6 +100,7 @@ function UserDetail({ userId }: { userId: string }) {
     return {
       user: user.user,
       grants: user.grants,
+      history: user.history,
       comments: comments.comments,
       account,
       events: events.events,
@@ -108,7 +117,7 @@ function UserDetail({ userId }: { userId: string }) {
 
   return (
     <Loaded resource={resource}>
-      {({ user, grants, comments, account, events, slackConfigured }) => {
+      {({ user, grants, history, comments, account, events, slackConfigured }) => {
         const who = user.email ?? user.displayName;
         const eventName = (id: string) => events.find((e) => e.eventId === id)?.name ?? id;
         const eventId = grant.eventId || events[0]?.eventId || "";
@@ -120,6 +129,14 @@ function UserDetail({ userId }: { userId: string }) {
             ? "invited"
             : accountState(user);
         const active = Boolean(user.authSubject);
+        const contact = user.status === "contact";
+        // Anyone who has presented stays on record.
+        const presented = hasPresented(history);
+        // A contact's own page is under Contacts, however it was reached.
+        const back =
+          fromContacts || contact
+            ? { href: "/contacts", name: "All contacts" }
+            : { href: "/users", name: "All users" };
         const mayManage =
           access.isAdmin || self || !getAccess({ ok: true, user, grants }).isOrganizer;
         // Your own address is changed, and verified, on your Profile.
@@ -127,6 +144,13 @@ function UserDetail({ userId }: { userId: string }) {
 
         return (
           <>
+            <Link
+              href={back.href}
+              className="mb-4 inline-flex items-center gap-2 text-sm text-zinc-500"
+            >
+              <Icon icon={faChevronLeft} />
+              {back.name}
+            </Link>
             <PageHeader title={user.displayName} description={user.email ?? "No email"}>
               <StatusBadge status={state} />
               {user.archivedAt ? <StatusBadge status="archived" /> : null}
@@ -151,7 +175,7 @@ function UserDetail({ userId }: { userId: string }) {
                   Deactivate
                 </Button>
               ) : null}
-              {mayManage && (user.archivedAt || user.status !== "active") ? (
+              {mayManage && (user.archivedAt || (user.status !== "active" && !presented)) ? (
                 <Button
                   outline
                   disabled={busy}
@@ -164,6 +188,11 @@ function UserDetail({ userId }: { userId: string }) {
                   }
                 >
                   {user.archivedAt ? "Unarchive" : "Archive"}
+                </Button>
+              ) : null}
+              {access.isAdmin && !presented && !self ? (
+                <Button outline disabled={busy} onClick={() => setDeleting(true)}>
+                  Delete
                 </Button>
               ) : null}
             </PageHeader>
@@ -187,18 +216,76 @@ function UserDetail({ userId }: { userId: string }) {
               </Text>
             </FormDialog>
 
+            <DeletePersonDialog
+              name={deleting ? user.displayName : undefined}
+              busy={busy}
+              onClose={() => setDeleting(false)}
+              onDelete={() =>
+                void run(async () => {
+                  await deleteUser({ ...api, userId });
+                  await directory.reload();
+                  void navigate(back.href);
+                  return `Deleted: ${user.displayName}`;
+                })
+              }
+            />
+
             <div className="space-y-6">
+              <Panel title="Details">
+                <div className="flex flex-wrap items-start gap-4">
+                  <UserAvatar
+                    person={user}
+                    src={user.photoUrl}
+                    gravatar={gravatarFor(user)}
+                    className="size-20 text-2xl"
+                  />
+                  <div className="min-w-0 flex-1 space-y-3">
+                    <Text>
+                      Phone: {user.phone ?? "none given"}
+                      {user.pronouns ? ` · Pronouns: ${user.pronouns}` : ""}
+                    </Text>
+                    {user.bio ? (
+                      <div
+                        className="rich-text text-sm"
+                        dangerouslySetInnerHTML={{ __html: sanitizeBioHtml(user.bio) }}
+                      />
+                    ) : (
+                      <Text>No bio.</Text>
+                    )}
+                  </div>
+                </div>
+              </Panel>
+
+              <Panel title="History">
+                {history.length === 0 ? (
+                  <Text>Not on any event yet.</Text>
+                ) : (
+                  <ul className="divide-y divide-zinc-950/5 dark:divide-white/5">
+                    {[...history].reverse().map((item) => (
+                      <li key={item.eventId} className="py-2 text-sm/6">
+                        <Link href={`/events/${item.eventId}`} className="hover:underline">
+                          {historyLine(item)}
+                        </Link>
+                        <span className="text-zinc-500"> · {formatDate(item.eventDate)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+
               <Panel title="Account">
                 <Text>
                   {deactivated
                     ? "Deactivated, so they can't sign in."
                     : !user.email
-                      ? "Add an email address so they can be invited."
+                      ? "Add an email address so they can be invited to PK GO."
                       : active
                         ? "Signs in with a code sent by email, or with a password if they have set one."
                         : state === "invited"
                           ? `Invited${user.invitedAt ? ` on ${formatDate(user.invitedAt)}` : ""}. They haven't signed in yet.`
-                          : "Not invited yet. The invitation is emailed to them."}
+                          : contact
+                            ? "A contact, without an account. An invitation to PK GO is emailed to them."
+                            : "Not invited yet. The invitation is emailed to them."}
                 </Text>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {mayManage && user.email && !deactivated && !active ? (
@@ -213,7 +300,7 @@ function UserDetail({ userId }: { userId: string }) {
                         })
                       }
                     >
-                      {state === "invited" ? "Resend Invite" : "Send Invite"}
+                      {state === "invited" ? "Resend Invite" : "Invite to PK GO"}
                     </Button>
                   ) : null}
                   {mayManage && active && !deactivated ? (
@@ -289,145 +376,150 @@ function UserDetail({ userId }: { userId: string }) {
                 </Field>
               </FormDialog>
 
-              {slackConfigured && mayManage ? (
+              {slackConfigured && mayManage && !contact ? (
                 <SlackAccessPanel user={user} grants={grants} onChange={change} busy={busy} />
               ) : null}
 
-              <Panel title="Grants">
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableHeader>Role</TableHeader>
-                      <TableHeader>Scope</TableHeader>
-                      <TableHeader>Expires</TableHeader>
-                      <TableHeader>
-                        <span className="sr-only">Actions</span>
-                      </TableHeader>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {grants.map((entry) => (
-                      <TableRow key={entry.grantId}>
-                        <TableCell>{label(entry.role)}</TableCell>
-                        <TableCell>
-                          {entry.eventId
-                            ? eventName(entry.eventId)
-                            : entry.kind === "org"
-                              ? "Organization"
-                              : label(entry.kind)}
-                        </TableCell>
-                        <TableCell>{formatDate(entry.expiresAt)}</TableCell>
-                        <TableCell className="text-right">
-                          {mayManage && (access.isAdmin || entry.kind !== "org") ? (
-                            <RowButton
-                              disabled={busy}
-                              aria-label={`Revoke ${entry.role} grant`}
-                              onClick={() =>
-                                void change(async () => {
-                                  await revokeGrant({ ...api, userId, grantId: entry.grantId });
-                                  return "Grant revoked";
+              {contact ? null : (
+                <Panel title="Grants">
+                  <Table>
+                    <TableHead>
+                      <TableRow>
+                        <TableHeader>Role</TableHeader>
+                        <TableHeader>Scope</TableHeader>
+                        <TableHeader>Expires</TableHeader>
+                        <TableHeader>
+                          <span className="sr-only">Actions</span>
+                        </TableHeader>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {grants.map((entry) => (
+                        <TableRow key={entry.grantId}>
+                          <TableCell>{label(entry.role)}</TableCell>
+                          <TableCell>
+                            {entry.eventId
+                              ? eventName(entry.eventId)
+                              : entry.kind === "org"
+                                ? "Organization"
+                                : label(entry.kind)}
+                          </TableCell>
+                          <TableCell>{formatDate(entry.expiresAt)}</TableCell>
+                          <TableCell className="text-right">
+                            {mayManage && (access.isAdmin || entry.kind !== "org") ? (
+                              <RowButton
+                                disabled={busy}
+                                aria-label={`Revoke ${entry.role} grant`}
+                                onClick={() =>
+                                  void change(async () => {
+                                    await revokeGrant({ ...api, userId, grantId: entry.grantId });
+                                    return "Grant revoked";
+                                  })
+                                }
+                              >
+                                Revoke
+                              </RowButton>
+                            ) : null}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  {grants.length === 0 ? <Text>No grants.</Text> : null}
+
+                  {mayManage ? (
+                    <form
+                      className="mt-8"
+                      onSubmit={(submitted) => {
+                        submitted.preventDefault();
+                        void change(async () => {
+                          await issueGrant({
+                            ...api,
+                            userId,
+                            body: {
+                              kind: grant.kind,
+                              role: grant.role,
+                              eventId: grant.kind === "event" ? eventId || undefined : undefined,
+                              expiresAt: fromExpiryInput(grant.expiresAt) || undefined
+                            }
+                          });
+                          setGrant(newGrant(kinds[0]!));
+                          return "Grant issued";
+                        });
+                      }}
+                    >
+                      <FieldGroup>
+                        <div className="grid gap-6 sm:grid-cols-2">
+                          <Field>
+                            <Label>Kind</Label>
+                            <Select
+                              value={grant.kind}
+                              onChange={(e) =>
+                                setGrant({
+                                  ...newGrant(e.target.value as GrantKind),
+                                  expiresAt: grant.expiresAt
                                 })
                               }
                             >
-                              Revoke
-                            </RowButton>
-                          ) : null}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-                {grants.length === 0 ? <Text>No grants.</Text> : null}
-
-                {mayManage ? (
-                  <form
-                    className="mt-8"
-                    onSubmit={(submitted) => {
-                      submitted.preventDefault();
-                      void change(async () => {
-                        await issueGrant({
-                          ...api,
-                          userId,
-                          body: {
-                            kind: grant.kind,
-                            role: grant.role,
-                            eventId: grant.kind === "event" ? eventId || undefined : undefined,
-                            expiresAt: fromExpiryInput(grant.expiresAt) || undefined
-                          }
-                        });
-                        setGrant(newGrant(kinds[0]!));
-                        return "Grant issued";
-                      });
-                    }}
-                  >
-                    <FieldGroup>
-                      <div className="grid gap-6 sm:grid-cols-2">
-                        <Field>
-                          <Label>Kind</Label>
-                          <Select
-                            value={grant.kind}
-                            onChange={(e) =>
-                              setGrant({
-                                ...newGrant(e.target.value as GrantKind),
-                                expiresAt: grant.expiresAt
-                              })
-                            }
-                          >
-                            {kinds.map((kind) => (
-                              <option key={kind} value={kind}>
-                                {kindLabels[kind]}
-                              </option>
-                            ))}
-                          </Select>
-                        </Field>
-                        <Field>
-                          <Label>Role</Label>
-                          <Select
-                            value={grant.role}
-                            onChange={(e) => setGrant({ ...grant, role: e.target.value })}
-                          >
-                            {rolesByKind[grant.kind].map((role) => (
-                              <option key={role} value={role}>
-                                {label(role)}
-                              </option>
-                            ))}
-                          </Select>
-                        </Field>
-                        {grant.kind === "event" ? (
-                          <Field>
-                            <Label>Event</Label>
-                            <Select
-                              value={eventId}
-                              onChange={(e) => setGrant({ ...grant, eventId: e.target.value })}
-                            >
-                              {events.map((event) => (
-                                <option key={event.eventId} value={event.eventId}>
-                                  {event.name}
+                              {kinds.map((kind) => (
+                                <option key={kind} value={kind}>
+                                  {kindLabels[kind]}
                                 </option>
                               ))}
                             </Select>
                           </Field>
-                        ) : null}
-                        <Field>
-                          <Label>Expires on</Label>
-                          <Input
-                            type="date"
-                            value={grant.expiresAt}
-                            onChange={(e) => setGrant({ ...grant, expiresAt: e.target.value })}
-                          />
-                        </Field>
-                      </div>
-                      <Button type="submit" disabled={busy || (grant.kind === "event" && !eventId)}>
-                        Issue Grant
-                      </Button>
-                    </FieldGroup>
-                  </form>
-                ) : (
-                  <Text className="mt-4">
-                    Only an admin can change another organizer's or admin's account and access.
-                  </Text>
-                )}
-              </Panel>
+                          <Field>
+                            <Label>Role</Label>
+                            <Select
+                              value={grant.role}
+                              onChange={(e) => setGrant({ ...grant, role: e.target.value })}
+                            >
+                              {rolesByKind[grant.kind].map((role) => (
+                                <option key={role} value={role}>
+                                  {label(role)}
+                                </option>
+                              ))}
+                            </Select>
+                          </Field>
+                          {grant.kind === "event" ? (
+                            <Field>
+                              <Label>Event</Label>
+                              <Select
+                                value={eventId}
+                                onChange={(e) => setGrant({ ...grant, eventId: e.target.value })}
+                              >
+                                {events.map((event) => (
+                                  <option key={event.eventId} value={event.eventId}>
+                                    {event.name}
+                                  </option>
+                                ))}
+                              </Select>
+                            </Field>
+                          ) : null}
+                          <Field>
+                            <Label>Expires on</Label>
+                            <Input
+                              type="date"
+                              value={grant.expiresAt}
+                              onChange={(e) => setGrant({ ...grant, expiresAt: e.target.value })}
+                            />
+                          </Field>
+                        </div>
+                        <Button
+                          type="submit"
+                          disabled={busy || (grant.kind === "event" && !eventId)}
+                        >
+                          Issue Grant
+                        </Button>
+                      </FieldGroup>
+                    </form>
+                  ) : (
+                    <Text className="mt-4">
+                      Only an admin can change another organizer's or admin's account and access.
+                    </Text>
+                  )}
+                </Panel>
+              )}
 
               <Panel title="Organizer notes">
                 <form
@@ -474,14 +566,6 @@ function UserDetail({ userId }: { userId: string }) {
 export default function UserDetailPage() {
   const { userId = "" } = useParams();
 
-  return (
-    <>
-      <Link href="/users" className="mb-4 inline-flex items-center gap-2 text-sm text-zinc-500">
-        <Icon icon={faChevronLeft} />
-        All users
-      </Link>
-      {/* Keyed so that nothing typed for one user carries over to another. */}
-      <UserDetail key={userId} userId={userId} />
-    </>
-  );
+  // Keyed so that nothing typed for one person carries over to another.
+  return <UserDetail key={userId} userId={userId} />;
 }
