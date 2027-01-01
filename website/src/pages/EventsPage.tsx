@@ -3,28 +3,16 @@ import { Input } from "../components/catalyst/input";
 import { Container, PageHeading, SectionHeading } from "../components/Container";
 import { EventGrid } from "../components/EventCard";
 import { useTitle } from "../hooks/useTitle";
-import type { PublicEventSummary } from "../lib/api";
 import { eventYear } from "../lib/format";
+import { matchesEvent, matchingTalks } from "../lib/search";
 import { useSite } from "../site";
-
-const matches = (event: PublicEventSummary, query: string) =>
-  [
-    event.name,
-    event.venueName,
-    // The words, without the formatting.
-    event.publicDescription?.replace(/<[^>]*>/g, " "),
-    eventYear(event.date)
-  ]
-    .join(" ")
-    .toLowerCase()
-    .includes(query.trim().toLowerCase());
 
 export default function EventsPage() {
   const { upcomingEvents, pastEvents } = useSite();
   const [query, setQuery] = useState("");
   useTitle("Events");
 
-  const found = pastEvents.filter((event) => matches(event, query));
+  const found = pastEvents.filter((event) => matchesEvent(event, query));
   const years = [...new Set(found.map((event) => eventYear(event.date)))];
 
   return (
@@ -43,11 +31,11 @@ export default function EventsPage() {
 
         {pastEvents.length > 0 ? (
           <div className="space-y-12">
-            <div className="max-w-sm">
+            <div className="max-w-md">
               <Input
                 type="search"
                 aria-label="Search past events"
-                placeholder="Search by volume, theme, venue or year"
+                placeholder="Volume (v20), presenter, talk, venue…"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -55,7 +43,10 @@ export default function EventsPage() {
             {years.map((year) => (
               <section key={year}>
                 <SectionHeading title={year} />
-                <EventGrid events={found.filter((event) => eventYear(event.date) === year)} />
+                <EventGrid
+                  events={found.filter((event) => eventYear(event.date) === year)}
+                  matched={(event) => matchingTalks(event, query)}
+                />
               </section>
             ))}
             {found.length === 0 ? <p className="text-zinc-500">No past events match.</p> : null}

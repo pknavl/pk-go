@@ -1,4 +1,5 @@
 import { useSignedIn } from "../../auth/AuthContext";
+import { CollaboratorsField, toCollaborators } from "../../components/CollaboratorsField";
 import { Button } from "../../components/catalyst/button";
 import { Description, Field, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
@@ -32,6 +33,7 @@ const formOf = (event: EventRecord) => ({
   name: event.name,
   date: dayKey(event.date),
   venueName: event.venueName === "TBD" ? "" : event.venueName,
+  collaborators: event.collaborators?.join(", ") ?? "",
   doorsTime: event.doorsTime ?? "",
   eventStartTime: event.eventStartTime ?? "",
   eventEndTime: event.eventEndTime ?? "",
@@ -49,6 +51,7 @@ const labels = {
   name: "Name",
   date: "Date",
   venueName: "Venue",
+  collaborators: "Collaborators",
   doorsTime: "Doors",
   eventStartTime: "Start",
   eventEndTime: "End",
@@ -88,6 +91,7 @@ export function EventDetails({
       ["Web address", event.slug],
       ["Date", formatDate(event.date)],
       ["Venue", event.venueName === "TBD" ? "To be decided" : venueName(event.venueName)],
+      ["Collaborators", event.collaborators?.join(", ")],
       ...times.map(([key, title]) => [title, event[key] ? formatTime(event[key]) : ""]),
       ["Status", label(event.status)],
       ["Food truck", event.foodTruckInfo],
@@ -116,13 +120,14 @@ export function EventDetails({
 
   const submit = () =>
     void run(async () => {
-      const { volumeNumber, date, venueName, ...fields } = typed;
+      const { volumeNumber, date, venueName, collaborators, ...fields } = typed;
       await patchEvent({
         ...api,
         eventId: event.eventId,
         body: {
           ...fields,
           ...(venueName === undefined ? {} : { venueName: venueName || "TBD" }),
+          ...(collaborators === undefined ? {} : { collaborators: toCollaborators(collaborators) }),
           ...(volumeNumber === undefined
             ? {}
             : {
@@ -190,6 +195,10 @@ export function EventDetails({
             emptyLabel="To be decided"
             value={form.venueName}
             onChange={(venueName) => set({ venueName })}
+          />
+          <CollaboratorsField
+            value={form.collaborators}
+            onChange={(collaborators) => set({ collaborators })}
           />
           <Field>
             <Label>Status</Label>

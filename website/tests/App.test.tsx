@@ -40,6 +40,8 @@ const past = {
   volumeNumber: 41,
   date: "2026-05-22T12:00:00.000Z",
   venueName: "The Mule",
+  collaborators: ["adé PROJECT"],
+  talks: [{ presenters: ["Robin Example"], title: "Maps of Moss" }],
   ticketUrl: "https://tickets.example.org/v41",
   status: "completed"
 };
@@ -84,7 +86,10 @@ describe("public website", () => {
     for (const link of screen.getAllByRole("link", { name: "Get tickets" })) {
       expect(link).toHaveAttribute("href", upcoming.ticketUrl);
     }
-    expect(screen.getByRole("link", { name: "Volume 41" })).toHaveAttribute("href", "/events/v41");
+    expect(screen.getByRole("link", { name: "Volume 41 w/ adé PROJECT" })).toHaveAttribute(
+      "href",
+      "/events/v41"
+    );
     expect(screen.getByRole("link", { name: "Join the mailing list" })).toHaveAttribute(
       "href",
       "https://example.org/subscribe"
@@ -134,9 +139,37 @@ describe("public website", () => {
     renderAt("/events");
     const search = await screen.findByRole("searchbox", { name: "Search past events" });
     fireEvent.change(search, { target: { value: "mule" } });
-    expect(screen.getByRole("link", { name: "Volume 41" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Volume 41 w/ adé PROJECT" })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: "nowhere" } });
     expect(screen.getByText("No past events match.")).toBeInTheDocument();
+  });
+
+  it("searches by volume number alone when asked", async () => {
+    renderAt("/events");
+    const search = await screen.findByRole("searchbox", { name: "Search past events" });
+    for (const value of ["v41", "V 41", "vol 41", "Vol. 41", "volume41"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByRole("link", { name: /Volume 41/ })).toBeInTheDocument();
+    }
+    for (const value of ["v4", "v20"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByText("No past events match.")).toBeInTheDocument();
+    }
+  });
+
+  it("shows which talk matched, and nothing extra for other matches", async () => {
+    renderAt("/events");
+    const search = await screen.findByRole("searchbox", { name: "Search past events" });
+    for (const value of ["robin", "maps of"]) {
+      fireEvent.change(search, { target: { value } });
+      const matched = screen.getByRole("list", { name: "Matching talks" });
+      expect(matched).toHaveTextContent("Robin Example · Maps of Moss");
+    }
+    for (const value of ["ade project", "mule", "2026", "volume"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByRole("link", { name: /Volume 41/ })).toBeInTheDocument();
+      expect(screen.queryByRole("list", { name: "Matching talks" })).not.toBeInTheDocument();
+    }
   });
 
   it("shows an event's venue and lineup", async () => {

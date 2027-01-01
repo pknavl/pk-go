@@ -18,6 +18,10 @@ export function formatDate(value: string, options?: Intl.DateTimeFormatOptions):
 
 export const eventYear = (value: string) => formatDate(value, { weekday: undefined }).slice(-4);
 
+/** " w/ The Collider", or nothing for a night put on alone. */
+export const withCollaborators = (collaborators: string[] = []) =>
+  collaborators.length > 0 ? ` w/ ${collaborators.join(", ")}` : "";
+
 /** "18:00" as "6:00 PM". Anything else is shown as written. */
 export function formatTime(value: string): string {
   const match = /^(\d{1,2}):(\d{2})$/.exec(value);

@@ -615,6 +615,29 @@ async function erasePosters(
 }
 const MAX_RSVP_NOTE = 500;
 
+const MAX_COLLABORATORS = 10;
+const MAX_COLLABORATOR_NAME = 100;
+
+function parseCollaborators(value: unknown): string[] {
+  const names = optionalArrayOfStrings(value, "collaborators") ?? [];
+  const unique = new Map(
+    names
+      .map((name) => name.trim())
+      .filter(Boolean)
+      .map((name) => [name.toLowerCase(), name])
+  );
+  if (
+    unique.size > MAX_COLLABORATORS ||
+    [...unique.values()].some((name) => name.length > MAX_COLLABORATOR_NAME)
+  ) {
+    throw badRequest(
+      "VALIDATION_FAILED",
+      `Give at most ${MAX_COLLABORATORS} collaborators, each up to ${MAX_COLLABORATOR_NAME} characters`
+    );
+  }
+  return [...unique.values()];
+}
+
 function parsePosters(value: unknown): EventPoster[] {
   if (!Array.isArray(value) || value.length > MAX_POSTERS) {
     throw badRequest(
@@ -2770,6 +2793,7 @@ export function createAppService(
         facebookEventId: optionalString(payload.facebookEventId, "facebookEventId"),
         mailchimpCampaignId: optionalString(payload.mailchimpCampaignId, "mailchimpCampaignId"),
         posterAssetIds: optionalArrayOfStrings(payload.posterAssetIds, "posterAssetIds"),
+        collaborators: parseCollaborators(payload.collaborators),
         publicDescription: description(payload.publicDescription),
         posterImageUrl: optionalString(payload.posterImageUrl, "posterImageUrl"),
         ticketUrl: optionalString(payload.ticketUrl, "ticketUrl"),
@@ -2864,6 +2888,10 @@ export function createAppService(
           optionalString(payload.mailchimpCampaignId, "mailchimpCampaignId") ??
           current.mailchimpCampaignId,
         posters: posters ?? current.posters,
+        collaborators:
+          payload.collaborators === undefined
+            ? current.collaborators
+            : parseCollaborators(payload.collaborators),
         posterAssetIds:
           posters?.map((poster) => poster.posterId) ??
           optionalArrayOfStrings(payload.posterAssetIds, "posterAssetIds") ??

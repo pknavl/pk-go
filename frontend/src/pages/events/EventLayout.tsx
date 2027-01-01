@@ -104,6 +104,7 @@ export default function EventLayout() {
                 description={
                   <>
                     {formatDate(event.date)} · {venueName(event.venueName)}
+                    {event.collaborators?.length ? ` · w/ ${event.collaborators.join(", ")}` : ""}
                   </>
                 }
               >

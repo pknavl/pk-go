@@ -31,6 +31,15 @@ export interface PublicEventSummary {
   posterPortraitUrl?: string;
   ticketUrl?: string;
   status: string;
+  collaborators?: string[];
+  /** Who presented a past night, for searching the list of events. */
+  talks?: PublicTalk[];
+}
+
+export interface PublicTalk {
+  /** More than one for a talk given together. */
+  presenters: string[];
+  title?: string;
 }
 
 export interface PublicPresenter {
@@ -97,7 +106,8 @@ function toSummary(event: EventRecord, venues: VenueRecord[]): PublicEventSummar
     posterImageUrl: event.posterImageUrl,
     posterPortraitUrl: portrait?.webUrl ?? portrait?.url,
     ticketUrl: event.ticketUrl,
-    status: event.status
+    status: event.status,
+    collaborators: event.collaborators
   };
 }
 
@@ -130,6 +140,35 @@ function toPublicOrganizer(user: User): PublicOrganizer {
   };
 }
 
+function publicName(presenter: PresenterOnEvent, user: User | undefined): string | undefined {
+  return presenter.programDisplayName?.trim() || user?.displayName;
+}
+
+const orderOf = (presenter: PresenterOnEvent) => presenter.orderIndex ?? "999";
+
+function talksOf(
+  presenters: PresenterOnEvent[],
+  usersById: Map<string, User>,
+  presentations: Presentation[]
+): PublicTalk[] {
+  const titles = new Map(presentations.map((entry) => [entry.presentationId, entry.title]));
+  const talks = new Map<string, PublicTalk>();
+  const listed = presenters
+    .filter(isListed)
+    .sort((left, right) => orderOf(left).localeCompare(orderOf(right)));
+  for (const presenter of listed) {
+    const name = publicName(presenter, usersById.get(presenter.userId));
+    if (!name) {
+      continue;
+    }
+    const id = presentationIdFor(presenter);
+    const talk = talks.get(id) ?? { presenters: [], title: titles.get(id) };
+    talk.presenters.push(name);
+    talks.set(id, talk);
+  }
+  return [...talks.values()];
+}
+
 function toPublicPresenter(
   presenter: PresenterOnEvent,
   user: User | undefined,
@@ -139,7 +178,7 @@ function toPublicPresenter(
     return undefined;
   }
 
-  const displayName = presenter.programDisplayName?.trim() || user?.displayName;
+  const displayName = publicName(presenter, user);
   if (!displayName) {
     return undefined;
   }
@@ -193,9 +232,22 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
         .filter((event) => localDay(event.date) < today)
         .sort((left, right) => right.date.localeCompare(left.date));
 
+      const usersById = new Map(users.map((user) => [user.userId, user]));
+      const [presenters, presentations] = await Promise.all([
+        repository.listAllPresenters(),
+        Promise.all(past.map((event) => repository.listPresentations(event.eventId)))
+      ]);
+
       return {
         upcomingEvents: upcoming.map((event) => toSummary(event, venues)),
-        pastEvents: past.map((event) => toSummary(event, venues)),
+        pastEvents: past.map((event, index) => ({
+          ...toSummary(event, venues),
+          talks: talksOf(
+            presenters.filter((presenter) => presenter.eventId === event.eventId),
+            usersById,
+            presentations[index]!
+          )
+        })),
         organizers: users
           .filter((user) => organizers.has(user.userId) && isCurrent(user))
           .sort((left, right) => left.displayName.localeCompare(right.displayName))
@@ -216,7 +268,7 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
         repository.listVenues()
       ]);
       const usersById = new Map(users.map((user) => [user.userId, user]));
-      // Videos are given out only once the night is over. Titles and descriptions are not published.
+      // Videos are given out only once the night is over. Descriptions are not published.
       const over = localDay(event.date) < localDay(new Date().toISOString());
       const presentationsById = new Map(
         (over ? presentations : []).map((presentation) => [
@@ -226,17 +278,16 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
       );
 
       // Each is listed on their own, next to anyone they present with.
-      const order = (presenter: PresenterOnEvent) => presenter.orderIndex ?? "999";
       const places = new Map<string, string>();
       for (const presenter of presenters.filter(isListed)) {
         const id = presentationIdFor(presenter);
         const place = places.get(id);
-        if (!place || order(presenter) < place) {
-          places.set(id, order(presenter));
+        if (!place || orderOf(presenter) < place) {
+          places.set(id, orderOf(presenter));
         }
       }
       const placeOf = (presenter: PresenterOnEvent) =>
-        `${places.get(presentationIdFor(presenter))}#${presentationIdFor(presenter)}#${order(presenter)}`;
+        `${places.get(presentationIdFor(presenter))}#${presentationIdFor(presenter)}#${orderOf(presenter)}`;
 
       // A talk given together has one video, shown with whoever is listed first.
       const shown = new Set<string>();

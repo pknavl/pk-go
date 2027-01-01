@@ -126,7 +126,7 @@ function createStubRepository(state: {
     async saveVenue() {},
     async deleteVenue() {},
     async listAllPresenters() {
-      return [];
+      return state.presenters ?? [];
     },
     async listEvents() {
       return [...base.events];
@@ -437,6 +437,42 @@ describe("public program details", () => {
     expect(detail?.presenters[0]?.videoId).toBe("abcdefghijk");
     expect(JSON.stringify(detail)).not.toContain("On Moss");
     expect(JSON.stringify(detail)).not.toContain("Internal only");
+  });
+
+  it("lists who presented a past night and what, for searching", async () => {
+    const together = { presentationId: "presentation_both" };
+    const service = createPublicSiteService({
+      ...createStubRepository({
+        events: [
+          makeEvent({
+            programPublishedAt: "2026-01-01T00:00:00.000Z",
+            collaborators: ["The Collider"]
+          })
+        ],
+        presenters: [
+          makePresenter({ ...together, orderIndex: "001" }),
+          makePresenter({ ...together, userId: "user-3", programDisplayName: "Sam Stage" }),
+          makePresenter({ userId: "user-4", hiddenFromProgram: true })
+        ],
+        users: [makeUser(), makeUser({ userId: "user-4", displayName: "Hidden Person" })]
+      }),
+      listPresentations: async () => [
+        {
+          presentationId: "presentation_both",
+          eventId: "event-1",
+          title: "On Moss",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z"
+        }
+      ]
+    });
+
+    const { pastEvents } = await service.getSite("2027-01-01T12:00:00.000Z");
+
+    expect(pastEvents[0]?.collaborators).toEqual(["The Collider"]);
+    expect(pastEvents[0]?.talks).toEqual([
+      { presenters: [makeUser().displayName, "Sam Stage"], title: "On Moss" }
+    ]);
   });
 
   it("keeps videos back until the night is over", async () => {

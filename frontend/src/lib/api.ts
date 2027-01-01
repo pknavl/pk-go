@@ -114,6 +114,7 @@ export interface EventRecord {
   volumeNumber?: number;
   date: string;
   venueName: string;
+  collaborators?: string[];
   doorsTime?: string;
   eventStartTime?: string;
   eventEndTime?: string;
