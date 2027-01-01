@@ -1570,6 +1570,26 @@ describe("app service MVP flows", () => {
     ).resolves.toMatchObject({ ok: true });
   });
 
+  it("lets an organizer clear a contact's bio and pronouns", async () => {
+    const person = makeUser({
+      userId: "user-late",
+      email: "late@example.org",
+      bio: "<p>Old</p>",
+      pronouns: "they/them"
+    });
+    const repository = createMemoryRepository({
+      users: new Map([[person.userId, { ...person, status: "contact" }]])
+    });
+    const service = createAppService(repository, undefined, createIdentityStub());
+
+    await service.patchUser(makeContext(), person.userId, { bio: "", pronouns: "" });
+
+    const saved = await repository.findUserById(person.userId);
+    expect(saved?.bio).toBeUndefined();
+    expect(saved?.pronouns).toBeUndefined();
+    expect(saved?.email).toBe("late@example.org");
+  });
+
   it("takes a new email only from a verified token and only when it is free", async () => {
     const actor = makeUser({ userId: "user-me", email: "me@example.org" });
     const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });

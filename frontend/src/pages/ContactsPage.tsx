@@ -10,6 +10,7 @@ import {
 } from "../components/catalyst/dropdown";
 import { Field, Label } from "../components/catalyst/fieldset";
 import { Input } from "../components/catalyst/input";
+import { Select } from "../components/catalyst/select";
 import {
   Table,
   TableBody,
@@ -20,12 +21,35 @@ import {
 } from "../components/catalyst/table";
 import { DeletePersonDialog } from "../components/DeletePersonDialog";
 import { ShowArchived } from "../components/ShowArchived";
-import { EmptyState, Icon, Loaded, PageHeader, StatusBadge } from "../components/ui";
+import {
+  EmptyState,
+  Icon,
+  Loaded,
+  PageHeader,
+  Sort,
+  SortHeader,
+  StatusBadge
+} from "../components/ui";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
 import { useResource } from "../hooks/useResource";
 import { archiveUser, ContactEntry, deleteUser, listContacts, unarchiveUser } from "../lib/api";
+import { formatPhone } from "../lib/contact";
 import { hasPresented, historySummary } from "../lib/history";
+
+/** The ways to narrow the list by what someone has done. */
+const histories = {
+  all: { label: "Any history", matches: () => true },
+  none: { label: "No history", matches: (history: ContactEntry["history"]) => !history.length },
+  unpresented: {
+    label: "Never presented",
+    matches: (history: ContactEntry["history"]) => !hasPresented(history)
+  },
+  presented: { label: "Has presented", matches: hasPresented }
+};
+
+/** When they were last on an event, blank if never. */
+const lastOn = (contact: ContactEntry) => contact.history.at(-1)?.eventDate ?? "";
 
 export default function ContactsPage() {
   const { api, access } = useSignedIn();
@@ -34,6 +58,8 @@ export default function ContactsPage() {
   const resource = useResource(() => listContacts(api));
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [history, setHistory] = useState<keyof typeof histories>("all");
+  const [sort, setSort] = useState<Sort<"name" | "history">>({ key: "name", direction: "asc" });
   const query = search.trim().toLowerCase();
 
   const change = (action: () => Promise<string>) =>
@@ -84,18 +110,38 @@ export default function ContactsPage() {
   return (
     <>
       <PageHeader title="Contacts" description="Everyone on record, with or without an account" />
-      <Field className="mb-4 max-w-md">
-        <Label>Search</Label>
-        <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
-      </Field>
+      <div className="mb-4 flex flex-wrap gap-4">
+        <Field className="w-full max-w-md">
+          <Label>Search</Label>
+          <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </Field>
+        <Field className="w-full max-w-56">
+          <Label>History</Label>
+          <Select value={history} onChange={(e) => setHistory(e.target.value as typeof history)}>
+            {Object.entries(histories).map(([value, { label }]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
       <ShowArchived checked={showArchived} onChange={setShowArchived} />
       <Loaded resource={resource}>
         {({ contacts }) => {
-          const shown = contacts.filter(
-            (contact) =>
-              (showArchived || !contact.archivedAt) &&
-              `${contact.name} ${contact.email ?? ""}`.toLowerCase().includes(query)
-          );
+          const shown = contacts
+            .filter(
+              (contact) =>
+                (showArchived || !contact.archivedAt) &&
+                histories[history].matches(contact.history) &&
+                `${contact.name} ${contact.email ?? ""}`.toLowerCase().includes(query)
+            )
+            .sort((left, right) => {
+              const order =
+                (sort.key === "history" ? lastOn(left).localeCompare(lastOn(right)) : 0) ||
+                left.name.localeCompare(right.name);
+              return sort.direction === "asc" ? order : -order;
+            });
 
           return shown.length === 0 ? (
             <EmptyState icon={faAddressBook}>No contacts match.</EmptyState>
@@ -103,10 +149,14 @@ export default function ContactsPage() {
             <Table>
               <TableHead>
                 <TableRow>
-                  <TableHeader>Name</TableHeader>
+                  <SortHeader column="name" sort={sort} onSort={setSort}>
+                    Name
+                  </SortHeader>
                   <TableHeader>Email</TableHeader>
                   <TableHeader>Phone</TableHeader>
-                  <TableHeader>History</TableHeader>
+                  <SortHeader column="history" sort={sort} onSort={setSort}>
+                    History
+                  </SortHeader>
                   <TableHeader>Account</TableHeader>
                   <TableHeader>
                     <span className="sr-only">Actions</span>
@@ -131,7 +181,7 @@ export default function ContactsPage() {
                       </div>
                     </TableCell>
                     <TableCell className="text-zinc-500">{contact.email ?? "—"}</TableCell>
-                    <TableCell>{contact.phone ?? "—"}</TableCell>
+                    <TableCell>{contact.phone ? formatPhone(contact.phone) : "—"}</TableCell>
                     <TableCell className="whitespace-normal">
                       {historySummary(contact.history)}
                     </TableCell>

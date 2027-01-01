@@ -1137,6 +1137,27 @@ export function createProfilePhotoUpload(input: {
   });
 }
 
+/** Saves what an organizer changed about someone. Anything left out stays as it was. */
+export function updateUser(input: {
+  baseUrl: string;
+  token: string;
+  userId: string;
+  body: Partial<Pick<UserRecord, "displayName" | "email" | "phone" | "pronouns" | "bio">>;
+}) {
+  return request<{
+    ok: true;
+    user?: UserRecord;
+    signInUpdated?: boolean;
+    previousAddressNotified?: boolean;
+  }>({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: `/v1/users/${input.userId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
 export function changeUserEmail(input: {
   baseUrl: string;
   token: string;
