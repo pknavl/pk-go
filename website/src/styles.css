@@ -8,15 +8,6 @@ body {
   @apply bg-stone-50 text-zinc-950 antialiased dark:bg-zinc-950 dark:text-white;
 }
 
-/* The 20-second tick of a slide, run once per segment of the bar in the hero. */
-@keyframes slide-tick {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
 
 /* The text of the fixed pages, and the bios people write. */
 .rich-text {

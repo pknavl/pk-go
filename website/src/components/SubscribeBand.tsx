@@ -7,7 +7,7 @@ export function SubscribeBand() {
     <section className="bg-yellow-400 text-zinc-950">
       <Container className="flex flex-col items-start justify-between gap-6 py-12 md:flex-row md:items-center">
         <div>
-          <h2 className="text-2xl font-black tracking-tight">Don't miss the next night</h2>
+          <h2 className="text-2xl font-black tracking-tight">Don't miss the next event</h2>
           <p className="mt-1">
             A few emails a year: lineups, tickets and calls for presenters. Nothing else.
           </p>
