@@ -128,14 +128,6 @@ function createRepository(users: User[]): AppRepository {
     async listComments() {
       return [] as CommentRecord[];
     },
-    async listSponsors() {
-      return [];
-    },
-    async findSponsorById() {
-      return undefined;
-    },
-    async saveSponsor() {},
-    async deleteSponsor() {},
     async findRedirects() {
       return undefined;
     },

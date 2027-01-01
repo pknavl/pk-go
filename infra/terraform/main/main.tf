@@ -192,7 +192,7 @@ resource "aws_s3_bucket_public_access_block" "presenter_uploads" {
   restrict_public_buckets = false
 }
 
-# Only objects under public/ (headshots, posters, sponsor logos, page images)
+# Only objects under public/ (headshots, posters, page images)
 # are anonymously readable. Private objects (receipts, presentation files)
 # live under private/ and are served via short-lived presigned GET URLs from
 # the app API.

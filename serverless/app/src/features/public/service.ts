@@ -4,7 +4,6 @@ import type {
   EventRecord,
   Presentation,
   PresenterOnEvent,
-  SponsorRecord,
   User,
   VenueRecord
 } from "../domain/types";
@@ -45,14 +44,6 @@ export interface PublicEventDetail extends PublicEventSummary {
   presenters: PublicPresenter[];
 }
 
-export interface PublicSponsor {
-  name: string;
-  tier?: string;
-  url?: string;
-  logoUrl?: string;
-  blurb?: string;
-}
-
 export interface PublicOrganizer {
   displayName: string;
   bio?: string;
@@ -62,7 +53,6 @@ export interface PublicOrganizer {
 export interface PublicSitePayload {
   upcomingEvents: PublicEventSummary[];
   pastEvents: PublicEventSummary[];
-  sponsors: PublicSponsor[];
   organizers: PublicOrganizer[];
 }
 
@@ -104,16 +94,6 @@ function toSummary(event: EventRecord, venues: VenueRecord[]): PublicEventSummar
     posterPortraitUrl: event.posters?.find((poster) => poster.slot === "portrait")?.url,
     ticketUrl: event.ticketUrl,
     status: event.status
-  };
-}
-
-function toPublicSponsor(sponsor: SponsorRecord): PublicSponsor {
-  return {
-    name: sponsor.name,
-    tier: sponsor.tier,
-    url: sponsor.url,
-    logoUrl: sponsor.logoUrl,
-    blurb: sponsor.blurb
   };
 }
 
@@ -172,10 +152,9 @@ function toPublicPresenter(
 export function createPublicSiteService(repository: AppRepository): PublicSiteService {
   return {
     async getSite(now = new Date().toISOString()) {
-      const [events, venues, sponsors, users, grants] = await Promise.all([
+      const [events, venues, users, grants] = await Promise.all([
         repository.listEvents(),
         repository.listVenues(),
-        repository.listSponsors(),
         repository.listUsers(),
         repository.listAllGrants()
       ]);
@@ -193,14 +172,6 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
       return {
         upcomingEvents: upcoming.map((event) => toSummary(event, venues)),
         pastEvents: past.map((event) => toSummary(event, venues)),
-        sponsors: sponsors
-          .filter((sponsor) => sponsor.active)
-          .sort(
-            (left, right) =>
-              (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999") ||
-              left.name.localeCompare(right.name)
-          )
-          .map(toPublicSponsor),
         organizers: users
           .filter((user) => organizers.has(user.userId) && isCurrent(user))
           .sort((left, right) => left.displayName.localeCompare(right.displayName))

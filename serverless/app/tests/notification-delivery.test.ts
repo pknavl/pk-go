@@ -156,14 +156,6 @@ function createRepository(state: State): AppRepository {
     async listComments() {
       return [];
     },
-    async listSponsors() {
-      return [];
-    },
-    async findSponsorById() {
-      return undefined;
-    },
-    async saveSponsor() {},
-    async deleteSponsor() {},
     async findRedirects() {
       return undefined;
     },

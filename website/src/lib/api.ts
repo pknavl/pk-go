@@ -30,14 +30,6 @@ export interface PublicEventDetail extends PublicEventSummary {
   presenters: PublicPresenter[];
 }
 
-export interface PublicSponsor {
-  name: string;
-  tier?: string;
-  url?: string;
-  logoUrl?: string;
-  blurb?: string;
-}
-
 export interface PublicOrganizer {
   displayName: string;
   bio?: string;
@@ -47,7 +39,6 @@ export interface PublicOrganizer {
 export interface PublicSitePayload {
   upcomingEvents: PublicEventSummary[];
   pastEvents: PublicEventSummary[];
-  sponsors: PublicSponsor[];
   organizers: PublicOrganizer[];
 }
 

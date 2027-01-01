@@ -78,10 +78,6 @@ export function expenseKey(expenseId: string) {
   return { PK: `EXPENSE#${expenseId}`, SK: "META" };
 }
 
-export function sponsorKey(sponsorId: string) {
-  return { PK: `SPONSOR#${sponsorId}`, SK: "META" };
-}
-
 export function venueKey(venueId: string) {
   return { PK: `VENUE#${venueId}`, SK: "META" };
 }

@@ -56,7 +56,6 @@ describe("upload asset visibility", () => {
   it("classifies marketing assets as public and files as private", () => {
     expect(isPublicAssetKind("headshot")).toBe(true);
     expect(isPublicAssetKind("poster")).toBe(true);
-    expect(isPublicAssetKind("sponsorLogo")).toBe(true);
     expect(isPublicAssetKind("presentation")).toBe(false);
     expect(isPublicAssetKind("receipt")).toBe(false);
   });
@@ -77,9 +76,7 @@ describe("upload asset visibility", () => {
     });
     expect(parsePrivateAssetKey("public/presenter-assets/e/u/headshot/1-x.png")).toBeUndefined();
     expect(parsePrivateAssetKey("private/other/e/u/receipt/1-x.pdf")).toBeUndefined();
-    expect(
-      parsePrivateAssetKey("private/presenter-assets/e/u/headshot/1-x.png")
-    ).toBeUndefined();
+    expect(parsePrivateAssetKey("private/presenter-assets/e/u/headshot/1-x.png")).toBeUndefined();
   });
 
   it("restricts receipts to organizers", () => {
@@ -87,9 +84,9 @@ describe("upload asset visibility", () => {
     expect(() =>
       assertPrivateAssetAccess(makeContext({ userId: "user-org", organizer: true }), parts)
     ).not.toThrow();
-    expect(() =>
-      assertPrivateAssetAccess(makeContext({ userId: "user-org" }), parts)
-    ).toThrowError(/organizer/i);
+    expect(() => assertPrivateAssetAccess(makeContext({ userId: "user-org" }), parts)).toThrowError(
+      /organizer/i
+    );
   });
 
   it("lets presenters access only their own presentation files", () => {

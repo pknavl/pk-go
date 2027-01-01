@@ -19,7 +19,6 @@ import type {
   PresenterOnEvent,
   SessionRecord,
   RedirectsRecord,
-  SponsorRecord,
   TaskRecord,
   User,
   VenueRecord
@@ -36,7 +35,6 @@ interface MemoryState {
   notifications: Map<string, NotificationDelivery[]>;
   comments: Map<string, CommentRecord[]>;
   audits: Map<string, AuditEntry[]>;
-  sponsors: Map<string, SponsorRecord>;
   redirects?: RedirectsRecord;
 }
 
@@ -140,7 +138,6 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     notifications: seed?.notifications ?? new Map(),
     comments: seed?.comments ?? new Map(),
     audits: seed?.audits ?? new Map(),
-    sponsors: seed?.sponsors ?? new Map(),
     redirects: seed?.redirects
   };
 
@@ -358,18 +355,6 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     },
     async listComments(targetPk) {
       return [...(state.comments.get(targetPk) ?? [])];
-    },
-    async listSponsors() {
-      return [...state.sponsors.values()];
-    },
-    async findSponsorById(sponsorId) {
-      return state.sponsors.get(sponsorId);
-    },
-    async saveSponsor(sponsor) {
-      state.sponsors.set(sponsor.sponsorId, sponsor);
-    },
-    async deleteSponsor(sponsorId) {
-      state.sponsors.delete(sponsorId);
     },
     async findRedirects() {
       return state.redirects;
@@ -1560,7 +1545,7 @@ describe("app service MVP flows", () => {
     expect(close).toHaveBeenCalledWith(target.userId);
   });
 
-  it("manages sponsors and site pages for the public site", async () => {
+  it("saves redirects for the public site", async () => {
     const organizer = makeUser();
     const repository = createMemoryRepository({
       users: new Map([[organizer.userId, organizer]])
@@ -1568,28 +1553,12 @@ describe("app service MVP flows", () => {
     const service = createAppService(repository);
     const context = makeContext({ actor: organizer });
 
-    const created = await service.createSponsor(context, {
-      name: "Grey Eagle",
-      tier: "venue",
-      url: "https://thegreyeagle.com"
-    });
-    expect(created.sponsor.active).toBe(true);
-
-    const patched = await service.patchSponsor(context, created.sponsor.sponsorId, {
-      active: false
-    });
-    expect(patched.sponsor.active).toBe(false);
-
     const mappings = "/apply -> https://forms.example.org/present 301";
     await expect(service.putRedirects(context, { mappings })).resolves.toMatchObject({ count: 1 });
     await expect(service.putRedirects(context, { mappings: "nonsense" })).rejects.toMatchObject({
       statusCode: 400
     });
     await expect(service.getRedirects(context)).resolves.toMatchObject({ mappings });
-
-    await service.deleteSponsor(context, created.sponsor.sponsorId);
-    const sponsors = await service.listSponsors(context);
-    expect(sponsors.sponsors).toHaveLength(0);
   });
 
   it("toggles program publishing through patchEvent", async () => {

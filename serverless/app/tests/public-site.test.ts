@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPublicSiteService } from "../src/features/public/service";
 import type { AppRepository } from "../src/features/data/repository";
-import type {
-  EventRecord,
-  PresenterOnEvent,
-  Grant,
-  SponsorRecord,
-  User
-} from "../src/features/domain/types";
+import type { EventRecord, PresenterOnEvent, Grant, User } from "../src/features/domain/types";
 
 function makeEvent(overrides: Partial<EventRecord> = {}): EventRecord {
   return {
@@ -54,14 +48,12 @@ function createStubRepository(state: {
   events?: EventRecord[];
   presenters?: PresenterOnEvent[];
   users?: User[];
-  sponsors?: SponsorRecord[];
   grants?: Grant[];
 }): AppRepository {
   const base = {
     events: state.events ?? [],
     presenters: state.presenters ?? [],
     users: state.users ?? [],
-    sponsors: state.sponsors ?? [],
     grants: state.grants ?? []
   };
 
@@ -168,14 +160,6 @@ function createStubRepository(state: {
       return [];
     },
     async saveNotification() {},
-    async listSponsors() {
-      return [...base.sponsors];
-    },
-    async findSponsorById(sponsorId) {
-      return base.sponsors.find((sponsor) => sponsor.sponsorId === sponsorId);
-    },
-    async saveSponsor() {},
-    async deleteSponsor() {},
     async findRedirects() {
       return undefined;
     },
@@ -215,24 +199,6 @@ describe("public site service", () => {
           programPublishedAt: "2026-01-01T00:00:00.000Z",
           status: "cancelled"
         })
-      ],
-      sponsors: [
-        {
-          sponsorId: "sponsor-1",
-          name: "Active Sponsor",
-          active: true,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          createdBy: "user-1",
-          updatedAt: "2026-01-01T00:00:00.000Z"
-        },
-        {
-          sponsorId: "sponsor-2",
-          name: "Inactive Sponsor",
-          active: false,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          createdBy: "user-1",
-          updatedAt: "2026-01-01T00:00:00.000Z"
-        }
       ]
     });
 
@@ -241,7 +207,6 @@ describe("public site service", () => {
 
     expect(site.upcomingEvents.map((event) => event.slug)).toEqual(["v42"]);
     expect(site.pastEvents.map((event) => event.slug)).toEqual(["v40"]);
-    expect(site.sponsors.map((sponsor) => sponsor.name)).toEqual(["Active Sponsor"]);
   });
 
   it("returns published event details with confirmed in-program presenters in order", async () => {
@@ -405,29 +370,6 @@ describe("public program details", () => {
 
     expect(detail?.presenters).toHaveLength(1);
     expect(JSON.stringify(detail)).not.toContain("abcdefghijk");
-  });
-
-  it("lists sponsors in their display order", async () => {
-    const sponsor = (name: string, orderIndex?: string): SponsorRecord => ({
-      sponsorId: name,
-      name,
-      orderIndex,
-      active: true,
-      createdAt: published,
-      createdBy: "user-1",
-      updatedAt: published
-    });
-    const service = createPublicSiteService(
-      createStubRepository({
-        sponsors: [sponsor("Unordered"), sponsor("Second", "002"), sponsor("First", "001")]
-      })
-    );
-
-    expect((await service.getSite()).sponsors.map((entry) => entry.name)).toEqual([
-      "First",
-      "Second",
-      "Unordered"
-    ]);
   });
 });
 

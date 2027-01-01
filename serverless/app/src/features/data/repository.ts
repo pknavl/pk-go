@@ -22,7 +22,6 @@ import {
   presenterKey,
   sessionKey,
   redirectsKey,
-  sponsorKey,
   taskKey,
   taskLookupKey,
   venueKey,
@@ -42,7 +41,6 @@ import type {
   PresenterOnEvent,
   SessionRecord,
   RedirectsRecord,
-  SponsorRecord,
   TaskRecord,
   User,
   VenueRecord
@@ -207,10 +205,6 @@ export interface AppRepository {
   listNotificationsForUser(userId: string): Promise<NotificationDelivery[]>;
   listQueuedNotifications(): Promise<NotificationDelivery[]>;
   saveNotification(notification: NotificationDelivery): Promise<void>;
-  listSponsors(): Promise<SponsorRecord[]>;
-  findSponsorById(sponsorId: string): Promise<SponsorRecord | undefined>;
-  saveSponsor(sponsor: SponsorRecord): Promise<void>;
-  deleteSponsor(sponsorId: string): Promise<void>;
   findRedirects(): Promise<RedirectsRecord | undefined>;
   saveRedirects(redirects: RedirectsRecord): Promise<void>;
   listComments(targetPk: string): Promise<CommentRecord[]>;
@@ -643,41 +637,6 @@ class DynamoAppRepository implements AppRepository {
     return items
       .filter((item) => item.entityType === "PresenterOnEvent")
       .map((item) => item.data as PresenterOnEvent);
-  }
-
-  async listSponsors(): Promise<SponsorRecord[]> {
-    const items = await scanAll();
-    return items
-      .filter((item) => item.entityType === "Sponsor")
-      .map((item) => item.data as SponsorRecord)
-      .sort((left, right) => {
-        const orderCompare = (left.orderIndex ?? "999").localeCompare(right.orderIndex ?? "999");
-        return orderCompare !== 0 ? orderCompare : left.name.localeCompare(right.name);
-      });
-  }
-
-  async findSponsorById(sponsorId: string): Promise<SponsorRecord | undefined> {
-    const key = sponsorKey(sponsorId);
-    return decodeData<SponsorRecord>(await getTableItem(key.PK, key.SK));
-  }
-
-  async saveSponsor(sponsor: SponsorRecord): Promise<void> {
-    const key = sponsorKey(sponsor.sponsorId);
-    await putTableItem({
-      PK: key.PK,
-      SK: key.SK,
-      entityType: "Sponsor",
-      data: sponsor,
-      sponsorId: sponsor.sponsorId,
-      active: sponsor.active,
-      GSI3PK: `COLLECTION#SPONSOR#${sponsor.active ? "active" : "inactive"}`,
-      GSI3SK: isoDateSortValue(sponsor.createdAt, sponsor.sponsorId)
-    });
-  }
-
-  async deleteSponsor(sponsorId: string): Promise<void> {
-    const key = sponsorKey(sponsorId);
-    await deleteTableItem(key.PK, key.SK);
   }
 
   async findRedirects(): Promise<RedirectsRecord | undefined> {

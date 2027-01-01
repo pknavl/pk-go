@@ -567,25 +567,6 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
-    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "sponsors") {
-      if (method === "GET") {
-        return ok(await service.listSponsors(context));
-      }
-      if (method === "POST") {
-        return created(await service.createSponsor(context, body));
-      }
-    }
-
-    if (segments.length === 3 && segments[0] === "v1" && segments[1] === "sponsors") {
-      const sponsorId = segments[2]!;
-      if (method === "PATCH") {
-        return ok(await service.patchSponsor(context, sponsorId, body));
-      }
-      if (method === "DELETE") {
-        return ok(await service.deleteSponsor(context, sponsorId));
-      }
-    }
-
     if (segments.length === 2 && segments[0] === "v1" && segments[1] === "redirects") {
       if (method === "GET") {
         return ok(await service.getRedirects(context));
@@ -714,13 +695,7 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
         const fileName = payload.fileName;
         const contentType = payload.contentType;
 
-        const validKinds = [
-          "headshot",
-          "presentation",
-          "receipt",
-          "poster",
-          "sponsorLogo"
-        ] as const;
+        const validKinds = ["headshot", "presentation", "receipt", "poster"] as const;
 
         if (
           !validKinds.includes(assetKind as (typeof validKinds)[number]) ||

@@ -1,8 +1,4 @@
 import { Button } from "../components/catalyst/button";
-import { SectionHeading } from "../components/Container";
-import type { PublicSponsor } from "../lib/api";
-import { safeUrl } from "../lib/format";
-import { useSite } from "../site";
 import { ContentPage } from "../components/ContentPage";
 
 const tiers = [
@@ -63,48 +59,7 @@ function Tiers() {
   );
 }
 
-/** Tailwind UI "logo cards" grid list. */
-function SponsorCard({ sponsor }: { sponsor: PublicSponsor }) {
-  const url = safeUrl(sponsor.url);
-
-  return (
-    <li className="flex flex-col overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-950/10 dark:bg-zinc-900 dark:ring-white/10">
-      {sponsor.logoUrl ? (
-        <div className="bg-white p-6">
-          <img
-            src={sponsor.logoUrl}
-            alt={`${sponsor.name} logo`}
-            loading="lazy"
-            className="h-28 w-full object-contain"
-          />
-        </div>
-      ) : null}
-      <div className="flex-1 border-t border-zinc-950/5 p-6 dark:border-white/10">
-        <h3 className="text-lg font-bold">
-          {url ? (
-            <a href={url} target="_blank" rel="noreferrer" className="hover:underline">
-              {sponsor.name}
-            </a>
-          ) : (
-            sponsor.name
-          )}
-        </h3>
-        {sponsor.tier ? (
-          <p className="text-sm font-semibold text-yellow-700 dark:text-yellow-400">
-            {sponsor.tier}
-          </p>
-        ) : null}
-        {sponsor.blurb ? (
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{sponsor.blurb}</p>
-        ) : null}
-      </div>
-    </li>
-  );
-}
-
 export default function SponsorsPage() {
-  const { sponsors } = useSite();
-
   return (
     <ContentPage
       eyebrow="Sponsors"
@@ -116,18 +71,6 @@ export default function SponsorsPage() {
           <Button color="yellow" className="mt-8" href="mailto:talk@pechakuchaavl.org">
             I want to sponsor
           </Button>
-          <section className="mt-16">
-            <SectionHeading title="Current sponsors" />
-            {sponsors.length > 0 ? (
-              <ul role="list" className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {sponsors.map((sponsor) => (
-                  <SponsorCard key={sponsor.name} sponsor={sponsor} />
-                ))}
-              </ul>
-            ) : (
-              <p className="text-zinc-500">Sponsor list coming soon.</p>
-            )}
-          </section>
         </>
       }
     >

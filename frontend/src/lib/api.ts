@@ -265,7 +265,7 @@ export interface UserAccountRecord {
 }
 
 export interface PresenterAssetUploadRecord {
-  assetKind: "headshot" | "presentation" | "receipt" | "poster" | "sponsorLogo";
+  assetKind: "headshot" | "presentation" | "receipt" | "poster";
   assetKey: string;
   assetUrl: string;
   uploadUrl: string;
