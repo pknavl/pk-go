@@ -48,6 +48,10 @@ presenter history), while reads currently use partition queries and a full
 scan. Because the attributes are written up front, indexes can be attached
 later without a backfill.
 
+## Production DynamoDB point-in-time recovery
+
+The same template turns on point-in-time recovery for the app-data table in `prod` only, so it can be restored to any moment within the recovery window (35 days). A restore makes a new table; moving its data back, or pointing the stack at it, is a separate, reviewed step.
+
 **The Cognito `user` group is replaced, not renamed.** Terraform destroys the legacy `user` group and creates app-aligned groups such as `admin`, `organizer`, `presenter`, `emcee`, and `volunteer`. Memberships in the legacy group are lost. Cognito group membership is not the app authorization source of truth; app permissions come from DynamoDB `Grant` records. Re-provision invited users and app grants through the application procedures after deployment. `scripts/create-cognito-users.sh` is only a legacy generator-demo helper and does not create app `User` or `Grant` records.
 
 **The Cognito pool runs on the Essentials feature plan.** `user_pool_tier` is
