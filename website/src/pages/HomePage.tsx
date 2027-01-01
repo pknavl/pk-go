@@ -3,7 +3,6 @@ import { Button } from "../components/catalyst/button";
 import { Container, SectionHeading } from "../components/Container";
 import { EventGrid } from "../components/EventCard";
 import { Poster } from "../components/Poster";
-import { SlideBar } from "../components/SlideBar";
 import { useTitle } from "../hooks/useTitle";
 import { getSubscribeUrl, type PublicEventSummary } from "../lib/api";
 import { formatDate, formatTime, safeUrl } from "../lib/format";
@@ -49,7 +48,7 @@ function NextNight({ event }: { event: PublicEventSummary }) {
 const steps = [
   ["20 slides", "Each presenter brings exactly twenty images, and not one more."],
   ["20 seconds", "Slides advance on their own. No clicker, no going back."],
-  ["6 minutes 40", "Then it's the next person's turn: a new story, a new world."]
+  ["6 minutes 40 seconds", "Then the next presenter steps up with a story of their own."]
 ];
 
 export default function HomePage() {
@@ -61,14 +60,14 @@ export default function HomePage() {
     <>
       <section className="bg-zinc-950 pb-16 text-white sm:pb-24">
         <Container>
-          <SlideBar />
           <div className="py-16 sm:py-24">
             <h1 className="max-w-4xl text-5xl font-black tracking-tighter text-balance sm:text-7xl">
               Asheville, show and tell for grown-ups.
             </h1>
             <p className="mt-6 max-w-2xl text-lg text-zinc-300">
               PechaKucha Night is where artists, makers, thinkers and neighbors share what they
-              love: 20 slides, 20 seconds each.
+              love in the beautifully simple PechaKucha format: twenty slides shown for twenty seconds
+              each.
             </p>
           </div>
           {next ? (
@@ -109,10 +108,10 @@ export default function HomePage() {
               </Link>
             }
           />
-          <dl className="grid gap-8 sm:grid-cols-3">
+          <dl className="grid gap-8 lg:grid-cols-3">
             {steps.map(([term, detail]) => (
               <div key={term} className="border-l-4 border-yellow-400 pl-4">
-                <dt className="text-3xl font-black tracking-tight">{term}</dt>
+                <dt className="text-3xl font-black tracking-tight lg:text-2xl xl:text-3xl">{term}</dt>
                 <dd className="mt-2 text-zinc-600 dark:text-zinc-400">{detail}</dd>
               </div>
             ))}
@@ -136,7 +135,7 @@ export default function HomePage() {
         <section className="rounded-3xl bg-zinc-900 px-6 py-12 text-white sm:px-12 dark:ring-1 dark:ring-white/10">
           <h2 className="text-3xl font-black tracking-tight">You have a PechaKucha in you</h2>
           <p className="mt-3 max-w-2xl text-zinc-300">
-            A project, an obsession, a trip, a strange collection: if you love it, we want to see
+            A project, an obsession, a strange collection: if you love it, we want to see
             it. No speaking experience needed.
           </p>
           <Button color="yellow" className="mt-6" href="/be-a-presenter">

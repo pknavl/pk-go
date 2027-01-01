@@ -50,7 +50,7 @@ export function Layout() {
           <Link to="/" className="flex items-center gap-3 font-black tracking-tight">
             <Logo />
             <span>
-              PechaKucha <span className="font-medium text-zinc-400">Asheville</span>
+              PechaKucha Night <span className="font-medium text-zinc-400">Asheville</span>
             </span>
           </Link>
           <nav aria-label="Main" className="hidden gap-1 lg:flex">
@@ -111,7 +111,17 @@ export function Layout() {
       <SubscribeBand />
       <footer className="bg-zinc-950 text-sm text-zinc-400">
         <Container className="flex flex-col gap-4 py-10 md:flex-row md:justify-between">
-          <p>PechaKucha Night Asheville is organized by local volunteers.</p>
+          <p>
+            PechaKucha Night Asheville is{" "}
+            {site?.organizers.length ? (
+              <Link to="/organizers" className="underline hover:text-white">
+                organized by local volunteers
+              </Link>
+            ) : (
+              "organized by local volunteers"
+            )}
+            .
+          </p>
           <p className="flex flex-wrap gap-x-6 gap-y-2">
             {social.map(({ name, href, icon }) => (
               <a
