@@ -1,8 +1,37 @@
 import { ContentPage } from "../components/ContentPage";
 
+function Photo({
+  name,
+  alt,
+  width,
+  height
+}: {
+  name: string;
+  alt: string;
+  width: number;
+  height: number;
+}) {
+  return (
+    <img
+      src={`/images/about/${name}.webp`}
+      alt={alt}
+      width={width}
+      height={height}
+      loading="lazy"
+      className="h-auto w-full"
+    />
+  );
+}
+
 export default function AboutPage() {
   return (
     <ContentPage eyebrow="The format" title="What is PechaKucha?">
+      <Photo
+        name="everyone"
+        alt="A packed room waving from behind a PechaKucha Night Asheville photo frame"
+        width={1200}
+        height={800}
+      />
       <h2>What is PechaKucha 20×20?</h2>
       <p>
         PechaKucha 20×20 is a beautifully simple presentation format where you show 20 images, each
@@ -23,6 +52,20 @@ export default function AboutPage() {
         most creative people for that matter — and they’ll go on forever! Give PowerPoint to anyone
         else and they have the same problem.
       </p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Photo
+          name="ripple"
+          alt="A presenter holding a bowl beside a slide of rippling water"
+          width={950}
+          height={633}
+        />
+        <Photo
+          name="mona-lisa"
+          alt="A presenter and a full house looking at a Mona Lisa holding a cat"
+          width={950}
+          height={633}
+        />
+      </div>
       <h2>What are PechaKucha Nights?</h2>
       <p>
         PechaKucha Nights are informal and fun gatherings where creative people get together and
@@ -48,6 +91,12 @@ export default function AboutPage() {
         PechaKucha Nights have been held in bars, restaurants, clubs, beer gardens, homes, studios,
         universities, churches, prisons (disused), beaches, swimming pools, even a quarry!
       </p>
+      <Photo
+        name="illustrator"
+        alt="An illustrator drawing the night's talks on a large white wall"
+        width={1000}
+        height={667}
+      />
       <h2>Who can present?</h2>
       <p>
         Anyone can present—this is the beauty of PechaKucha Nights. Astrid’s daughter presented when
@@ -63,6 +112,12 @@ export default function AboutPage() {
         people go and see a PechaKucha Night before they ask to present to get a good feel for what
         it’s all about.
       </p>
+      <Photo
+        name="art-talk"
+        alt="A presenter in a red coat beside a bright slide of their artwork"
+        width={1200}
+        height={800}
+      />
       <h2>What makes a good PechaKucha?</h2>
       <p>
         Good PechaKucha presentations are the ones that uncover the unexpected — unexpected talent,
@@ -70,6 +125,12 @@ export default function AboutPage() {
         incredibly personal, some are incredibly funny, but all are very different, and they turn
         each PechaKucha Night into “a box of chocolates.”
       </p>
+      <Photo
+        name="photo-frame"
+        alt="Three guests laughing behind the PechaKucha Night photo frame"
+        width={1600}
+        height={1068}
+      />
       <h2>Who runs PechaKucha Nights?</h2>
       <p>
         Each PechaKucha Night is run by a city organizer. They are more like stewards, who look
