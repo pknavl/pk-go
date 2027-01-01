@@ -20,7 +20,6 @@ import { Textarea } from "../components/catalyst/textarea";
 import {
   FormDialog,
   Icon,
-  InfoDialog,
   Loaded,
   PageHeader,
   Panel,
@@ -29,6 +28,7 @@ import {
 } from "../components/ui";
 import { BioEditor } from "../components/BioEditor";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
+import { PersonPhotoDialog } from "../components/PersonPhotoDialog";
 import { DeletePersonDialog } from "../components/DeletePersonDialog";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
@@ -193,6 +193,8 @@ function UserDetail({ userId }: { userId: string }) {
           access.isAdmin || self || !getAccess({ ok: true, user, grants }).isOrganizer;
         // Your own address is changed, and verified, on your Profile.
         const mayChangeEmail = !self && mayManage && (access.isAdmin || !active);
+        // Your own photo is changed on your Profile.
+        const mayEditPhoto = !self && mayManage;
 
         return (
           <>
@@ -293,14 +295,19 @@ function UserDetail({ userId }: { userId: string }) {
                 }
               >
                 <div className="flex flex-wrap items-start gap-4">
-                  {user.photoUrl ? (
+                  {user.photoUrl || mayEditPhoto ? (
                     <button
                       type="button"
                       className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                      aria-label={`View ${user.displayName}'s photo full size`}
+                      aria-label={`${user.displayName}'s photo`}
                       onClick={() => setShowingPhoto(true)}
                     >
-                      <UserAvatar person={user} src={user.photoUrl} className="size-20 text-2xl" />
+                      <UserAvatar
+                        person={user}
+                        src={user.photoUrl}
+                        gravatar={user.photoUrl ? undefined : gravatarFor(user)}
+                        className="size-20 text-2xl"
+                      />
                     </button>
                   ) : (
                     <UserAvatar
@@ -329,17 +336,22 @@ function UserDetail({ userId }: { userId: string }) {
                 </div>
               </Panel>
 
-              <InfoDialog
-                open={showingPhoto}
-                onClose={() => setShowingPhoto(false)}
-                title={user.displayName}
-              >
-                <img
-                  src={user.photoOriginalUrl ?? user.photoUrl}
-                  alt={`${user.displayName}, full size`}
-                  className="mx-auto max-h-[70vh] max-w-full rounded-lg"
+              {showingPhoto ? (
+                <PersonPhotoDialog
+                  user={user}
+                  api={api}
+                  editable={mayEditPhoto}
+                  busy={busy}
+                  onClose={() => setShowingPhoto(false)}
+                  change={(action) =>
+                    change(async () => {
+                      const message = await action();
+                      await directory.reload();
+                      return message;
+                    })
+                  }
                 />
-              </InfoDialog>
+              ) : null}
 
               <Panel title="History">
                 {history.length === 0 ? (

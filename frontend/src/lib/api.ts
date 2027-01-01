@@ -23,6 +23,8 @@ export interface UserRecord {
   photoUrl?: string;
   photoOriginalUrl?: string;
   photoCrop?: { zoom: number; turns: number; x: number; y: number };
+  /** Pictures an organizer replaced or removed, newest first. */
+  photoHistory?: Pick<UserRecord, "photoUrl" | "photoOriginalUrl" | "photoCrop">[];
   photoRemoved?: boolean;
   pronouns?: string;
   socialLinks?: SocialLinksRecord;
@@ -1127,11 +1129,13 @@ export function createProfilePhotoUpload(input: {
   token: string;
   contentLength: number;
   original?: boolean;
+  /** Whose photo, when not your own. */
+  userId?: string;
 }) {
   return request<{ assetUrl: string; uploadUrl: string; headers: Record<string, string> }>({
     baseUrl: input.baseUrl,
     token: input.token,
-    path: "/v1/me/photo-upload",
+    path: input.userId ? `/v1/users/${input.userId}/photo-upload` : "/v1/me/photo-upload",
     method: "POST",
     body: { contentLength: input.contentLength, original: input.original }
   });
@@ -1142,7 +1146,19 @@ export function updateUser(input: {
   baseUrl: string;
   token: string;
   userId: string;
-  body: Partial<Pick<UserRecord, "displayName" | "email" | "phone" | "pronouns" | "bio">>;
+  body: Partial<
+    Pick<
+      UserRecord,
+      | "displayName"
+      | "email"
+      | "phone"
+      | "pronouns"
+      | "bio"
+      | "photoUrl"
+      | "photoOriginalUrl"
+      | "photoCrop"
+    >
+  >;
 }) {
   return request<{
     ok: true;

@@ -10,7 +10,7 @@ import { Input } from "../components/catalyst/input";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { PhotoEditor } from "../components/PhotoEditor";
 import type { Crop } from "../lib/crop";
-import { resizeImage } from "../lib/images";
+import { ORIGINAL_SIDE, resizeImage } from "../lib/images";
 import { useToast } from "../components/toast";
 import { FormDialog, Icon, PageHeader, Panel } from "../components/ui";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
@@ -20,9 +20,6 @@ import { checkMyEmail, patchMe, syncMyEmail } from "../lib/api";
 import { confirmEmailChange, refreshSession, startEmailChange } from "../lib/auth";
 import { formatPhone, isEmail } from "../lib/contact";
 import { uploadProfilePhoto } from "../lib/uploads";
-
-/** Plenty for a headshot, and well within what can be uploaded. */
-const ORIGINAL_SIDE = 3000;
 
 export default function ProfilePage() {
   const { me, api } = useSignedIn();

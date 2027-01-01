@@ -36,12 +36,15 @@ export async function uploadProfilePhoto(input: {
   token: string;
   photo: Blob;
   original?: boolean;
+  /** Whose photo, when not your own. */
+  userId?: string;
 }) {
   const upload = await createProfilePhotoUpload({
     baseUrl: input.baseUrl,
     token: input.token,
     contentLength: input.photo.size,
-    original: input.original
+    original: input.original,
+    userId: input.userId
   });
   const response = await fetch(upload.uploadUrl, {
     method: "PUT",

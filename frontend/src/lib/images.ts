@@ -1,4 +1,7 @@
 /** The smaller copies made of an uploaded poster, by their longest side in pixels. */
+/** The longest side kept of a profile photo as uploaded, to crop again or look at. */
+export const ORIGINAL_SIDE = 3000;
+
 export const posterSizes = { thumbnail: 640, web: 1600 };
 
 /**

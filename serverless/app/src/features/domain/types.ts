@@ -105,6 +105,8 @@ export interface User {
   /** The whole picture that photoUrl was cropped from, so that it can be cropped again. */
   photoOriginalUrl?: string;
   photoCrop?: PhotoCrop;
+  /** Pictures an organizer replaced or removed, newest first. None of their files are erased. */
+  photoHistory?: { photoUrl: string; photoOriginalUrl?: string; photoCrop?: PhotoCrop }[];
   /** They removed their photo, so no Gravatar is shown in its place. */
   photoRemoved?: boolean;
   email?: string;
