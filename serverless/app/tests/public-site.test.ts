@@ -308,7 +308,14 @@ describe("public program details", () => {
             programPublishedAt: published,
             foodTruckInfo: "Tacos",
             accessibilityNotesOverride: "Step-free entry",
-            posters: [{ posterId: "p1", slot: "portrait", url: "https://example.org/tall.png" }]
+            posters: [
+              {
+                posterId: "p1",
+                slot: "portrait",
+                url: "https://example.org/tall.png",
+                webUrl: "https://example.org/tall-web.png"
+              }
+            ]
           })
         ],
         presenters: [makePresenter()],
@@ -343,7 +350,7 @@ describe("public program details", () => {
       venueAddress: "185 Clingman Ave",
       foodTruckInfo: "Tacos",
       accessibilityNotes: "Step-free entry",
-      posterPortraitUrl: "https://example.org/tall.png"
+      posterPortraitUrl: "https://example.org/tall-web.png"
     });
     expect(detail?.presenters[0]?.videoId).toBe("abcdefghijk");
     expect(JSON.stringify(detail)).not.toContain("On Moss");
