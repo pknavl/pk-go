@@ -15,6 +15,7 @@ import { createProfilePhotoStore } from "../features/uploads/profile-photos";
 import {
   createUploadService,
   isPrivateAssetValue,
+  MAX_ORIGINAL_PHOTO_BYTES,
   MAX_PROFILE_PHOTO_BYTES,
   organizerOnlyAssetKinds,
   parsePrivateAssetKey,
@@ -84,15 +85,22 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
 
       if (action === "photo-upload") {
-        const size = (body as { contentLength?: unknown } | undefined)?.contentLength;
-        if (!Number.isInteger(size) || Number(size) < 1 || Number(size) > MAX_PROFILE_PHOTO_BYTES) {
-          throw badRequest("VALIDATION_FAILED", "Profile photos must be 2 MB or smaller");
+        const upload = body as { contentLength?: unknown; original?: unknown } | undefined;
+        const size = upload?.contentLength;
+        const original = upload?.original === true;
+        const limit = original ? MAX_ORIGINAL_PHOTO_BYTES : MAX_PROFILE_PHOTO_BYTES;
+        if (!Number.isInteger(size) || Number(size) < 1 || Number(size) > limit) {
+          throw badRequest(
+            "VALIDATION_FAILED",
+            `Profile photos must be ${limit / 1024 / 1024} MB or smaller`
+          );
         }
 
         return ok(
           await uploadService.createProfilePhotoUpload({
             userId: context.actor.userId,
-            contentLength: Number(size)
+            contentLength: Number(size),
+            original
           })
         );
       }

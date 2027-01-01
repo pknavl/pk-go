@@ -10,18 +10,21 @@ const STEP = 0.02;
 /** Crops, zooms and turns a picture into a square JPEG. */
 export function PhotoEditor({
   image,
+  start = initialCrop,
   busy,
   onCancel,
   onSave
 }: {
   image: ImageBitmap;
+  /** Where to begin, when cropping the same picture again. */
+  start?: Crop;
   busy: boolean;
   onCancel: () => void;
-  onSave: (photo: Blob) => void;
+  onSave: (photo: Blob, crop: Crop) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);
-  const [crop, setCrop] = useState<Crop>(initialCrop);
+  const [crop, setCrop] = useState<Crop>(start);
 
   const change = (next: (current: Crop) => Partial<Crop>) =>
     setCrop((current) => clampCrop({ ...current, ...next(current) }, image));
@@ -60,7 +63,9 @@ export function PhotoEditor({
       title="Edit photo"
       submitLabel="Save photo"
       busy={busy}
-      onSubmit={() => canvas.current?.toBlob((blob) => blob && onSave(blob), "image/jpeg", 0.9)}
+      onSubmit={() =>
+        canvas.current?.toBlob((blob) => blob && onSave(blob, crop), "image/jpeg", 0.9)
+      }
     >
       <div className="relative mx-auto aspect-square w-full max-w-72 overflow-hidden rounded-lg">
         <canvas

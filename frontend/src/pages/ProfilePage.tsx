@@ -1,4 +1,4 @@
-import { faCamera } from "@fortawesome/free-solid-svg-icons";
+import { faCamera, faCropSimple } from "@fortawesome/free-solid-svg-icons";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { BioEditor } from "../components/BioEditor";
@@ -9,6 +9,8 @@ import { ErrorMessage, Field, FieldGroup, Label } from "../components/catalyst/f
 import { Input } from "../components/catalyst/input";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { PhotoEditor } from "../components/PhotoEditor";
+import type { Crop } from "../lib/crop";
+import { resizeImage } from "../lib/images";
 import { useToast } from "../components/toast";
 import { FormDialog, Icon, PageHeader, Panel } from "../components/ui";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
@@ -18,6 +20,9 @@ import { checkMyEmail, patchMe, syncMyEmail } from "../lib/api";
 import { confirmEmailChange, refreshSession, startEmailChange } from "../lib/auth";
 import { formatPhone, isEmail } from "../lib/contact";
 import { uploadProfilePhoto } from "../lib/uploads";
+
+/** Plenty for a headshot, and well within what can be uploaded. */
+const ORIGINAL_SIDE = 3000;
 
 export default function ProfilePage() {
   const { me, api } = useSignedIn();
@@ -48,7 +53,12 @@ export default function ProfilePage() {
   // A saved blank means "none". Someone never asked has to say which it is.
   const [noRestrictions, setNoRestrictions] = useState(me.user.dietaryRestrictions === "");
   const dietaryMissing = !noRestrictions && !form.dietaryRestrictions.trim();
-  const [image, setImage] = useState<ImageBitmap | null>(null);
+  const [editing, setEditing] = useState<{
+    image: ImageBitmap;
+    /** The address of the whole picture, or the picture itself if it is new. */
+    original: string | Blob;
+    crop?: Crop;
+  } | null>(null);
   // Loading it is how we learn whether their address has one.
   const gravatar = useGravatar(me.user.email);
   const [foundGravatar, setFoundGravatar] = useState("");
@@ -150,18 +160,38 @@ export default function ProfilePage() {
     }
 
     try {
-      setImage(await createImageBitmap(file));
+      // Re-encoded, which leaves behind where and when a phone took it.
+      const original = await resizeImage(file, ORIGINAL_SIDE, "original");
+      setEditing({ image: await createImageBitmap(original ?? file), original: original ?? file });
     } catch {
       toast.error(new Error("That file couldn't be read as a picture. Try a JPEG or PNG."));
     }
   }
 
-  const savePhoto = (photo: Blob) =>
+  /** Opens the whole of the current photo again. */
+  const editCrop = () =>
     void run(async () => {
+      const url = me.user.photoOriginalUrl ?? me.user.photoUrl!;
+      // Not from the cache, which holds a copy the canvas may not read.
+      const response = await fetch(url, { cache: "reload" });
+      if (!response.ok) {
+        throw new Error("Your photo couldn't be opened");
+      }
+      const image = await createImageBitmap(await response.blob());
+      setEditing({ image, original: url, crop: me.user.photoCrop });
+    });
+
+  const savePhoto = (photo: Blob, photoCrop: Crop) =>
+    void run(async () => {
+      const { original } = editing!;
+      const photoOriginalUrl =
+        typeof original === "string"
+          ? original
+          : await uploadProfilePhoto({ ...api, photo: original, original: true });
       const photoUrl = await uploadProfilePhoto({ ...api, photo });
-      await patchMe({ ...api, body: { photoUrl } });
+      await patchMe({ ...api, body: { photoUrl, photoOriginalUrl, photoCrop } });
       await refreshMe();
-      setImage(null);
+      setEditing(null);
       return "Photo saved";
     });
 
@@ -206,6 +236,12 @@ export default function ProfilePage() {
               <Icon icon={faCamera} />
               {me.user.photoUrl ? "Change photo" : "Upload photo"}
             </Button>
+            {me.user.photoUrl ? (
+              <Button outline disabled={busy} onClick={editCrop}>
+                <Icon icon={faCropSimple} />
+                Edit crop
+              </Button>
+            ) : null}
             {me.user.photoUrl || showingGravatar ? (
               <Button outline disabled={busy} onClick={removePhoto}>
                 Remove photo
@@ -343,8 +379,14 @@ export default function ProfilePage() {
         </Panel>
       </div>
 
-      {image ? (
-        <PhotoEditor image={image} busy={busy} onCancel={() => setImage(null)} onSave={savePhoto} />
+      {editing ? (
+        <PhotoEditor
+          image={editing.image}
+          start={editing.crop}
+          busy={busy}
+          onCancel={() => setEditing(null)}
+          onSave={savePhoto}
+        />
       ) : null}
 
       <FormDialog
