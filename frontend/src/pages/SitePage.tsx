@@ -120,10 +120,7 @@ export default function SitePage() {
   return (
     <>
       <PageHeader title="Website" />
-      <Panel
-        title="Redirects"
-        description="Old or short addresses on the website that lead somewhere else. Temp makes it a temporary (302) redirect. Changes apply when saved."
-      >
+      <Panel title="Redirects">
         <Loaded resource={resource}>{({ mappings }) => <RedirectsForm saved={mappings} />}</Loaded>
       </Panel>
     </>
