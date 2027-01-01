@@ -166,6 +166,16 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     async saveUser(user) {
       state.users.set(user.userId, user);
     },
+    async deleteUser(userId) {
+      state.users.delete(userId);
+      for (const [eventId, records] of state.presenters) {
+        state.presenters.set(
+          eventId,
+          records.filter((record) => record.userId !== userId)
+        );
+      }
+    },
+    async deletePresentation() {},
     async listGrantsForUser(userId) {
       return [...(state.grants.get(userId) ?? [])];
     },
@@ -407,6 +417,7 @@ function createIdentityStub(): IdentityService {
       accountUpdated: true,
       groups: Array.from(new Set(grants.map((grant: Grant) => grant.role))).sort()
     })),
+    deleteAccount: vi.fn(async () => {}),
     enableAccount: vi.fn(async (_user: User, grants: Grant[]) => ({
       accountExists: true,
       enabled: true,
@@ -1477,6 +1488,61 @@ describe("app service MVP flows", () => {
     const removed = await service.patchMe(makeContext({ actor: first.user }), { photoUrl: "" });
     expect(removed.user.photoOriginalUrl).toBeUndefined();
     expect(photos.erase.mock.calls).toEqual([["crop-1.jpg"], ["whole.jpg"]]);
+  });
+
+  describe("removing people", () => {
+    const admin = makeUser();
+    const person = makeUser({ userId: "user-person", email: "p@example.org" });
+    const setUp = (date: string, pipelineStatus: "confirmed" | "withdrew") => {
+      const event = makeEvent({ date, status: "planned" });
+      const repository = createMemoryRepository({
+        users: new Map([
+          [admin.userId, admin],
+          [person.userId, { ...person, status: "contact" }]
+        ]),
+        events: new Map([[event.eventId, event]]),
+        presenters: new Map([
+          [event.eventId, [makePresenter({ userId: person.userId, pipelineStatus })]]
+        ])
+      });
+      const identity = createIdentityStub();
+      const service = createAppService(repository, undefined, identity);
+      const context = makeContext({ actor: admin, grants: [makeGrant({ role: "admin" })] });
+      return { repository, identity, service, context };
+    };
+
+    it("keeps anyone who has presented", async () => {
+      const { service, context } = setUp("2020-03-01T19:00:00.000Z", "confirmed");
+
+      await expect(service.deleteUser(context, person.userId)).rejects.toThrow("presented");
+      await expect(service.archiveUser(context, person.userId)).rejects.toThrow("presented");
+    });
+
+    it("deletes someone who was confirmed and then removed, with their account", async () => {
+      const { repository, identity, service, context } = setUp(
+        "2020-03-01T19:00:00.000Z",
+        "withdrew"
+      );
+
+      await service.deleteUser(context, person.userId);
+
+      await expect(repository.findUserById(person.userId)).resolves.toBeUndefined();
+      expect(identity.deleteAccount).toHaveBeenCalled();
+    });
+
+    it("needs them off an event still ahead first", async () => {
+      const { service, context } = setUp("2099-03-01T19:00:00.000Z", "confirmed");
+
+      await expect(service.deleteUser(context, person.userId)).rejects.toThrow("Remove them");
+    });
+
+    it("gives a contact no grants until they are invited", async () => {
+      const { service, context } = setUp("2020-03-01T19:00:00.000Z", "withdrew");
+
+      await expect(
+        service.issueGrant(context, person.userId, { kind: "standing", role: "volunteer" })
+      ).rejects.toThrow("Invite them");
+    });
   });
 
   it("takes a new email only from a verified token and only when it is free", async () => {

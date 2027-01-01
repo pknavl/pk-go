@@ -49,6 +49,8 @@ export interface IdentityService {
   syncUser(user: User, grants: Grant[]): Promise<IdentitySyncResult>;
   inviteUser(user: User, grants: Grant[]): Promise<IdentityInviteResult>;
   getAccount(user: User, grants: Grant[]): Promise<IdentityAccountResult>;
+  /** Removes their sign-in account, if they have one. */
+  deleteAccount(user: User): Promise<void>;
   resetPassword(user: User, grants: Grant[]): Promise<IdentityPasswordResetResult>;
   disableAccount(user: User, grants: Grant[]): Promise<IdentityAccountToggleResult>;
   enableAccount(user: User, grants: Grant[]): Promise<IdentityAccountToggleResult>;
@@ -257,6 +259,14 @@ export function createIdentityService(): IdentityService {
       }
 
       return syncGroups(user.email.trim().toLowerCase(), desiredGroupsFor(grants));
+    },
+
+    async deleteAccount(user) {
+      if (user.email && (await lookupUser(user.email))) {
+        await client.send(
+          new AdminDeleteUserCommand({ UserPoolId: COGNITO_USER_POOL_ID, Username: user.email })
+        );
+      }
     },
 
     async getAccount(user, grants) {

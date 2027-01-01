@@ -36,6 +36,8 @@ function createRepository(users: User[]): AppRepository {
     async saveUser(user) {
       currentUsers = [...currentUsers.filter((entry) => entry.userId !== user.userId), user];
     },
+    async deleteUser() {},
+    async deletePresentation() {},
     async listGrantsForUser(userId) {
       return userId === "user-1" ? makeContext(makeUser()).grants : ([] as Grant[]);
     },

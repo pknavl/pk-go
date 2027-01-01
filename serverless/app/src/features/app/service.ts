@@ -112,6 +112,11 @@ export interface MyRsvp {
 export interface ContactEntry {
   userId: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
+  appearance?: User["appearance"];
+  photoUrl?: string;
+  photoRemoved?: boolean;
   email?: string;
   phone?: string;
   status: string;
@@ -159,10 +164,12 @@ export interface AppService {
     userStatus?: string;
     groups: string[];
   }>;
+  /** Removes someone who never presented, and their sign-in account. */
+  deleteUser(context: AppRequestContext, userId: string): Promise<{ ok: true }>;
   getUser(
     context: AppRequestContext,
     userId: string
-  ): Promise<{ ok: true; user: User; grants: Grant[] }>;
+  ): Promise<{ ok: true; user: User; grants: Grant[]; history: ContactEntry["history"] }>;
   patchUser(
     context: AppRequestContext,
     userId: string,
@@ -796,6 +803,29 @@ function historyOutcome(presenter: PresenterOnEvent, event: EventRecord) {
     default:
       return "invited";
   }
+}
+
+/** Their record across events, oldest first. */
+function historyOf(
+  userId: string,
+  records: PresenterOnEvent[],
+  events: Map<string, EventRecord>
+): ContactEntry["history"] {
+  return records
+    .flatMap((record) => {
+      const event = events.get(record.eventId);
+      return record.userId === userId && event
+        ? [
+            {
+              eventId: event.eventId,
+              eventName: event.name,
+              eventDate: event.date,
+              outcome: historyOutcome(record, event)
+            }
+          ]
+        : [];
+    })
+    .sort((left, right) => left.eventDate.localeCompare(right.eventDate));
 }
 
 function isOnboardedPresenter(presenter: PresenterOnEvent): boolean {
@@ -1859,7 +1889,87 @@ export function createAppService(
       requireOwnerOrOrganizer(context, userId);
       const user = await requireUser(repository, userId);
       const grants = await repository.listGrantsForUser(userId);
-      return { ok: true, user, grants };
+      const records = await repository.listPresentationsForUser(userId);
+      const events = await repository.listEvents();
+      const history = historyOf(
+        userId,
+        records,
+        new Map(events.map((event) => [event.eventId, event]))
+      );
+      // Which events someone was considered for is for organizers only.
+      return {
+        ok: true,
+        user,
+        grants,
+        history: hasOrgRole(context, ["organizer", "admin"]) ? history : []
+      };
+    },
+
+    async deleteUser(context, userId) {
+      requireAdmin(context);
+      const user = await requireUser(repository, userId);
+      if (userId === context.actor.userId) {
+        throw conflict("OWN_ACCOUNT", "You can't delete yourself");
+      }
+      if (isOrganizerOrAdmin(await repository.listGrantsForUser(userId))) {
+        throw conflict("USER_IS_ORGANIZER", "Revoke their organizer access first");
+      }
+      if (await hasPresented(repository, userId)) {
+        throw conflict("USER_HAS_PRESENTED", "Someone who has presented can't be deleted");
+      }
+      const records = await repository.listPresentationsForUser(userId);
+      for (const record of records) {
+        const event = await repository.findEventById(record.eventId);
+        if (record.pipelineStatus === "confirmed" && event && !isPastEvent(event)) {
+          throw conflict("USER_CONFIRMED", `Remove them from ${event.name} first`);
+        }
+      }
+      if ((await repository.listExpenses()).some((expense) => expense.paidByUserId === userId)) {
+        throw conflict(
+          "USER_HAS_EXPENSES",
+          "They are named on an expense, so archive them instead"
+        );
+      }
+
+      // First, so that a failure leaves the record to try again with.
+      await identity?.deleteAccount(user);
+      for (const record of records) {
+        const { eventId } = record;
+        const presentationId = presentationIdFor(record);
+        const shared = (await repository.listPresentersForEvent(eventId)).some(
+          (other) => other.userId !== userId && presentationIdFor(other) === presentationId
+        );
+        if (!shared) {
+          for (const material of await repository.listPresentationMaterials(
+            eventId,
+            presentationId
+          )) {
+            await repository.deletePresentationMaterial(material);
+          }
+          await repository.deletePresentation(eventId, presentationId);
+        }
+        for (const task of await repository.listTasksForEvent(eventId)) {
+          if (task.subjectUserId === userId) {
+            await repository.deleteTask(task.taskId, eventId);
+          } else if (task.assigneeIds.includes(userId)) {
+            const assigneeIds = task.assigneeIds.filter((id) => id !== userId);
+            await repository.saveTask({ ...task, assigneeIds });
+          }
+        }
+      }
+      await repository.deleteUser(userId);
+      await buildAudit(repository, context, "User", userId, "delete", user, undefined);
+      if (photos) {
+        for (const url of [user.photoUrl, user.photoOriginalUrl]) {
+          const key = url && photos.keyFor(url, userId);
+          if (key) {
+            await photos
+              .erase(key)
+              .catch((error) => console.error("Could not delete a photo", error));
+          }
+        }
+      }
+      return { ok: true };
     },
 
     async patchUser(context, userId, body) {
@@ -2006,7 +2116,9 @@ export function createAppService(
         grantedBy: context.actor.userId
       };
 
-      await activateContact(repository, context, grantee);
+      if (grantee.status === "contact") {
+        throw conflict("USER_IS_CONTACT", "Invite them to PK GO first");
+      }
       await repository.saveGrant(grant);
       await buildAudit(repository, context, "Grant", grant.grantId, "create", undefined, grant);
       if (identity) {
@@ -2094,6 +2206,9 @@ export function createAppService(
       await requireMayManage(repository, context, userId);
       if (current.status === "active") {
         throw conflict("USER_ACTIVE", "An active user cannot be archived; deactivate them first");
+      }
+      if (await hasPresented(repository, userId)) {
+        throw conflict("USER_HAS_PRESENTED", "Someone who has presented can't be archived");
       }
       return { ok: true, user: await setArchived(repository, context, current, true) };
     },
@@ -2223,25 +2338,16 @@ export function createAppService(
           (user): ContactEntry => ({
             userId: user.userId,
             name: user.displayName,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            appearance: user.appearance,
+            photoUrl: user.photoUrl,
+            photoRemoved: user.photoRemoved,
             email: user.email,
             phone: user.phone,
             status: user.status,
             archivedAt: user.archivedAt,
-            history: records
-              .flatMap((record) => {
-                const event = eventsById.get(record.eventId);
-                return record.userId === user.userId && event
-                  ? [
-                      {
-                        eventId: event.eventId,
-                        eventName: event.name,
-                        eventDate: event.date,
-                        outcome: historyOutcome(record, event)
-                      }
-                    ]
-                  : [];
-              })
-              .sort((left, right) => left.eventDate.localeCompare(right.eventDate))
+            history: historyOf(user.userId, records, eventsById)
           })
         )
         .sort((left, right) => left.name.localeCompare(right.name));
