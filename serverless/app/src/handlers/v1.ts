@@ -120,6 +120,9 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       if (method === "GET") {
         return ok(await service.getUser(context, userId));
       }
+      if (method === "DELETE") {
+        return ok(await service.deleteUser(context, segments[2]!));
+      }
       if (method === "PATCH") {
         return ok(await service.patchUser(context, userId, body));
       }

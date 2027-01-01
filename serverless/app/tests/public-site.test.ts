@@ -71,6 +71,8 @@ function createStubRepository(state: {
       return [...base.users];
     },
     async saveUser() {},
+    async deleteUser() {},
+    async deletePresentation() {},
     async listGrantsForUser(userId) {
       return base.grants.filter((grant) => grant.userId === userId);
     },

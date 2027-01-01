@@ -89,6 +89,8 @@ function createRepository(state: State): AppRepository {
     async saveUser(user) {
       state.users = [...state.users.filter((entry) => entry.userId !== user.userId), user];
     },
+    async deleteUser() {},
+    async deletePresentation() {},
     async listGrantsForUser(userId) {
       return state.grants.filter((grant) => grant.userId === userId);
     },

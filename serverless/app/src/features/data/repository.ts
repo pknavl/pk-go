@@ -165,6 +165,9 @@ export interface AppRepository {
   listAllGrants(): Promise<Grant[]>;
   saveGrant(grant: Grant): Promise<void>;
   deleteGrant(userId: string, grantId: string): Promise<void>;
+  /** Their profile, what is filed under it, and their places on events. */
+  deleteUser(userId: string): Promise<void>;
+  deletePresentation(eventId: string, presentationId: string): Promise<void>;
   findEventById(eventId: string): Promise<EventRecord | undefined>;
   listEvents(): Promise<EventRecord[]>;
   listVenues(): Promise<VenueRecord[]>;
@@ -256,6 +259,23 @@ class DynamoAppRepository implements AppRepository {
       GSI3PK: `COLLECTION#USER#${user.status}`,
       GSI3SK: isoDateSortValue(user.createdAt, user.userId)
     });
+  }
+
+  async deleteUser(userId: string): Promise<void> {
+    const theirs = (await scanAll()).filter(
+      (item) =>
+        item.PK === userPk(userId) ||
+        (["PresenterOnEvent", "EventRsvp"].includes(item.entityType) &&
+          (item.data as { userId?: string }).userId === userId)
+    );
+    for (const { PK, SK } of theirs) {
+      await deleteTableItem(PK, String(SK));
+    }
+  }
+
+  async deletePresentation(eventId: string, presentationId: string): Promise<void> {
+    const key = presentationKey(eventId, presentationId);
+    await deleteTableItem(key.PK, key.SK);
   }
 
   async listGrantsForUser(userId: string): Promise<Grant[]> {

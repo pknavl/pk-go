@@ -57,6 +57,8 @@ function createRepository(state: State): AppRepository {
       return [...state.users];
     },
     async saveUser() {},
+    async deleteUser() {},
+    async deletePresentation() {},
     async listGrantsForUser() {
       return [];
     },
