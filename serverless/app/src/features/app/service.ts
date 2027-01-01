@@ -2010,7 +2010,7 @@ export function createAppService(
       const updated: User = {
         ...current,
         displayName: await changedDisplayName(repository, current, payload.displayName),
-        pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
+        pronouns: profileText(current.pronouns, payload.pronouns, "pronouns"),
         photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
         // A different photo was not cropped from the picture held.
         ...(payload.photoUrl && payload.photoUrl !== current.photoUrl
@@ -2018,7 +2018,7 @@ export function createAppService(
           : {}),
         email: nextEmail,
         ...phoneUpdate(current, payload.phone),
-        bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio, current.bio),
+        bio: sanitizeBio(profileText(current.bio, payload.bio, "bio"), current.bio),
         notificationPreferences:
           (optionalRecord(
             payload.notificationPreferences,

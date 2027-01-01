@@ -100,4 +100,52 @@ describe("contacts", () => {
       expect.objectContaining({ email: "robin@example.org" })
     );
   });
+
+  it("narrows the list to people with no history", async () => {
+    apiMock.listContacts.mockResolvedValue({
+      ok: true,
+      contacts: [
+        entry("Pat Presented", "presented"),
+        { ...entry("Nia New"), phone: "+18285550123" }
+      ]
+    } as never);
+    renderApp("/contacts");
+
+    expect(await screen.findByText("828-555-0123")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("History"), { target: { value: "none" } });
+    expect(screen.queryByText("Pat Presented")).not.toBeInTheDocument();
+    expect(screen.getByText("Nia New")).toBeInTheDocument();
+  });
+
+  it("lets an organizer edit a contact, sending only what changed", async () => {
+    apiMock.getUser.mockResolvedValue({
+      ok: true,
+      user: {
+        userId: "user-7",
+        displayName: "Robin Returning",
+        email: "robin@example.org",
+        pronouns: "they/them",
+        photoUrl: "https://example.org/small.png",
+        status: "contact"
+      },
+      grants: [],
+      history: []
+    } as never);
+    renderApp("/contacts/user-7");
+
+    expect(await screen.findByText("Contact with no PK GO account")).toBeInTheDocument();
+    expect(screen.queryByText(/Phone:/)).not.toBeInTheDocument();
+    await press("Edit");
+    const dialog = await screen.findByRole("dialog", { name: "Edit Robin Returning" });
+    fireEvent.change(within(dialog).getByLabelText("Email"), {
+      target: { value: "robin@new.example.org" }
+    });
+    fireEvent.change(within(dialog).getByLabelText("Pronouns"), { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(apiMock.updateUser).toHaveBeenCalled());
+    expect(apiMock.updateUser.mock.calls[0]).toEqual([
+      expect.objectContaining({ body: { email: "robin@new.example.org", pronouns: "" } })
+    ]);
+  });
 });

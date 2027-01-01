@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
-import { Field, FieldGroup, Label } from "../components/catalyst/fieldset";
+import { Description, Field, FieldGroup, Label } from "../components/catalyst/fieldset";
 import { Input } from "../components/catalyst/input";
 import { Link } from "../components/catalyst/link";
 import { Select } from "../components/catalyst/select";
@@ -20,12 +20,15 @@ import { Textarea } from "../components/catalyst/textarea";
 import {
   FormDialog,
   Icon,
+  InfoDialog,
   Loaded,
   PageHeader,
   Panel,
   StatusBadge,
   RowButton
 } from "../components/ui";
+import { BioEditor } from "../components/BioEditor";
+import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { DeletePersonDialog } from "../components/DeletePersonDialog";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
@@ -47,11 +50,13 @@ import {
   reactivateUser,
   resetUserPassword,
   revokeGrant,
-  unarchiveUser
+  unarchiveUser,
+  updateUser,
+  UserRecord
 } from "../lib/api";
 import { SlackAccessPanel } from "./users/SlackAccessPanel";
 import { formatDate, formatDateTime, fromExpiryInput } from "../lib/dates";
-import { isEmail } from "../lib/contact";
+import { formatPhone, isEmail } from "../lib/contact";
 import { hasPresented, historyLine } from "../lib/history";
 import { sanitizeBioHtml } from "../lib/sanitize";
 import { getAccess } from "../lib/access";
@@ -71,6 +76,50 @@ const kindLabels: Record<GrantKind, string> = {
   standing: "Standing"
 };
 
+interface Details {
+  displayName: string;
+  email: string;
+  phone: string;
+  pronouns: string;
+  bio: string;
+}
+
+const detailsOf = (user: UserRecord): Details => ({
+  displayName: user.displayName,
+  email: user.email ?? "",
+  phone: formatPhone(user.phone ?? ""),
+  pronouns: user.pronouns ?? "",
+  bio: user.bio ?? ""
+});
+
+/** Only what differs, so that saving one thing never trips over another. */
+function changesTo(user: UserRecord, typed: Details): Partial<Details> {
+  const saved = detailsOf(user);
+  const next: Details = {
+    displayName: typed.displayName.trim() || saved.displayName,
+    // An address can be changed, not taken away.
+    email: typed.email.trim().toLowerCase() || saved.email,
+    phone: formatPhone(typed.phone.trim()),
+    pronouns: typed.pronouns.trim(),
+    bio: typed.bio
+  };
+  saved.email = saved.email.toLowerCase();
+
+  return Object.fromEntries(
+    Object.entries(next).filter(([key, value]) => value !== saved[key as keyof Details])
+  );
+}
+
+/** Whether what is typed can be sent. */
+function canSave(user: UserRecord, typed: Details) {
+  const { email } = changesTo(user, typed);
+  return (
+    Boolean(typed.displayName.trim()) &&
+    (!email || isEmail(email)) &&
+    isAcceptablePhone(typed.phone, user.phone)
+  );
+}
+
 function newGrant(kind: GrantKind) {
   return { kind, role: rolesByKind[kind][0]!, eventId: "", expiresAt: "" };
 }
@@ -87,8 +136,9 @@ function UserDetail({ userId }: { userId: string }) {
   const kinds: GrantKind[] = access.isAdmin ? ["org", "event", "standing"] : ["event", "standing"];
   const [grant, setGrant] = useState(() => newGrant(kinds[0]!));
   const [comment, setComment] = useState("");
-  /** The address being typed, while the change dialog is open. */
-  const [newEmail, setNewEmail] = useState<string | null>(null);
+  /** What is being typed, while the edit dialog is open. */
+  const [edit, setEdit] = useState<Details | null>(null);
+  const [showingPhoto, setShowingPhoto] = useState(false);
   /** The address for an invitation to someone who has none yet, while that dialog is open. */
   const [inviteEmail, setInviteEmail] = useState<string | null>(null);
   const resource = useResource(async () => {
@@ -153,8 +203,7 @@ function UserDetail({ userId }: { userId: string }) {
               <Icon icon={faChevronLeft} />
               {back.name}
             </Link>
-            <PageHeader title={user.displayName} description={user.email ?? "No email"}>
-              <StatusBadge status={state} />
+            <PageHeader title={user.displayName}>
               {user.archivedAt ? <StatusBadge status="archived" /> : null}
               <Button outline href={`/audit?entityType=User&entityId=${user.userId}`}>
                 View audit log
@@ -233,19 +282,41 @@ function UserDetail({ userId }: { userId: string }) {
             />
 
             <div className="space-y-6">
-              <Panel title="Details">
+              <Panel
+                title="Details"
+                actions={
+                  mayManage ? (
+                    <Button outline disabled={busy} onClick={() => setEdit(detailsOf(user))}>
+                      Edit
+                    </Button>
+                  ) : null
+                }
+              >
                 <div className="flex flex-wrap items-start gap-4">
-                  <UserAvatar
-                    person={user}
-                    src={user.photoUrl}
-                    gravatar={gravatarFor(user)}
-                    className="size-20 text-2xl"
-                  />
+                  {user.photoUrl ? (
+                    <button
+                      type="button"
+                      className="cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      aria-label={`View ${user.displayName}'s photo full size`}
+                      onClick={() => setShowingPhoto(true)}
+                    >
+                      <UserAvatar person={user} src={user.photoUrl} className="size-20 text-2xl" />
+                    </button>
+                  ) : (
+                    <UserAvatar
+                      person={user}
+                      gravatar={gravatarFor(user)}
+                      className="size-20 text-2xl"
+                    />
+                  )}
                   <div className="min-w-0 flex-1 space-y-3">
-                    <Text>
-                      Phone: {user.phone ?? "none given"}
-                      {user.pronouns ? ` · Pronouns: ${user.pronouns}` : ""}
-                    </Text>
+                    {user.email || user.phone || user.pronouns ? (
+                      <div>
+                        {user.email ? <Text className="break-all">Email: {user.email}</Text> : null}
+                        {user.phone ? <Text>Phone: {formatPhone(user.phone)}</Text> : null}
+                        {user.pronouns ? <Text>Pronouns: {user.pronouns}</Text> : null}
+                      </div>
+                    ) : null}
                     {user.bio ? (
                       <div
                         className="rich-text text-sm"
@@ -257,6 +328,18 @@ function UserDetail({ userId }: { userId: string }) {
                   </div>
                 </div>
               </Panel>
+
+              <InfoDialog
+                open={showingPhoto}
+                onClose={() => setShowingPhoto(false)}
+                title={user.displayName}
+              >
+                <img
+                  src={user.photoOriginalUrl ?? user.photoUrl}
+                  alt={`${user.displayName}, full size`}
+                  className="mx-auto max-h-[70vh] max-w-full rounded-lg"
+                />
+              </InfoDialog>
 
               <Panel title="History">
                 {history.length === 0 ? (
@@ -279,15 +362,13 @@ function UserDetail({ userId }: { userId: string }) {
                 <Text>
                   {deactivated
                     ? "Deactivated, so they can't sign in."
-                    : !user.email
-                      ? "No email address yet. You can give one when you invite them."
+                    : contact && !active && state !== "invited"
+                      ? "Contact with no PK GO account"
                       : active
                         ? "Signs in with a code sent by email, or with a password if they have set one."
                         : state === "invited"
                           ? `Invited${user.invitedAt ? ` on ${formatDate(user.invitedAt)}` : ""}. They haven't signed in yet.`
-                          : contact
-                            ? "A contact, without an account. An invitation to PK GO is emailed to them."
-                            : "Not invited yet. The invitation is emailed to them."}
+                          : "Not invited yet. The invitation is emailed to them."}
                 </Text>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {mayManage && !deactivated && !active ? (
@@ -321,11 +402,6 @@ function UserDetail({ userId }: { userId: string }) {
                       }
                     >
                       Send Password Reset
-                    </Button>
-                  ) : null}
-                  {mayChangeEmail ? (
-                    <Button outline disabled={busy} onClick={() => setNewEmail("")}>
-                      {user.email ? "Change Email" : "Add Email"}
                     </Button>
                   ) : null}
                 </div>
@@ -369,54 +445,86 @@ function UserDetail({ userId }: { userId: string }) {
                 </Field>
               </FormDialog>
 
-              <FormDialog
-                open={newEmail !== null}
-                onClose={() => setNewEmail(null)}
-                title={user.email ? "Change email" : "Add email"}
-                submitLabel="Save Email"
-                busy={busy || !isEmail(newEmail ?? "")}
-                onSubmit={() => {
-                  if (!isEmail(newEmail ?? "")) {
-                    return;
-                  }
+              {edit ? (
+                <FormDialog
+                  open
+                  onClose={() => setEdit(null)}
+                  title={`Edit ${user.displayName}`}
+                  submitLabel="Save"
+                  size="2xl"
+                  busy={busy || !canSave(user, edit)}
+                  onSubmit={() => {
+                    if (!canSave(user, edit)) {
+                      return;
+                    }
 
-                  void change(async () => {
-                    const email = newEmail!.trim().toLowerCase();
-                    const result = await changeUserEmail({ ...api, userId, email });
-                    setNewEmail(null);
-                    if (!result.signInUpdated) {
-                      return `Email ${user.email ? "changed to" : "added:"} ${email}`;
-                    }
-                    if (!active) {
-                      return `Email changed to ${email}. Resend the invite so that it reaches them.`;
-                    }
-                    return `${user.displayName} now signs in with ${email}. ${
-                      result.previousAddressNotified
-                        ? "The old address was notified."
-                        : "The old address could not be notified."
-                    }`;
-                  });
-                }}
-              >
-                <Text>
-                  This is the address {user.displayName} signs in with. Check that it is theirs:
-                  whoever reads that mailbox can get into the account.
-                </Text>
-                {user.email ? null : (
-                  <Text>
-                    If they are a confirmed presenter, saving this emails them their invitation.
-                  </Text>
-                )}
-                <Field>
-                  <Label>{user.email ? "New email" : "Email"}</Label>
-                  <Input
-                    type="email"
-                    required
-                    value={newEmail ?? ""}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                  />
-                </Field>
-              </FormDialog>
+                    const body = changesTo(user, edit);
+                    void change(async () => {
+                      const result = await updateUser({ ...api, userId, body });
+                      await directory.reload();
+                      setEdit(null);
+                      if (!body.email || !result.signInUpdated) {
+                        return `Saved: ${result.user?.displayName ?? user.displayName}`;
+                      }
+                      if (!active) {
+                        return `Email changed to ${body.email}. Resend the invite so that it reaches them.`;
+                      }
+                      return `${user.displayName} now signs in with ${body.email}. ${
+                        result.previousAddressNotified
+                          ? "The old address was notified."
+                          : "The old address could not be notified."
+                      }`;
+                    });
+                  }}
+                >
+                  <FieldGroup>
+                    <Field>
+                      <Label>Display name</Label>
+                      <Input
+                        required
+                        value={edit.displayName}
+                        onChange={(e) => setEdit({ ...edit, displayName: e.target.value })}
+                      />
+                    </Field>
+                    <Field disabled={!mayChangeEmail}>
+                      <Label>Email</Label>
+                      <Description>
+                        {mayChangeEmail
+                          ? `This is the address they ${active ? "" : "will "}sign in with. Check that it is theirs: whoever reads that mailbox can get into the account.${
+                              user.email
+                                ? ""
+                                : " If they are a confirmed presenter, saving it emails them their invitation."
+                            }`
+                          : self
+                            ? "Change your own address on your Profile."
+                            : "Only an admin can change this address."}
+                      </Description>
+                      <Input
+                        type="email"
+                        value={edit.email}
+                        onChange={(e) => setEdit({ ...edit, email: e.target.value })}
+                      />
+                    </Field>
+                    <PhoneField
+                      value={edit.phone}
+                      saved={user.phone}
+                      onChange={(phone) => setEdit({ ...edit, phone })}
+                    />
+                    <Field>
+                      <Label>Pronouns</Label>
+                      <Input
+                        value={edit.pronouns}
+                        onChange={(e) => setEdit({ ...edit, pronouns: e.target.value })}
+                      />
+                    </Field>
+                    <BioEditor
+                      label="Bio"
+                      value={edit.bio}
+                      onChange={(bio) => setEdit((current) => current && { ...current, bio })}
+                    />
+                  </FieldGroup>
+                </FormDialog>
+              ) : null}
 
               {slackConfigured && mayManage && !contact ? (
                 <SlackAccessPanel user={user} grants={grants} onChange={change} busy={busy} />
