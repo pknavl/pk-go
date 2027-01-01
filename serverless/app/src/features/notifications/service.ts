@@ -61,15 +61,8 @@ async function channelsForUser(
     channels.push("sms");
   }
 
-  if (channels.length > 0) {
-    return channels;
-  }
-
-  if (!allowedChannels || allowedChannels.includes("email")) {
-    return ["email"];
-  }
-
-  return [];
+  // Nothing is sent on a channel that is turned off, even when that leaves none.
+  return channels;
 }
 
 async function queueNotifications(input: {

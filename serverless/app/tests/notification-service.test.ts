@@ -306,6 +306,34 @@ describe("notification service", () => {
     expect(state.notifications.map((notification) => notification.channel)).toEqual(["sms"]);
   });
 
+  it("sends nothing to someone who turned every channel off", async () => {
+    const state: State = {
+      users: [
+        makeUser({
+          userId: "user-silent",
+          notificationPreferences: { channels: { email: false, sms: false, slack: false } }
+        })
+      ],
+      grants: [makeGrant({ userId: "user-silent" })],
+      tasks: [
+        makeTask({
+          taskId: "task-silent",
+          assigneeIds: ["user-silent"],
+          dueDate: "2026-09-10T00:00:00.000Z",
+          nextReminderAt: "2026-09-03T00:00:00.000Z"
+        })
+      ],
+      notifications: [],
+      events: []
+    };
+
+    await createNotificationService(createRepository(state)).dispatchDueReminders(
+      "2026-09-03T12:00:00.000Z"
+    );
+
+    expect(state.notifications).toEqual([]);
+  });
+
   it("queues organizer-only Slack rehearsal summaries for same-day sessions", async () => {
     const state: State = {
       users: [
