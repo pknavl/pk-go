@@ -100,7 +100,7 @@ export default function EventPage() {
       >
         ← All events
       </Link>
-      {/* On a phone the title leads; on a wide screen the poster and details sit beside it. */}
+      {/* On a phone the title leads; on a wide screen the poster sits beside it and the details. */}
       <div className="mt-6 grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,24rem)_1fr] lg:grid-rows-[auto_1fr]">
         <div className="lg:col-start-2">
           <h1 className="text-4xl font-black tracking-tight text-balance sm:text-5xl">
@@ -112,13 +112,15 @@ export default function EventPage() {
             </p>
           ) : null}
         </div>
-        <div className="space-y-6 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          <Poster event={event} className="max-h-[36rem] max-lg:max-w-md" />
+        <div className="lg:col-start-1 lg:row-span-2 lg:row-start-1">
+          <Poster event={event} className="max-lg:max-w-md" />
+        </div>
+        <div className="max-w-2xl space-y-6 lg:col-start-2">
           <Details event={event} upcoming={upcoming} />
           {ticketUrl ? (
             <Button
               color="yellow"
-              className="w-full"
+              className="w-full sm:w-auto"
               href={ticketUrl}
               target="_blank"
               rel="noreferrer"
@@ -127,19 +129,19 @@ export default function EventPage() {
             </Button>
           ) : null}
         </div>
-        <div className="lg:col-start-2">
-          <SectionHeading title="Presenters" />
-          {event.presenters.length > 0 ? (
-            <PresenterList presenters={event.presenters} />
-          ) : (
-            <p className="text-zinc-500">
-              {upcoming
-                ? "The lineup will be announced soon."
-                : "The lineup for this night isn't in our archive."}
-            </p>
-          )}
-        </div>
       </div>
+      <section className="mt-20">
+        <SectionHeading title="Presenters" />
+        {event.presenters.length > 0 ? (
+          <PresenterList presenters={event.presenters} />
+        ) : (
+          <p className="text-zinc-500">
+            {upcoming
+              ? "The lineup will be announced soon."
+              : "The lineup for this night isn't in our archive."}
+          </p>
+        )}
+      </section>
     </Container>
   );
 }

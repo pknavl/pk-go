@@ -44,7 +44,7 @@ export function PresenterList({ presenters }: { presenters: PublicPresenter[] })
               />
             ) : null}
           </div>
-          <div className="min-w-0 flex-1">
+          <div className="max-w-3xl min-w-0 flex-1">
             <h3 className="text-xl font-bold">{presenter.displayName}</h3>
             {presenter.bio ? (
               <RichHtml html={presenter.bio} className="mt-3 text-zinc-700 dark:text-zinc-300" />
@@ -56,7 +56,7 @@ export function PresenterList({ presenters }: { presenters: PublicPresenter[] })
                 loading="lazy"
                 allow="encrypted-media; picture-in-picture; fullscreen"
                 allowFullScreen
-                className="mt-4 aspect-video w-full max-w-xl rounded-xl bg-zinc-200 dark:bg-zinc-800"
+                className="mt-4 aspect-video w-full max-w-2xl rounded-xl bg-zinc-200 dark:bg-zinc-800"
               />
             ) : null}
           </div>

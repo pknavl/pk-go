@@ -76,6 +76,7 @@ function toSummary(event: EventRecord, venues: VenueRecord[]): PublicEventSummar
   const venue = venues.find(
     (entry) => entry.name.toLowerCase() === event.venueName.trim().toLowerCase()
   );
+  const portrait = event.posters?.find((poster) => poster.slot === "portrait");
   return {
     slug: event.slug,
     name: event.name,
@@ -91,7 +92,7 @@ function toSummary(event: EventRecord, venues: VenueRecord[]): PublicEventSummar
     eventEndTime: event.eventEndTime,
     publicDescription: event.publicDescription,
     posterImageUrl: event.posterImageUrl,
-    posterPortraitUrl: event.posters?.find((poster) => poster.slot === "portrait")?.url,
+    posterPortraitUrl: portrait?.webUrl ?? portrait?.url,
     ticketUrl: event.ticketUrl,
     status: event.status
   };
