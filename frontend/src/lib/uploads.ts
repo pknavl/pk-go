@@ -31,11 +31,17 @@ export async function uploadPresenterAsset(input: {
   return upload;
 }
 
-export async function uploadProfilePhoto(input: { baseUrl: string; token: string; photo: Blob }) {
+export async function uploadProfilePhoto(input: {
+  baseUrl: string;
+  token: string;
+  photo: Blob;
+  original?: boolean;
+}) {
   const upload = await createProfilePhotoUpload({
     baseUrl: input.baseUrl,
     token: input.token,
-    contentLength: input.photo.size
+    contentLength: input.photo.size,
+    original: input.original
   });
   const response = await fetch(upload.uploadUrl, {
     method: "PUT",

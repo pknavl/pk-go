@@ -21,6 +21,8 @@ export interface UserRecord {
   phoneConfirmedAt?: string;
   bio?: string;
   photoUrl?: string;
+  photoOriginalUrl?: string;
+  photoCrop?: { zoom: number; turns: number; x: number; y: number };
   photoRemoved?: boolean;
   pronouns?: string;
   socialLinks?: SocialLinksRecord;
@@ -1110,13 +1112,14 @@ export function createProfilePhotoUpload(input: {
   baseUrl: string;
   token: string;
   contentLength: number;
+  original?: boolean;
 }) {
   return request<{ assetUrl: string; uploadUrl: string; headers: Record<string, string> }>({
     baseUrl: input.baseUrl,
     token: input.token,
     path: "/v1/me/photo-upload",
     method: "POST",
-    body: { contentLength: input.contentLength }
+    body: { contentLength: input.contentLength, original: input.original }
   });
 }
 

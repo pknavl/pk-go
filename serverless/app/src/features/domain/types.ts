@@ -85,6 +85,14 @@ export interface MailingListPreferences {
   lastError?: string;
 }
 
+/** How the square crop sits on the original picture. */
+export interface PhotoCrop {
+  zoom: number;
+  turns: number;
+  x: number;
+  y: number;
+}
+
 export interface User {
   /** Kept on the profile. Blank means none; absent means never asked. */
   dietaryRestrictions?: string;
@@ -94,6 +102,9 @@ export interface User {
   lastName?: string;
   pronouns?: string;
   photoUrl?: string;
+  /** The whole picture that photoUrl was cropped from, so that it can be cropped again. */
+  photoOriginalUrl?: string;
+  photoCrop?: PhotoCrop;
   /** They removed their photo, so no Gravatar is shown in its place. */
   photoRemoved?: boolean;
   email?: string;

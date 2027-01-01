@@ -1444,6 +1444,41 @@ describe("app service MVP flows", () => {
     expect(photos.erase).toHaveBeenCalledWith("key");
   });
 
+  it("keeps the whole picture when a photo is cropped again", async () => {
+    const actor = makeUser({ userId: "user-me" });
+    actor.photoUrl = "https://uploads.example.org/whole.jpg";
+    const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });
+    const photos = {
+      keyFor: (url: string) => url.split("/").pop(),
+      posterKeyFor: () => undefined,
+      copyToHeadshot: vi.fn(async () => ""),
+      erase: vi.fn(async () => {})
+    };
+    const service = createAppService(
+      repository,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      photos
+    );
+    const crop = { zoom: 2, turns: 0, x: 0.1, y: 0 };
+
+    const first = await service.patchMe(makeContext({ actor }), {
+      photoUrl: "https://uploads.example.org/crop-1.jpg",
+      photoOriginalUrl: actor.photoUrl,
+      photoCrop: crop
+    });
+    expect(first.user).toMatchObject({ photoOriginalUrl: actor.photoUrl, photoCrop: crop });
+    expect(photos.erase).not.toHaveBeenCalled();
+
+    const removed = await service.patchMe(makeContext({ actor: first.user }), { photoUrl: "" });
+    expect(removed.user.photoOriginalUrl).toBeUndefined();
+    expect(photos.erase.mock.calls).toEqual([["crop-1.jpg"], ["whole.jpg"]]);
+  });
+
   it("takes a new email only from a verified token and only when it is free", async () => {
     const actor = makeUser({ userId: "user-me", email: "me@example.org" });
     const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });

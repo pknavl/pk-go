@@ -198,12 +198,49 @@ describe("profile and settings", () => {
 
     await waitFor(() =>
       expect(apiMock.patchMe).toHaveBeenCalledWith(
-        expect.objectContaining({ body: { photoUrl: "https://uploads.example.org/me.jpg" } })
+        expect.objectContaining({
+          body: expect.objectContaining({
+            photoUrl: "https://uploads.example.org/me.jpg",
+            photoOriginalUrl: "https://uploads.example.org/me.jpg"
+          })
+        })
       )
     );
     expect(apiMock.createProfilePhotoUpload).toHaveBeenCalledWith(
       expect.objectContaining({ contentLength: 4 })
     );
+  });
+
+  it("opens the whole picture again to change its crop", async () => {
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => ({ width: 800, height: 600 }))
+    );
+    const fetched = vi.fn(async () => new Response("jpeg"));
+    vi.stubGlobal("fetch", fetched);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) =>
+      done(new Blob(["jpeg"], { type: "image/jpeg" }))
+    );
+    const whole = "https://uploads.example.org/whole.jpg";
+    await signInAs([grant("organizer")], {
+      photoUrl: "https://uploads.example.org/crop.jpg",
+      photoOriginalUrl: whole
+    });
+    await openProfile();
+
+    await press("Edit crop");
+    await screen.findByRole("dialog", { name: "Edit photo" });
+    await press("Save photo");
+
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ photoOriginalUrl: whole }) })
+      )
+    );
+    expect(fetched).toHaveBeenCalledWith(whole, { cache: "reload" });
+    // Only the new square is uploaded.
+    expect(apiMock.createProfilePhotoUpload).toHaveBeenCalledTimes(1);
   });
 
   it("needs a confirmed phone number for SMS reminders", async () => {

@@ -1128,6 +1128,43 @@ async function markInvited(repository: AppRepository, user: User): Promise<User>
   return invited;
 }
 
+/** What the profile keeps for cropping again. It goes with the photo it belongs to. */
+function originalPhoto(
+  current: User,
+  payload: Record<string, unknown>,
+  photos?: ProfilePhotoStore
+): Pick<User, "photoOriginalUrl" | "photoCrop"> {
+  if (payload.useGravatar === true || payload.photoUrl === "") {
+    return { photoOriginalUrl: undefined, photoCrop: undefined };
+  }
+  if (!optionalString(payload.photoUrl, "photoUrl")) {
+    return { photoOriginalUrl: current.photoOriginalUrl, photoCrop: current.photoCrop };
+  }
+
+  const url = optionalString(payload.photoOriginalUrl, "photoOriginalUrl");
+  if (url && photos && !photos.keyFor(url, current.userId)) {
+    throw badRequest("VALIDATION_FAILED", "That picture isn't one you uploaded");
+  }
+  const crop = url ? optionalRecord(payload.photoCrop, "photoCrop") : undefined;
+  const number = (key: string) => {
+    const value = crop?.[key];
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw badRequest("VALIDATION_FAILED", "photoCrop is not a crop");
+    }
+    return value;
+  };
+
+  return {
+    photoOriginalUrl: url,
+    photoCrop: crop && {
+      zoom: number("zoom"),
+      turns: number("turns"),
+      x: number("x"),
+      y: number("y")
+    }
+  };
+}
+
 // Deletes a photo nobody's profile uses any more. Event headshots copied from it keep
 // their own file. The profile is already saved, so a failure is only logged.
 async function discardPhoto(
@@ -1584,6 +1621,7 @@ export function createAppService(
         dietaryRestrictions: dietaryUpdate(current, payload.dietaryRestrictions),
         photoUrl: removingPhoto || useGravatar ? undefined : (photoUrl ?? current.photoUrl),
         photoRemoved: removingPhoto || (photoUrl || useGravatar ? false : current.photoRemoved),
+        ...originalPhoto(current, payload, photos),
         ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(profileText(current.bio, payload.bio, "bio"), current.bio),
         notificationPreferences:
@@ -1614,8 +1652,13 @@ export function createAppService(
       if (payload.mailingListPreferences) {
         await completeMailingListTasks(repository, context, updated);
       }
-      if (photos && current.photoUrl && current.photoUrl !== updated.photoUrl) {
-        await discardPhoto(repository, photos, current.userId, current.photoUrl);
+      if (photos) {
+        const held = [updated.photoUrl, updated.photoOriginalUrl];
+        for (const url of new Set([current.photoUrl, current.photoOriginalUrl])) {
+          if (url && !held.includes(url)) {
+            await discardPhoto(repository, photos, current.userId, url);
+          }
+        }
       }
 
       return {
@@ -1854,6 +1897,10 @@ export function createAppService(
         displayName: await changedDisplayName(repository, current, payload.displayName),
         pronouns: optionalString(payload.pronouns, "pronouns") ?? current.pronouns,
         photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
+        // A different photo was not cropped from the picture held.
+        ...(payload.photoUrl && payload.photoUrl !== current.photoUrl
+          ? { photoOriginalUrl: undefined, photoCrop: undefined }
+          : {}),
         email: nextEmail,
         ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio, current.bio),

@@ -229,7 +229,7 @@ resource "aws_s3_bucket_cors_configuration" "presenter_uploads" {
   bucket = aws_s3_bucket.presenter_uploads.id
 
   cors_rule {
-    allowed_methods = ["PUT"]
+    allowed_methods = ["GET", "PUT"]
     allowed_origins = compact([
       "https://${local.app_domain_name}",
       local.is_prod ? "" : "http://localhost:5173"

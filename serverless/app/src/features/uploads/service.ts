@@ -50,6 +50,7 @@ export interface UploadService {
   createProfilePhotoUpload(input: {
     userId: string;
     contentLength: number;
+    original?: boolean;
   }): Promise<Pick<PresenterAssetUploadResult, "assetUrl" | "uploadUrl" | "headers">>;
   /** With a file name, the browser saves it under that name. */
   createPrivateDownloadUrl(key: string, fileName?: string): Promise<string>;
@@ -57,6 +58,8 @@ export interface UploadService {
 
 /** The photo editor exports a small JPEG; this leaves plenty of room. */
 export const MAX_PROFILE_PHOTO_BYTES = 2 * 1024 * 1024;
+/** The whole picture, kept for cropping again. */
+export const MAX_ORIGINAL_PHOTO_BYTES = 8 * 1024 * 1024;
 
 /** Keeps names apart even when two files called the same arrive in the same millisecond. */
 const stamp = () => `${Date.now()}-${randomUUID().slice(0, 8)}`;
@@ -184,8 +187,9 @@ export function createUploadService(): UploadService {
       };
     },
 
-    async createProfilePhotoUpload({ userId, contentLength }) {
-      const assetKey = `public/profile-photos/${userId}/${stamp()}.jpg`;
+    async createProfilePhotoUpload({ userId, contentLength, original }) {
+      const name = original ? `${stamp()}-original` : stamp();
+      const assetKey = `public/profile-photos/${userId}/${name}.jpg`;
       const uploadUrl = await getSignedUrl(
         client,
         new PutObjectCommand({
