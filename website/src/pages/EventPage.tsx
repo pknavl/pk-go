@@ -13,7 +13,7 @@ import { useLoad } from "../hooks/useLoad";
 import { useTitle } from "../hooks/useTitle";
 import { fetchEvent, type PublicEventDetail } from "../lib/api";
 import { VenueName } from "../components/VenueName";
-import { formatDate, formatTime, safeUrl } from "../lib/format";
+import { formatDate, formatTime, safeUrl, withCollaborators } from "../lib/format";
 import { useSite } from "../site";
 
 function Details({ event, upcoming }: { event: PublicEventDetail; upcoming: boolean }) {
@@ -95,6 +95,11 @@ export default function EventPage() {
           <h1 className="text-4xl font-black tracking-tight text-balance sm:text-5xl">
             {event.name}
           </h1>
+          {event.collaborators?.length ? (
+            <p className="mt-2 text-xl font-semibold">
+              {withCollaborators(event.collaborators).trim()}
+            </p>
+          ) : null}
           {event.publicDescription ? (
             <RichHtml
               html={event.publicDescription}

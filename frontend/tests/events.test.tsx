@@ -228,11 +228,13 @@ describe("event management", () => {
     await form.findByRole("option", { name: "Eulogy" });
     type(form, "Venue", "Eulogy");
     type(form, "Volume number", "");
+    type(form, "Collaborators", "The Collider, AIGA Asheville, ");
     fireEvent.click(form.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByText("Event saved")).toBeInTheDocument();
     const { body } = (apiMock.patchEvent.mock.calls[0] as any)[0];
     expect(body).toMatchObject({ venueName: "Eulogy", volumeNumber: null, isVolume: false });
+    expect(body.collaborators).toEqual(["The Collider", "AIGA Asheville"]);
     expect(body.date).toBeUndefined();
   });
 

@@ -17,6 +17,14 @@ export interface PublicEventSummary {
   posterPortraitUrl?: string;
   ticketUrl?: string;
   status: string;
+  collaborators?: string[];
+  /** Past nights only. */
+  talks?: PublicTalk[];
+}
+
+export interface PublicTalk {
+  presenters: string[];
+  title?: string;
 }
 
 export interface PublicPresenter {

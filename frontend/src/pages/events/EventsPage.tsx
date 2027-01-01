@@ -17,6 +17,7 @@ import {
   SortHeader,
   StatusBadge
 } from "../../components/ui";
+import { CollaboratorsField, toCollaborators } from "../../components/CollaboratorsField";
 import { SlugHelp } from "../../components/SlugHelp";
 import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
@@ -27,7 +28,14 @@ import { dayKey, formatDate, fromDateInput, localDayKey } from "../../lib/dates"
 import { label } from "../../lib/format";
 import { useVenueName } from "../../hooks/useVenueName";
 
-const emptyEvent = { volumeNumber: "", slug: "", name: "", date: "", venueName: "" };
+const emptyEvent = {
+  volumeNumber: "",
+  slug: "",
+  name: "",
+  date: "",
+  venueName: "",
+  collaborators: ""
+};
 
 // As the API's `volumeSlug` writes it.
 const slugFor = (volume: string) => (volume ? `v${volume.padStart(2, "0")}` : "");
@@ -120,6 +128,7 @@ export default function EventsPage() {
           name: form.name || undefined,
           date: fromDateInput(form.date),
           venueName: form.venueName || "TBD",
+          collaborators: toCollaborators(form.collaborators),
           isVolume: form.volumeNumber !== "",
           volumeNumber: form.volumeNumber ? Number(form.volumeNumber) : undefined,
           status: "planned"
@@ -256,6 +265,10 @@ export default function EventsPage() {
           emptyLabel="To be decided"
           value={form.venueName}
           onChange={(venueName) => set({ venueName })}
+        />
+        <CollaboratorsField
+          value={form.collaborators}
+          onChange={(collaborators) => set({ collaborators })}
         />
       </FormDialog>
     </>

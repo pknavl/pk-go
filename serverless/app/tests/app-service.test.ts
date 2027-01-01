@@ -3549,3 +3549,21 @@ describe("events and event profiles", () => {
     expect(photos.erase).not.toHaveBeenCalled();
   });
 });
+
+describe("event collaborators", () => {
+  it("tidies the names, keeps them through other edits and lets them be cleared", async () => {
+    const service = createAppService(createMemoryRepository());
+    const context = makeContext();
+    const { event } = await service.createEvent(context, {
+      slug: "v44",
+      date: "2030-06-15T12:00:00.000Z",
+      collaborators: [" The Collider ", "the collider", ""]
+    });
+    expect(event.collaborators).toEqual(["the collider"]);
+
+    const renamed = await service.patchEvent(context, event.eventId, { name: "Renamed" });
+    expect(renamed.event.collaborators).toEqual(["the collider"]);
+    const cleared = await service.patchEvent(context, event.eventId, { collaborators: [] });
+    expect(cleared.event.collaborators).toEqual([]);
+  });
+});

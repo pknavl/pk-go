@@ -221,6 +221,8 @@ export interface EventRecord {
   mailchimpCampaignId?: string;
   posterAssetIds?: string[];
   posters?: EventPoster[];
+  /** Organizations the night is put on with. */
+  collaborators?: string[];
   publicDescription?: string;
   posterImageUrl?: string;
   ticketUrl?: string;
