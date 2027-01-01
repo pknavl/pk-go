@@ -89,6 +89,8 @@ function UserDetail({ userId }: { userId: string }) {
   const [comment, setComment] = useState("");
   /** The address being typed, while the change dialog is open. */
   const [newEmail, setNewEmail] = useState<string | null>(null);
+  /** The address for an invitation to someone who has none yet, while that dialog is open. */
+  const [inviteEmail, setInviteEmail] = useState<string | null>(null);
   const resource = useResource(async () => {
     const [user, comments, account, events, slack] = await Promise.all([
       getUser({ ...api, userId }),
@@ -278,7 +280,7 @@ function UserDetail({ userId }: { userId: string }) {
                   {deactivated
                     ? "Deactivated, so they can't sign in."
                     : !user.email
-                      ? "Add an email address so they can be invited to PK GO."
+                      ? "No email address yet. You can give one when you invite them."
                       : active
                         ? "Signs in with a code sent by email, or with a password if they have set one."
                         : state === "invited"
@@ -288,16 +290,18 @@ function UserDetail({ userId }: { userId: string }) {
                             : "Not invited yet. The invitation is emailed to them."}
                 </Text>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {mayManage && user.email && !deactivated && !active ? (
+                  {mayManage && !deactivated && !active ? (
                     <Button
                       disabled={busy}
                       onClick={() =>
-                        void change(async () => {
-                          const result = await inviteUser({ ...api, userId });
-                          return result.invitationSent
-                            ? `Invitation sent to ${who}`
-                            : `${user.displayName} already has an account`;
-                        })
+                        !user.email
+                          ? setInviteEmail("")
+                          : void change(async () => {
+                              const result = await inviteUser({ ...api, userId });
+                              return result.invitationSent
+                                ? `Invitation sent to ${who}`
+                                : `${user.displayName} already has an account`;
+                            })
                       }
                     >
                       {state === "invited" ? "Resend Invite" : "Invite to PK GO"}
@@ -326,6 +330,44 @@ function UserDetail({ userId }: { userId: string }) {
                   ) : null}
                 </div>
               </Panel>
+
+              <FormDialog
+                open={inviteEmail !== null}
+                onClose={() => setInviteEmail(null)}
+                title={`Invite ${user.displayName} to PK GO`}
+                submitLabel="Send Invitation"
+                busy={busy || !isEmail(inviteEmail ?? "")}
+                onSubmit={() => {
+                  if (!isEmail(inviteEmail ?? "")) {
+                    return;
+                  }
+
+                  void change(async () => {
+                    const email = inviteEmail!.trim().toLowerCase();
+                    const saved = await changeUserEmail({ ...api, userId, email });
+                    // A confirmed presenter is invited as soon as they have an address.
+                    if (!saved.user?.invitedAt) {
+                      await inviteUser({ ...api, userId });
+                    }
+                    setInviteEmail(null);
+                    return `Invitation sent to ${email}`;
+                  });
+                }}
+              >
+                <Text>
+                  They have no email address yet. This is the one they will sign in with, so check
+                  that it is theirs.
+                </Text>
+                <Field>
+                  <Label>Email</Label>
+                  <Input
+                    type="email"
+                    required
+                    value={inviteEmail ?? ""}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                  />
+                </Field>
+              </FormDialog>
 
               <FormDialog
                 open={newEmail !== null}
