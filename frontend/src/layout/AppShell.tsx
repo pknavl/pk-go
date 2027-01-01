@@ -443,8 +443,9 @@ export function AppShell() {
       >
         <div className="grow p-4 sm:p-6 lg:rounded-lg lg:bg-white lg:p-10 lg:shadow-xs lg:ring-1 lg:ring-zinc-950/5 dark:lg:bg-zinc-900 dark:lg:ring-white/10">
           <div className="mx-auto max-w-6xl">
-            {/* Keyed so that moving to another page clears a failure. */}
-            <ErrorBoundary key={pathname}>
+            {/* Keyed so that moving to another page clears a failure. An event's tabs are one
+                page, which keeps whether it is unlocked and what is being typed. */}
+            <ErrorBoundary key={pathname.replace(/^(\/events\/(?!venues)[^/]+)\/.*$/, "$1")}>
               <Suspense fallback={<Loading what="Loading page" />}>
                 <Outlet />
               </Suspense>

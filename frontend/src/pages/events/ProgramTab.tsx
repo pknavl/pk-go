@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Field, FieldGroup, Label } from "../../components/catalyst/fieldset";
@@ -12,19 +11,25 @@ import { useEventContext } from "./context";
 
 export default function ProgramTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, reload } = useEventContext();
+  const { eventId, dashboard, reload, drafts } = useEventContext();
   const { event } = dashboard;
   const { busy, run } = useAction();
-  const [draft, setDraft] = useState({
+  const draft = drafts.of("program");
+  const saved = {
     publicDescription: event.publicDescription ?? "",
     ticketUrl: event.ticketUrl ?? ""
-  });
-  const set = (change: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...change }));
+  };
+  const form = { ...saved, ...draft.changes };
+  const set = (change: Partial<typeof saved>) => draft.change(saved, change);
 
+  /** What has been typed goes along, so that what is published is what is on screen. */
   const save = (body: Record<string, unknown>, message: string) =>
     void run(async () => {
       await patchEvent({ ...api, eventId, body });
       await reload();
+      if (body.programPublished !== false) {
+        draft.discard();
+      }
       return message;
     });
 
@@ -40,13 +45,7 @@ export default function ProgramTab() {
       <form
         onSubmit={(submitted) => {
           submitted.preventDefault();
-          save(
-            {
-              publicDescription: draft.publicDescription,
-              ticketUrl: draft.ticketUrl
-            },
-            "Program details saved"
-          );
+          save(draft.changes, "Program details saved");
         }}
       >
         <FieldGroup>
@@ -54,24 +53,31 @@ export default function ProgramTab() {
             <Label>Public Description</Label>
             <Textarea
               rows={4}
-              value={draft.publicDescription}
+              value={form.publicDescription}
               onChange={(e) => set({ publicDescription: e.target.value })}
             />
           </Field>
           <Field>
             <Label>Ticket URL</Label>
-            <Input value={draft.ticketUrl} onChange={(e) => set({ ticketUrl: e.target.value })} />
+            <Input value={form.ticketUrl} onChange={(e) => set({ ticketUrl: e.target.value })} />
           </Field>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || !draft.dirty}>
               Save Program Details
             </Button>
+            {draft.dirty ? (
+              <Button outline disabled={busy} onClick={draft.discard}>
+                Discard changes
+              </Button>
+            ) : null}
             <Button
               outline
               disabled={busy}
               onClick={() =>
                 save(
-                  { programPublished: !event.programPublishedAt },
+                  event.programPublishedAt
+                    ? { programPublished: false }
+                    : { ...draft.changes, programPublished: true },
                   event.programPublishedAt ? "Program unpublished" : "Program published to website"
                 )
               }
