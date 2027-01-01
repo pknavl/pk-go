@@ -170,6 +170,8 @@ export interface AppService {
     context: AppRequestContext,
     userId: string
   ): Promise<{ ok: true; user: User; grants: Grant[]; history: ContactEntry["history"] }>;
+  /** Refuses anyone who may not change this person's photo. */
+  requirePhotoEditor(context: AppRequestContext, userId: string): Promise<void>;
   patchUser(
     context: AppRequestContext,
     userId: string,
@@ -1172,7 +1174,8 @@ function originalPhoto(
   }
 
   const url = optionalString(payload.photoOriginalUrl, "photoOriginalUrl");
-  if (url && photos && !photos.keyFor(url, current.userId)) {
+  const held = url === current.photoOriginalUrl || url === current.photoUrl;
+  if (url && !held && photos && !photos.keyFor(url, current.userId)) {
     throw badRequest("VALIDATION_FAILED", "That picture isn't one you uploaded");
   }
   const crop = url ? optionalRecord(payload.photoCrop, "photoCrop") : undefined;
@@ -1192,6 +1195,36 @@ function originalPhoto(
       x: number("x"),
       y: number("y")
     }
+  };
+}
+
+/** An organizer's change to someone's photo. What it replaces is set aside, never erased. */
+function organizerPhoto(
+  current: User,
+  payload: Record<string, unknown>,
+  photos?: ProfilePhotoStore
+): Partial<User> {
+  if (typeof payload.photoUrl !== "string" || payload.photoUrl === (current.photoUrl ?? "")) {
+    return {};
+  }
+
+  const url = payload.photoUrl;
+  const history = current.photoHistory ?? [];
+  const earlier = history.find((entry) => entry.photoUrl === url);
+  if (url && !earlier && photos && !photos.keyFor(url, current.userId)) {
+    throw badRequest("VALIDATION_FAILED", "That picture isn't one uploaded for them");
+  }
+
+  const { photoUrl, photoOriginalUrl, photoCrop } = current;
+  const replaced = photoUrl ? [{ photoUrl, photoOriginalUrl, photoCrop }] : [];
+
+  return {
+    photoUrl: url || undefined,
+    photoRemoved: !url,
+    ...(earlier
+      ? { photoOriginalUrl: earlier.photoOriginalUrl, photoCrop: earlier.photoCrop }
+      : originalPhoto(current, payload, photos)),
+    photoHistory: [...replaced, ...history.filter((entry) => entry.photoUrl !== url)]
   };
 }
 
@@ -1688,7 +1721,14 @@ export function createAppService(
         await completeMailingListTasks(repository, context, updated);
       }
       if (photos) {
-        const held = [updated.photoUrl, updated.photoOriginalUrl];
+        const held = [
+          updated.photoUrl,
+          updated.photoOriginalUrl,
+          ...(updated.photoHistory ?? []).flatMap((entry) => [
+            entry.photoUrl,
+            entry.photoOriginalUrl
+          ])
+        ];
         for (const url of new Set([current.photoUrl, current.photoOriginalUrl])) {
           if (url && !held.includes(url)) {
             await discardPhoto(repository, photos, current.userId, url);
@@ -1965,7 +2005,8 @@ export function createAppService(
       await repository.deleteUser(userId);
       await buildAudit(repository, context, "User", userId, "delete", user, undefined);
       if (photos) {
-        for (const url of [user.photoUrl, user.photoOriginalUrl]) {
+        const pictures = [user, ...(user.photoHistory ?? [])];
+        for (const url of new Set(pictures.flatMap((p) => [p.photoUrl, p.photoOriginalUrl]))) {
           const key = url && photos.keyFor(url, userId);
           if (key) {
             await photos
@@ -1975,6 +2016,12 @@ export function createAppService(
         }
       }
       return { ok: true };
+    },
+
+    async requirePhotoEditor(context, userId) {
+      requireOwnerOrOrganizer(context, userId);
+      await requireUser(repository, userId);
+      await requireMayManage(repository, context, userId);
     },
 
     async patchUser(context, userId, body) {
@@ -2011,11 +2058,7 @@ export function createAppService(
         ...current,
         displayName: await changedDisplayName(repository, current, payload.displayName),
         pronouns: profileText(current.pronouns, payload.pronouns, "pronouns"),
-        photoUrl: optionalString(payload.photoUrl, "photoUrl") ?? current.photoUrl,
-        // A different photo was not cropped from the picture held.
-        ...(payload.photoUrl && payload.photoUrl !== current.photoUrl
-          ? { photoOriginalUrl: undefined, photoCrop: undefined }
-          : {}),
+        ...organizerPhoto(current, payload, photos),
         email: nextEmail,
         ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(profileText(current.bio, payload.bio, "bio"), current.bio),

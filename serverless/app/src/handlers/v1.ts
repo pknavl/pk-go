@@ -53,6 +53,25 @@ function queryFor(event: APIGatewayProxyEventV2): Record<string, string | undefi
   return event.queryStringParameters ?? {};
 }
 
+function photoUpload(userId: string, body: unknown) {
+  const upload = body as { contentLength?: unknown; original?: unknown } | undefined;
+  const size = upload?.contentLength;
+  const original = upload?.original === true;
+  const limit = original ? MAX_ORIGINAL_PHOTO_BYTES : MAX_PROFILE_PHOTO_BYTES;
+  if (!Number.isInteger(size) || Number(size) < 1 || Number(size) > limit) {
+    throw badRequest(
+      "VALIDATION_FAILED",
+      `Profile photos must be ${limit / 1024 / 1024} MB or smaller`
+    );
+  }
+
+  return uploadService.createProfilePhotoUpload({
+    userId,
+    contentLength: Number(size),
+    original
+  });
+}
+
 export async function v1Handler(event: APIGatewayProxyEventV2) {
   try {
     const context = await resolveRequestContext(event, appRepository);
@@ -85,24 +104,7 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
 
       if (action === "photo-upload") {
-        const upload = body as { contentLength?: unknown; original?: unknown } | undefined;
-        const size = upload?.contentLength;
-        const original = upload?.original === true;
-        const limit = original ? MAX_ORIGINAL_PHOTO_BYTES : MAX_PROFILE_PHOTO_BYTES;
-        if (!Number.isInteger(size) || Number(size) < 1 || Number(size) > limit) {
-          throw badRequest(
-            "VALIDATION_FAILED",
-            `Profile photos must be ${limit / 1024 / 1024} MB or smaller`
-          );
-        }
-
-        return ok(
-          await uploadService.createProfilePhotoUpload({
-            userId: context.actor.userId,
-            contentLength: Number(size),
-            original
-          })
-        );
+        return ok(await photoUpload(context.actor.userId, body));
       }
     }
 
@@ -126,6 +128,18 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       if (method === "PATCH") {
         return ok(await service.patchUser(context, userId, body));
       }
+    }
+
+    if (
+      method === "POST" &&
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "photo-upload"
+    ) {
+      const userId = segments[2]!;
+      await service.requirePhotoEditor(context, userId);
+      return ok(await photoUpload(userId, body));
     }
 
     if (

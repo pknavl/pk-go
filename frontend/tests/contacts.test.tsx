@@ -149,3 +149,30 @@ describe("contacts", () => {
     ]);
   });
 });
+
+describe("someone's photo", () => {
+  it("lets an organizer remove it and bring an earlier one back", async () => {
+    apiMock.getUser.mockResolvedValue({
+      ok: true,
+      user: {
+        userId: "user-7",
+        displayName: "Robin Returning",
+        photoUrl: "https://example.org/now.jpg",
+        photoHistory: [{ photoUrl: "https://example.org/before.jpg" }],
+        status: "contact"
+      },
+      grants: [],
+      history: []
+    } as never);
+    renderApp("/contacts/user-7");
+
+    await press("Robin Returning's photo");
+    const dialog = await screen.findByRole("dialog", { name: "Robin Returning" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use earlier photo 1" }));
+
+    await waitFor(() => expect(apiMock.updateUser).toHaveBeenCalled());
+    expect(apiMock.updateUser.mock.calls.at(-1)).toEqual([
+      expect.objectContaining({ body: { photoUrl: "https://example.org/before.jpg" } })
+    ]);
+  });
+});

@@ -1490,6 +1490,50 @@ describe("app service MVP flows", () => {
     expect(photos.erase.mock.calls).toEqual([["crop-1.jpg"], ["whole.jpg"]]);
   });
 
+  it("never erases a photo an organizer replaced, even once they change their own", async () => {
+    const person = makeUser({ userId: "user-person", email: "p@example.org" });
+    person.photoUrl = "https://uploads.example.org/first.jpg";
+    const repository = createMemoryRepository({ users: new Map([[person.userId, person]]) });
+    const photos = {
+      keyFor: (url: string) => url.split("/").pop(),
+      posterKeyFor: () => undefined,
+      copyToHeadshot: vi.fn(async () => ""),
+      erase: vi.fn(async () => {})
+    };
+    const service = createAppService(
+      repository,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      photos
+    );
+
+    await service.patchUser(makeContext(), person.userId, { photoUrl: "" });
+    const removed = (await repository.findUserById(person.userId))!;
+    expect(removed).toMatchObject({
+      photoRemoved: true,
+      photoHistory: [{ photoUrl: person.photoUrl }]
+    });
+    expect(removed.photoUrl).toBeUndefined();
+
+    await service.patchUser(makeContext(), person.userId, { photoUrl: person.photoUrl });
+    const restored = (await repository.findUserById(person.userId))!;
+    expect(restored).toMatchObject({ photoUrl: person.photoUrl, photoRemoved: false });
+    expect(restored.photoHistory).toEqual([]);
+
+    await service.patchUser(makeContext(), person.userId, {
+      photoUrl: "https://uploads.example.org/second.jpg"
+    });
+    const replaced = (await repository.findUserById(person.userId))!;
+    await service.patchMe(makeContext({ actor: replaced }), {
+      photoUrl: "https://uploads.example.org/own.jpg"
+    });
+    expect(photos.erase.mock.calls).toEqual([["second.jpg"]]);
+  });
+
   describe("removing people", () => {
     const admin = makeUser();
     const person = makeUser({ userId: "user-person", email: "p@example.org" });
