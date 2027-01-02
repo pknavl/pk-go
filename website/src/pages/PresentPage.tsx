@@ -14,8 +14,8 @@ function Proposals() {
   if (open === false) {
     return (
       <p className="mt-3 text-zinc-600 dark:text-zinc-400">
-        We’re not taking proposals through the website just now. We’d still love to hear from you:
-        email <ProposalEmail />.
+        We’re not accepting proposals through the website just now. We’d still love to hear from
+        you: email <ProposalEmail />.
       </p>
     );
   }

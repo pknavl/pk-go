@@ -8,7 +8,13 @@ import { eventYear } from "../lib/format";
 import { useSite } from "../site";
 
 const matches = (event: PublicEventSummary, query: string) =>
-  [event.name, event.venueName, event.publicDescription, eventYear(event.date)]
+  [
+    event.name,
+    event.venueName,
+    // The words, without the formatting.
+    event.publicDescription?.replace(/<[^>]*>/g, " "),
+    eventYear(event.date)
+  ]
     .join(" ")
     .toLowerCase()
     .includes(query.trim().toLowerCase());

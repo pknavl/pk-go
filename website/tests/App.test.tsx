@@ -155,6 +155,20 @@ describe("public website", () => {
     );
   });
 
+  it("shows a formatted description, and photos at their own shape", async () => {
+    apiMocks.fetchEvent.mockResolvedValue({
+      ...upcoming,
+      publicDescription: "<p>Come <strong>early</strong></p>",
+      presenters: [{ displayName: "Pat Presenter", headshotUrl: "https://example.org/pat.jpg" }]
+    });
+    renderAt("/events/v42");
+
+    expect((await screen.findByText("early")).tagName).toBe("STRONG");
+    const photo = screen.getByRole("img", { name: "Pat Presenter headshot" });
+    expect(photo).toHaveClass("h-auto", "w-full");
+    expect(photo).not.toHaveClass("object-cover");
+  });
+
   it("stops selling tickets once a night is over", async () => {
     apiMocks.fetchSite.mockResolvedValue({ ...site, upcomingEvents: [] });
     renderAt("/events/v41");
@@ -222,7 +236,9 @@ describe("proposal form", () => {
     apiMocks.fetchProposalsOpen.mockResolvedValue(false);
     renderAt("/be-a-presenter");
 
-    expect(await screen.findByText(/not taking proposals through the website/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/not accepting proposals through the website/)
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "talk@pechakuchaavl.org" })).not.toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Submit proposal" })).not.toBeInTheDocument();
   });

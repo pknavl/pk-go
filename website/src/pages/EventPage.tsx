@@ -8,6 +8,7 @@ import {
 import { Container, PageHeading, SectionHeading } from "../components/Container";
 import { Poster } from "../components/Poster";
 import { PresenterList } from "../components/Presenters";
+import { RichHtml } from "../components/RichHtml";
 import { useLoad } from "../hooks/useLoad";
 import { useTitle } from "../hooks/useTitle";
 import { fetchEvent, type PublicEventDetail } from "../lib/api";
@@ -107,9 +108,10 @@ export default function EventPage() {
             {event.name}
           </h1>
           {event.publicDescription ? (
-            <p className="mt-4 max-w-2xl text-lg whitespace-pre-line text-zinc-600 dark:text-zinc-400">
-              {event.publicDescription}
-            </p>
+            <RichHtml
+              html={event.publicDescription}
+              className="mt-4 max-w-2xl text-lg text-zinc-600 dark:text-zinc-400"
+            />
           ) : null}
         </div>
         <div className="lg:col-start-1 lg:row-span-2 lg:row-start-1">
