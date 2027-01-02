@@ -82,6 +82,7 @@ export default function EventLayout() {
             dashboard,
             reload,
             locked,
+            unlock: () => setUnlockedId(eventId),
             editing,
             doneEditing: () => setEditingId(undefined),
             users: directory.users,

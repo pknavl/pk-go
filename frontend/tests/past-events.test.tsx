@@ -1,5 +1,5 @@
 import "./support/mocks";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import apiMock from "./support/apiMock";
 import { grant, renderApp, resetMocks, signInAs } from "./support/render";
@@ -67,15 +67,17 @@ describe("a past event", () => {
     expect(screen.getByLabelText("Ticket URL")).toHaveValue("");
   });
 
-  it("offers a presenter's main profile while locked, but not their event profile", async () => {
-    fireEvent.click(await screen.findByRole("button", { name: "Profiles of Pat Presenter" }));
+  it("shows a presenter's event profile read-only while locked, and offers to unlock", async () => {
+    expect(await screen.findByRole("link", { name: "Pat Presenter" })).toHaveAttribute(
+      "href",
+      "/users/presenter-1"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add event bio for Pat Presenter" }));
 
-    expect(await screen.findByRole("menuitem", { name: "Main profile" })).not.toHaveAttribute(
-      "aria-disabled"
-    );
-    expect(screen.getByRole("menuitem", { name: "Event profile" })).toHaveAttribute(
-      "aria-disabled",
-      "true"
-    );
+    const view = await screen.findByRole("dialog", { name: "Pat Presenter" });
+    expect(within(view).getByText("This event is locked.")).toBeInTheDocument();
+    expect(within(view).queryByRole("textbox")).not.toBeInTheDocument();
+    fireEvent.click(within(view).getByRole("button", { name: "Unlock to edit" }));
+    expect(await screen.findByRole("dialog", { name: /Presenter details/ })).toBeInTheDocument();
   });
 });
