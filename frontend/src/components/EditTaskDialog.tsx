@@ -3,6 +3,7 @@ import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
 import { patchTask, TaskRecord } from "../lib/api";
 import { dayKey, fromDateInput, fromExpiryInput } from "../lib/dates";
+import { isPersonal } from "../lib/tasks";
 import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
 import { Select } from "./catalyst/select";
@@ -11,6 +12,8 @@ import { FormDialog } from "./ui";
 
 /** Stands for several assignees, which the single picker cannot express. */
 const SEVERAL = "several";
+/** With nobody, but not open to claiming either, as some templated tasks start out. */
+const NOBODY = "nobody";
 
 export function EditTaskDialog({
   task,
@@ -32,7 +35,10 @@ export function EditTaskDialog({
     description: task.description ?? "",
     dueDate: dayKey(task.dueDate),
     expiresAt: dayKey(task.expiresAt),
-    assigneeId: task.assigneeIds.length > 1 ? SEVERAL : (task.assigneeIds[0] ?? "")
+    assigneeId:
+      task.assigneeIds.length > 1
+        ? SEVERAL
+        : (task.assigneeIds[0] ?? (task.assignmentMode === "claimable" ? "" : NOBODY))
   };
   const [form, setForm] = useState(initial);
   const set = (change: Partial<typeof initial>) =>
@@ -104,20 +110,23 @@ export function EditTaskDialog({
           onChange={(e) => set({ expiresAt: e.target.value })}
         />
       </Field>
-      <Field>
-        <Label>Assignee</Label>
-        <Select value={form.assigneeId} onChange={(e) => set({ assigneeId: e.target.value })}>
-          <option value="">Unassigned</option>
-          {initial.assigneeId === SEVERAL ? (
-            <option value={SEVERAL}>{task.assigneeIds.map(nameFor).join(", ")}</option>
-          ) : null}
-          {choices.map((userId) => (
-            <option key={userId} value={userId}>
-              {nameFor(userId)}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {isPersonal(task) ? null : (
+        <Field>
+          <Label>Assignee</Label>
+          <Select value={form.assigneeId} onChange={(e) => set({ assigneeId: e.target.value })}>
+            <option value="">Claimable</option>
+            {initial.assigneeId === NOBODY ? <option value={NOBODY}>Unassigned</option> : null}
+            {initial.assigneeId === SEVERAL ? (
+              <option value={SEVERAL}>{task.assigneeIds.map(nameFor).join(", ")}</option>
+            ) : null}
+            {choices.map((userId) => (
+              <option key={userId} value={userId}>
+                {nameFor(userId)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
     </FormDialog>
   );
 }

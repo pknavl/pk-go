@@ -261,6 +261,10 @@ const apiMock = {
   })),
   createEvent: vi.fn(async () => ({ ok: true })),
   createEventTask: vi.fn(async () => ({ ok: true })),
+  listTaskTriggers: vi.fn(async () => ({ ok: true, triggers: [] })),
+  createTaskTrigger: vi.fn(async () => ({ ok: true })),
+  patchTaskTrigger: vi.fn(async () => ({ ok: true })),
+  deleteTaskTrigger: vi.fn(async () => ({ ok: true })),
   createPresenter: vi.fn(async () => ({ ok: true })),
   patchPresenter: vi.fn(async () => ({ ok: true })),
   patchMe: vi.fn(async () => ({ ok: true, user: {} })),
@@ -314,6 +318,7 @@ const apiMock = {
     groups: []
   })),
   deactivateUser: vi.fn(async () => ({ ok: true })),
+  getUserHandover: vi.fn(async () => ({ ok: true, taskCount: 0 })),
   reactivateUser: vi.fn(async () => ({ ok: true })),
   archiveUser: vi.fn(async () => ({ ok: true })),
   unarchiveUser: vi.fn(async () => ({ ok: true })),

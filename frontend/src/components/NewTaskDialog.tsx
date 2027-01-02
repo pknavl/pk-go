@@ -2,13 +2,15 @@ import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import type { Directory } from "../hooks/useDirectory";
 import { useAction } from "../hooks/useAction";
-import { createEventTask, EventRecord } from "../lib/api";
+import { createEventTask, createTaskTrigger, EventRecord } from "../lib/api";
 import { fromDateInput, fromExpiryInput } from "../lib/dates";
 import { GENERAL_EVENT_ID } from "../lib/tasks";
+import { emptySchedule, toTriggerInput } from "../lib/triggers";
 import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
 import { Select } from "./catalyst/select";
 import { Textarea } from "./catalyst/textarea";
+import { TriggerFields } from "./TriggerFields";
 import { FormDialog } from "./ui";
 
 const emptyTask = {
@@ -40,12 +42,19 @@ export function NewTaskDialog({
   const { api } = useSignedIn();
   const { busy, run } = useAction();
   const [form, setForm] = useState(emptyTask);
+  const [triggered, setTriggered] = useState(false);
+  const [schedule, setSchedule] = useState(emptySchedule);
   const set = (change: Partial<typeof emptyTask>) =>
     setForm((current) => ({ ...current, ...change }));
   const eventId = form.eventId || (allowGeneral ? GENERAL_EVENT_ID : (events[0]?.eventId ?? ""));
 
   async function submit() {
     const created = await run(async () => {
+      if (triggered) {
+        await createTaskTrigger({ ...api, body: toTriggerInput(form, schedule) });
+        return "Triggered task created";
+      }
+
       await createEventTask({
         ...api,
         eventId,
@@ -66,6 +75,8 @@ export function NewTaskDialog({
 
     if (created) {
       setForm(emptyTask);
+      setSchedule(emptySchedule);
+      setTriggered(false);
       onClose();
     }
   }
@@ -76,10 +87,20 @@ export function NewTaskDialog({
       onClose={onClose}
       title="New task"
       submitLabel="Create Task"
-      busy={busy || !eventId}
+      busy={busy || (!triggered && !eventId)}
       onSubmit={() => void submit()}
     >
-      {allowGeneral || events.length > 1 ? (
+      <Field>
+        <Label>Type</Label>
+        <Select
+          value={triggered ? "triggered" : "once"}
+          onChange={(e) => setTriggered(e.target.value === "triggered")}
+        >
+          <option value="once">One-off</option>
+          <option value="triggered">Triggered</option>
+        </Select>
+      </Field>
+      {!triggered && (allowGeneral || events.length > 1) ? (
         <Field>
           <Label>Event</Label>
           <Select value={eventId} onChange={(e) => set({ eventId: e.target.value })}>
@@ -100,33 +121,39 @@ export function NewTaskDialog({
         <Label>Description</Label>
         <Textarea value={form.description} onChange={(e) => set({ description: e.target.value })} />
       </Field>
-      <Field>
-        <Label>Due date (optional)</Label>
-        <Input
-          type="date"
-          value={form.dueDate}
-          onChange={(e) => set({ dueDate: e.target.value })}
-        />
-      </Field>
-      <Field>
-        <Label>Expires (optional)</Label>
-        <Input
-          type="date"
-          value={form.expiresAt}
-          onChange={(e) => set({ expiresAt: e.target.value })}
-        />
-      </Field>
-      <Field>
-        <Label>Assignee</Label>
-        <Select value={form.assigneeId} onChange={(e) => set({ assigneeId: e.target.value })}>
-          <option value="">Unassigned</option>
-          {directory.organizerIds.map((userId) => (
-            <option key={userId} value={userId}>
-              {directory.nameFor(userId)}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {triggered ? (
+        <TriggerFields value={schedule} onChange={setSchedule} directory={directory} />
+      ) : (
+        <>
+          <Field>
+            <Label>Due date (optional)</Label>
+            <Input
+              type="date"
+              value={form.dueDate}
+              onChange={(e) => set({ dueDate: e.target.value })}
+            />
+          </Field>
+          <Field>
+            <Label>Expires (optional)</Label>
+            <Input
+              type="date"
+              value={form.expiresAt}
+              onChange={(e) => set({ expiresAt: e.target.value })}
+            />
+          </Field>
+          <Field>
+            <Label>Assignee</Label>
+            <Select value={form.assigneeId} onChange={(e) => set({ assigneeId: e.target.value })}>
+              <option value="">Unassigned</option>
+              {directory.organizerIds.map((userId) => (
+                <option key={userId} value={userId}>
+                  {directory.nameFor(userId)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </>
+      )}
     </FormDialog>
   );
 }

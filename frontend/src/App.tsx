@@ -12,6 +12,7 @@ import type { Access } from "./lib/access";
 const SignInPage = lazy(() => import("./pages/SignInPage"));
 const HomePage = lazy(() => import("./pages/HomePage"));
 const TasksPage = lazy(() => import("./pages/TasksPage"));
+const TriggeredTasksPage = lazy(() => import("./pages/TriggeredTasksPage"));
 const CalendarPage = lazy(() => import("./pages/CalendarPage"));
 const PresentationsPage = lazy(() => import("./pages/PresentationsPage"));
 const RsvpPage = lazy(() => import("./pages/RsvpPage"));
@@ -93,6 +94,7 @@ function AppRoutes() {
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
         <Route path="tasks" element={<TasksPage />} />
+        <Route path="tasks/triggered" element={organizerOnly(<TriggeredTasksPage />)} />
         <Route path="calendar" element={<CalendarPage />} />
         <Route
           path="presentations"
