@@ -1,3 +1,4 @@
+import { groupBy } from "../../shared/group-by";
 import { isLiveGrant } from "../auth/access";
 import type { AppRepository } from "../data/repository";
 import { ensureMainSession, findMainSession } from "./main-session";
@@ -49,13 +50,21 @@ export async function upcomingRsvpSessions(repository: AppRepository, eventId: s
  * taken to be coming to the event night.
  */
 export async function participants(repository: AppRepository, eventId: string) {
-  const [presenters, grants, users, responses, night] = await Promise.all([
+  const [presenters, grants, responses, night] = await Promise.all([
     repository.listPresentersForEvent(eventId),
     repository.listAllGrants(),
-    repository.listUsers(),
     repository.listEventRsvps(eventId),
     findMainSession(repository, eventId)
   ]);
+  // Each read by its key: a list of everyone can lag behind, and someone missing from it would
+  // have their RSVP task deleted.
+  const userIds = new Set([
+    ...presenters.map((presenter) => presenter.userId),
+    ...grants.filter((grant) => grant.kind === "org").map((grant) => grant.userId)
+  ]);
+  const users = (
+    await Promise.all([...userIds].map((userId) => repository.findUserById(userId)))
+  ).flatMap((user) => user ?? []);
   const answers = new Map<
     string,
     {
@@ -254,11 +263,16 @@ export async function syncRsvpTasks(
 
 /** Run on a schedule: sessions pass, and organizers join, without anyone editing the event. */
 export async function refreshRsvpTasks(repository: AppRepository): Promise<void> {
+  const sessions = groupBy(await repository.listSessions(), (session) => session.eventId);
+  const now = nowIso();
+
   for (const event of await repository.listEvents()) {
-    if (!event.archivedAt) {
+    let own = sessions.get(event.eventId) ?? [];
+    if (!event.archivedAt && !own.some((session) => session.kind === "event")) {
       await ensureMainSession(repository, "system", event);
+      own = await repository.listSessionsForEvent(event.eventId);
     }
-    if ((await upcomingRsvpSessions(repository, event.eventId)).length > 0) {
+    if (rsvpSessions(own).some((session) => sessionStart(session) > now)) {
       await syncRsvpTasks(repository, "system", event);
     }
   }

@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { AppRepository } from "../src/features/data/repository";
+import { foldName } from "../src/features/domain/records";
 import { availableDisplayName, claimDisplayName } from "../src/features/domain/user-names";
 
+const users = [
+  { userId: "user-1", displayName: "Alex Smith" },
+  { userId: "user-2", displayName: "alex smith 2" }
+];
 const repository = {
-  listUsers: async () => [
-    { userId: "user-1", displayName: "Alex Smith" },
-    { userId: "user-2", displayName: "alex smith 2" }
-  ]
+  findUserByDisplayName: async (name: string) =>
+    users.find((user) => foldName(user.displayName) === foldName(name))
 } as unknown as AppRepository;
 
 describe("display names", () => {

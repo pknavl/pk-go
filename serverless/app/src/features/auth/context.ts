@@ -101,7 +101,16 @@ export async function ensureUser(input: {
       authSubject: input.sub
     };
 
-    await input.repository.saveUser(user);
+    try {
+      await input.repository.saveUser(user);
+    } catch (error) {
+      // A first sign-in makes several requests at once, and another may have got there.
+      const made = await input.repository.findUserByAuthSubject(input.sub);
+      if (made) {
+        return made;
+      }
+      throw error;
+    }
     await input.repository.saveAudit({
       auditId: makeId("audit"),
       actorUserId: "system:auth",

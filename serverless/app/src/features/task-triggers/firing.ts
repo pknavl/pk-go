@@ -1,3 +1,4 @@
+import { groupBy } from "../../shared/group-by";
 import { organizerIds } from "../auth/access";
 import type { AppRepository } from "../data/repository";
 import {
@@ -181,16 +182,17 @@ export async function fireTaskTriggers(
   }
 
   const at = Date.parse(now);
+  const sessions = triggers.some((trigger) => concernsRehearsals(trigger.when.type))
+    ? groupBy(await repository.listSessions(), (session) => session.eventId)
+    : undefined;
   for (const event of await repository.listEvents()) {
     if (event.archivedAt || event.status === "cancelled") {
       continue;
     }
 
-    const rehearsals = triggers.some((trigger) => concernsRehearsals(trigger.when.type))
-      ? (await repository.listSessionsForEvent(event.eventId))
-          .filter(isRehearsal)
-          .map(rehearsalOccasion)
-      : [];
+    const rehearsals = (sessions?.get(event.eventId) ?? [])
+      .filter(isRehearsal)
+      .map(rehearsalOccasion);
 
     for (const trigger of triggers) {
       // Marked completed early, there is nothing left to prepare for.

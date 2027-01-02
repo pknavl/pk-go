@@ -118,8 +118,8 @@ export function createSlackService(
   }
 
   async function assertNotLinkedElsewhere(userId: string, slackUserId: string) {
-    const users = await repository.listUsers();
-    if (users.some((user) => user.userId !== userId && user.slackUserId === slackUserId)) {
+    const owner = await repository.findUserBySlackId(slackUserId);
+    if (owner && owner.userId !== userId) {
       throw badRequest("SLACK_ALREADY_LINKED", `Slack user '${slackUserId}' is already linked`);
     }
   }

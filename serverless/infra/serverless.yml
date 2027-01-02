@@ -13,6 +13,7 @@ provider:
 custom:
   tableName: ${env:PROJECT_SLUG}-${self:provider.stage}
   wsConnectionTableName: ${env:PROJECT_SLUG}-ws-connections-${self:provider.stage}
+  auditTableName: ${env:PROJECT_SLUG}-audit-${self:provider.stage}
   appDataTableDeletionProtection:
     dev: false
     prod: true
@@ -35,17 +36,17 @@ resources:
             AttributeType: S
           - AttributeName: SK
             AttributeType: S
-          - AttributeName: GSI1PK
+          - AttributeName: TypePK
             AttributeType: S
-          - AttributeName: GSI1SK
+          - AttributeName: TypeSK
             AttributeType: S
-          - AttributeName: GSI2PK
+          - AttributeName: DuePK
             AttributeType: S
-          - AttributeName: GSI2SK
+          - AttributeName: DueSK
             AttributeType: S
-          - AttributeName: GSI3PK
+          - AttributeName: PersonPK
             AttributeType: S
-          - AttributeName: GSI3SK
+          - AttributeName: PersonSK
             AttributeType: S
         KeySchema:
           - AttributeName: PK
@@ -53,30 +54,54 @@ resources:
           - AttributeName: SK
             KeyType: RANGE
         GlobalSecondaryIndexes:
-          - IndexName: GSI1
+          # What a person is part of.
+          - IndexName: ByPerson
             KeySchema:
-              - AttributeName: GSI1PK
+              - AttributeName: PersonPK
                 KeyType: HASH
-              - AttributeName: GSI1SK
+              - AttributeName: PersonSK
                 KeyType: RANGE
             Projection:
-              ProjectionType: KEYS_ONLY
-          - IndexName: GSI2
+              ProjectionType: ALL
+          # Only what is waiting to be done.
+          - IndexName: DueWork
             KeySchema:
-              - AttributeName: GSI2PK
+              - AttributeName: DuePK
                 KeyType: HASH
-              - AttributeName: GSI2SK
+              - AttributeName: DueSK
                 KeyType: RANGE
             Projection:
-              ProjectionType: KEYS_ONLY
-          - IndexName: GSI3
+              ProjectionType: ALL
+          # All of one type. See docs/dynamodb.md.
+          - IndexName: ByType
             KeySchema:
-              - AttributeName: GSI3PK
+              - AttributeName: TypePK
                 KeyType: HASH
-              - AttributeName: GSI3SK
+              - AttributeName: TypeSK
                 KeyType: RANGE
             Projection:
-              ProjectionType: KEYS_ONLY
+              ProjectionType: ALL
+        TimeToLiveSpecification:
+          AttributeName: ttl
+          Enabled: true
+
+    # Who changed what. Entries remove themselves after 60 days, and nothing else depends on
+    # them, so the table needs no protection or recovery.
+    AuditTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:custom.auditTableName}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: PK
+            AttributeType: S
+          - AttributeName: SK
+            AttributeType: S
+        KeySchema:
+          - AttributeName: PK
+            KeyType: HASH
+          - AttributeName: SK
+            KeyType: RANGE
         TimeToLiveSpecification:
           AttributeName: ttl
           Enabled: true
@@ -101,6 +126,11 @@ resources:
       Value: ${self:custom.tableName}
       Export:
         Name: ${self:service}-${self:provider.stage}-AppDataTableName
+
+    AuditTableName:
+      Value: ${self:custom.auditTableName}
+      Export:
+        Name: ${self:service}-${self:provider.stage}-AuditTableName
 
     WsConnectionsTableName:
       Value: ${self:custom.wsConnectionTableName}

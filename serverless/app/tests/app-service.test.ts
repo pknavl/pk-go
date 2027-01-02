@@ -1,3 +1,4 @@
+import { foldName, proposalChangeFrom } from "../src/features/domain/records";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseExpiredOrganizers } from "../src/features/app/handover";
 import { participants } from "../src/features/app/rsvp";
@@ -159,6 +160,39 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
       return Array.from(state.users.values()).find(
         (user) => user.email?.toLowerCase() === normalized
       );
+    },
+    async findUserByDisplayName(name) {
+      return (await this.listUsers()).find((user) => foldName(user.displayName) === foldName(name));
+    },
+    async findUserBySlackId(slackUserId) {
+      return (await this.listUsers()).find((user) => user.slackUserId === slackUserId);
+    },
+    async listSessions() {
+      const events = await this.listEvents();
+      return (
+        await Promise.all(events.map((event) => this.listSessionsForEvent(event.eventId)))
+      ).flat();
+    },
+    async listOpenTasks() {
+      const events = await this.listEvents();
+      const tasks = await Promise.all(
+        [...events.map((event) => event.eventId), "general"].map((id) => this.listTasksForEvent(id))
+      );
+      return tasks
+        .flat()
+        .filter((task) => ["open", "claimed", "in_progress"].includes(task.status));
+    },
+    async findEventBySlug(slug) {
+      return (await this.listEvents()).find((event) => event.slug === slug && !event.archivedAt);
+    },
+    async findVenueByName(name) {
+      return (await this.listVenues()).find((venue) => foldName(venue.name) === foldName(name));
+    },
+    async listProposalHistory(proposalId) {
+      return Array.from(state.audits.values())
+        .flat()
+        .flatMap((entry) => proposalChangeFrom(entry) ?? [])
+        .filter((change) => change.proposalId === proposalId);
     },
     async findUserByAuthSubject(authSubject) {
       return Array.from(state.users.values()).find((user) => user.authSubject === authSubject);
@@ -389,6 +423,31 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
       return [...state.notifications.values()]
         .flat()
         .filter((notification) => notification.state === "queued");
+    },
+    async saveTaskIfUnchanged(task) {
+      await this.saveTask(task);
+      return true;
+    },
+    async retireReminder() {},
+    async claimNotification(notification) {
+      return (await this.listQueuedNotifications()).find(
+        (entry) => entry.notificationId === notification.notificationId
+      );
+    },
+    async releaseNotification() {},
+    async queueNotification(notification) {
+      const held = await this.listNotificationsForUser(notification.userId);
+      const told = held.some(
+        (entry) =>
+          entry.userId === notification.userId &&
+          entry.channel === notification.channel &&
+          entry.dedupeKey === notification.dedupeKey
+      );
+      if (notification.dedupeKey && told) {
+        return false;
+      }
+      await this.saveNotification(notification);
+      return true;
     },
     async saveNotification(notification) {
       const existing =

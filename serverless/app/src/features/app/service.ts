@@ -312,6 +312,13 @@ export interface AppService {
     invitationSent: boolean;
     groups: string[];
   }>;
+  /** Every event with its sessions and tasks, and the general tasks. */
+  listWorkspace(context: AppRequestContext): Promise<{
+    ok: true;
+    events: EventRecord[];
+    sessions: SessionRecord[];
+    tasks: TaskRecord[];
+  }>;
   listTasks(
     context: AppRequestContext,
     eventId: string,
@@ -646,12 +653,8 @@ async function requireVenueNameFree(
   name: string,
   venueId?: string
 ): Promise<void> {
-  const venues = await repository.listVenues();
-  if (
-    venues.some(
-      (venue) => venue.venueId !== venueId && venue.name.toLowerCase() === name.toLowerCase()
-    )
-  ) {
+  const venue = await repository.findVenueByName(name);
+  if (venue && venue.venueId !== venueId) {
     throw conflict("VENUE_EXISTS", `A venue named '${name}' already exists`);
   }
 }
@@ -1656,10 +1659,16 @@ async function onboardAfterEmailAdded(input: {
   context: AppRequestContext;
   user: User;
   onedrive?: OneDriveService;
+  /** One saved a moment ago, which the list of their presentations may not show yet. */
+  justAdded?: PresenterOnEvent;
 }): Promise<void> {
   let user = input.user;
   let invite = true;
-  for (const presenter of await input.repository.listPresentationsForUser(user.userId)) {
+  const listed = await input.repository.listPresentationsForUser(user.userId);
+  const presentations = input.justAdded
+    ? [...listed.filter((entry) => entry.eventId !== input.justAdded!.eventId), input.justAdded]
+    : listed;
+  for (const presenter of presentations) {
     const event = await input.repository.findEventById(presenter.eventId);
     // Someone who presented before is not invited to a night that is over.
     if (presenter.pipelineStatus !== "confirmed" || !event || isPastEvent(event)) {
@@ -2505,8 +2514,7 @@ export function createAppService(
       requireOrganizer(context);
       const payload = optionalRecord(body, "body") ?? {};
       const slug = requireString(payload.slug, "slug");
-      const existingEvents = await repository.listEvents();
-      if (existingEvents.some((event) => event.slug === slug && !event.archivedAt)) {
+      if (await repository.findEventBySlug(slug)) {
         throw conflict("EVENT_SLUG_EXISTS", `Event slug '${slug}' already exists`);
       }
 
@@ -2601,12 +2609,8 @@ export function createAppService(
       const payload = optionalRecord(body, "body") ?? {};
       const posters = payload.posters === undefined ? undefined : parsePosters(payload.posters);
       const slug = optionalString(payload.slug, "slug") ?? current.slug;
-      if (
-        slug !== current.slug &&
-        (await repository.listEvents()).some(
-          (event) => event.eventId !== eventId && event.slug === slug && !event.archivedAt
-        )
-      ) {
+      const slugOwner = slug === current.slug ? undefined : await repository.findEventBySlug(slug);
+      if (slugOwner && slugOwner.eventId !== eventId) {
         throw conflict("EVENT_SLUG_EXISTS", `Event slug '${slug}' already exists`);
       }
       // Absent keeps a value; blank or null clears it.
@@ -3051,6 +3055,7 @@ export function createAppService(
           notifications,
           context,
           user,
+          justAdded: presenter,
           onedrive
         });
         user = await requireUser(repository, user.userId);
@@ -3432,6 +3437,27 @@ export function createAppService(
         invitationRecorded: true,
         invitationSent: result.invitationSent,
         groups: (await repository.listGrantsForUser(userId)).map((grant) => grant.role)
+      };
+    },
+
+    async listWorkspace(context) {
+      requireOrganizer(context);
+      const events = (await repository.listEvents()).filter((event) => !event.archivedAt);
+      const partitions = await Promise.all(
+        events.map((event) => repository.listEventItems(event.eventId))
+      );
+      const items = partitions.flat();
+      const ofType = <T>(entityType: string) =>
+        items.filter((item) => item.entityType === entityType).map((item) => item.data as T);
+
+      return {
+        ok: true,
+        events,
+        sessions: ofType<SessionRecord>("Session"),
+        tasks: [
+          ...ofType<TaskRecord>("Task"),
+          ...(await repository.listTasksForEvent(GENERAL_EVENT_ID))
+        ].map(withAction)
       };
     },
 
@@ -4179,19 +4205,25 @@ export function createAppService(
               ])
             ].map((eventId) => repository.findEventById(eventId))
           );
-      const eventIds = [
+      const eventIds = new Set([
         GENERAL_EVENT_ID,
         ...events.flatMap((event) => (event && !event.archivedAt ? [event.eventId] : []))
-      ];
+      ]);
       const now = nowIso();
+      const mine = (task: TaskRecord) => task.subjectUserId === me || task.assigneeIds.includes(me);
+      // The index finds theirs, and each is then read as it is now.
       const tasks = (
-        await Promise.all(eventIds.map((eventId) => repository.listTasksForEvent(eventId)))
-      ).flat();
+        await Promise.all(
+          (await repository.listOpenTasks())
+            .filter((task) => mine(task) && eventIds.has(task.eventId))
+            .map((task) => repository.findTaskById(task.taskId))
+        )
+      ).flatMap((task) => task ?? []);
 
       // The same tasks the Tasks page lists as mine and open.
       const count = tasks.filter(
         (task) =>
-          (task.subjectUserId === me || task.assigneeIds.includes(me)) &&
+          mine(task) &&
           task.status !== "completed" &&
           task.status !== "dismissed" &&
           !(task.expiresAt && task.expiresAt <= now)

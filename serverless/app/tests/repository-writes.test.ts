@@ -27,6 +27,7 @@ vi.mock("@aws-sdk/client-dynamodb", async (importOriginal) => {
 describe("app repository writes", () => {
   it("omits undefined optional fields instead of failing", async () => {
     vi.stubEnv("APP_TABLE_NAME", "test-table");
+    vi.stubEnv("AUDIT_TABLE_NAME", "test-audit");
     const { appRepository } = await import("../src/features/data/repository");
 
     await appRepository.saveAudit({
@@ -50,6 +51,7 @@ describe("app repository writes", () => {
 describe("proposal records", () => {
   it("share one partition, and rate limit places are only taken if free", async () => {
     vi.stubEnv("APP_TABLE_NAME", "test-table");
+    vi.stubEnv("AUDIT_TABLE_NAME", "test-audit");
     const { appRepository } = await import("../src/features/data/repository");
     requests.length = 0;
 
@@ -69,6 +71,7 @@ describe("proposal records", () => {
 describe("closing the proposal form", () => {
   it("is conditional on it being open still, in the same epoch", async () => {
     vi.stubEnv("APP_TABLE_NAME", "test-table");
+    vi.stubEnv("AUDIT_TABLE_NAME", "test-audit");
     const { appRepository } = await import("../src/features/data/repository");
     requests.length = 0;
 
@@ -90,6 +93,7 @@ describe("closing the proposal form", () => {
 describe("triggered task records", () => {
   it("saves a task together with the marker that stops it being made again", async () => {
     vi.stubEnv("APP_TABLE_NAME", "test-table");
+    vi.stubEnv("AUDIT_TABLE_NAME", "test-audit");
     const { appRepository } = await import("../src/features/data/repository");
     requests.length = 0;
 
@@ -132,6 +136,7 @@ describe("triggered task records", () => {
 describe("marking a lapsed grant", () => {
   it("only touches the grant as it was read", async () => {
     vi.stubEnv("APP_TABLE_NAME", "test-table");
+    vi.stubEnv("AUDIT_TABLE_NAME", "test-audit");
     const { appRepository } = await import("../src/features/data/repository");
     requests.length = 0;
 

@@ -1,3 +1,4 @@
+import { foldName, proposalChangeFrom } from "../src/features/domain/records";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPublicSiteService } from "../src/features/public/service";
 import type { AppRepository } from "../src/features/data/repository";
@@ -63,6 +64,37 @@ function createStubRepository(state: {
     },
     async findUserByEmail() {
       return undefined;
+    },
+    async findUserByDisplayName(name) {
+      return (await this.listUsers()).find((user) => foldName(user.displayName) === foldName(name));
+    },
+    async findUserBySlackId(slackUserId) {
+      return (await this.listUsers()).find((user) => user.slackUserId === slackUserId);
+    },
+    async listSessions() {
+      const events = await this.listEvents();
+      return (
+        await Promise.all(events.map((event) => this.listSessionsForEvent(event.eventId)))
+      ).flat();
+    },
+    async listOpenTasks() {
+      const events = await this.listEvents();
+      const tasks = await Promise.all(
+        [...events.map((event) => event.eventId), "general"].map((id) => this.listTasksForEvent(id))
+      );
+      return tasks
+        .flat()
+        .filter((task) => ["open", "claimed", "in_progress"].includes(task.status));
+    },
+    async findEventBySlug(slug) {
+      return (await this.listEvents()).find((event) => event.slug === slug && !event.archivedAt);
+    },
+    async findVenueByName(name) {
+      return (await this.listVenues()).find((venue) => foldName(venue.name) === foldName(name));
+    },
+    async listProposalHistory(proposalId) {
+      const entries = await this.listAudit("Proposal", proposalId);
+      return entries.flatMap((entry) => proposalChangeFrom(entry) ?? []);
     },
     async findUserByAuthSubject() {
       return undefined;
@@ -179,6 +211,20 @@ function createStubRepository(state: {
     },
     async listQueuedNotifications() {
       return [];
+    },
+    async saveTaskIfUnchanged(task) {
+      await this.saveTask(task);
+      return true;
+    },
+    async retireReminder() {},
+    async claimNotification(notification) {
+      return (await this.listQueuedNotifications()).find(
+        (entry) => entry.notificationId === notification.notificationId
+      );
+    },
+    async releaseNotification() {},
+    async queueNotification() {
+      return true;
     },
     async saveNotification() {},
     async findRedirects() {

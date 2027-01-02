@@ -132,6 +132,7 @@ function setup(
 
   const repository = {
     listEvents: async () => events,
+    listSessions: async () => sessions,
     listSessionsForEvent: async (id: string) => sessions.filter((s) => s.eventId === id),
     listPresentersForEvent: async (id: string) => presenters.filter((p) => p.eventId === id),
     findUserById: async (id: string) => users.get(id),
@@ -142,6 +143,21 @@ function setup(
     saveTask: async (task: TaskRecord) => void tasks.set(task.taskId, task),
     saveAudit: async (entry: AuditEntry) => void audits.push(entry),
     saveNotification: async (entry: NotificationDelivery) => void notifications.push(entry),
+    saveTaskIfUnchanged: async () => true,
+    retireReminder: async () => {},
+    queueNotification: async (entry: NotificationDelivery) => {
+      const told = notifications.some(
+        (held) =>
+          held.userId === entry.userId &&
+          held.channel === entry.channel &&
+          held.dedupeKey === entry.dedupeKey
+      );
+      if (entry.dedupeKey && told) {
+        return false;
+      }
+      notifications.push(entry);
+      return true;
+    },
     listNotificationsForUser: async () => [],
     listTaskTriggers: async () => [...triggers.values()],
     findTaskTrigger: async (id: string) => triggers.get(id),

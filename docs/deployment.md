@@ -34,19 +34,15 @@ Review a `terraform plan` and the Serverless CloudFormation changes before apply
 
 The uploads bucket name is published to SSM by Terraform and resolved by `serverless/app/serverless.yml`. Therefore, apply the target environment's Terraform before deploying any Serverless service.
 
-`serverless/infra` declares GSI1-GSI3 on the app table. DynamoDB permits only one global secondary index creation per `UpdateTable`; adding all three to an existing table in one stack update can fail. If data must be retained, add indexes in separate updates and verify each update completes before proceeding. A destructive reset of disposable pre-launch data is documented separately under **Destructive dev reset**; it is not part of the normal deployment sequence.
+CloudFormation can add or remove only one of a table's indexes per deploy. The key design is in
+[`dynamodb.md`](dynamodb.md); a stage deployed with the earlier `GSI1`-`GSI3` indexes must be
+[reset](#destructive-dev-reset-pre-launch-only).
 
 ## Production DynamoDB deletion protection
 
-The `serverless/infra` CloudFormation template enables `DeletionProtectionEnabled` on the app-data table for the `prod` stage and leaves it disabled for `dev`. The WebSocket connections table remains unprotected because it contains transient connection state, not durable application records.
+The `serverless/infra` CloudFormation template enables `DeletionProtectionEnabled` on the app-data table for the `prod` stage and leaves it disabled for `dev`. The audit table is unprotected in both: its entries expire after 60 days and nothing depends on them. The WebSocket connections table remains unprotected because it contains transient connection state, not durable application records.
 
 With production deletion protection enabled, deleting the production `serverless/infra` stack will fail rather than delete the app-data table. This is intentional. An approved production teardown or migration must first disable the protection through the production Serverless template and deploy that change, then perform the separately reviewed deletion. Never disable production protection as part of a routine deploy or reset workflow.
-
-The repository already writes `GSI1PK`/`GSI2PK`/`GSI3PK` attributes on every
-record for planned access patterns (email lookup, status collections,
-presenter history), while reads currently use partition queries and a full
-scan. Because the attributes are written up front, indexes can be attached
-later without a backfill.
 
 ## Production DynamoDB point-in-time recovery
 
@@ -336,10 +332,20 @@ VITE_PUBLIC_API_URL=https://app-api-dev.<domain> npm run dev --workspace @pkgo/w
 
 This is an exceptional recovery/reset procedure, not a deployment step. Use it only when the target stage's application data is confirmed disposable. It removes Serverless-managed CloudFormation stacks and the DynamoDB data in `serverless/infra`; it does not remove Terraform-managed Cognito, uploads, frontend hosting, certificates, or DNS resources.
 
+All three tables (app data, audit and WebSocket connections) are deleted with the `infra` stack; none is retained, so the redeploy can create them again under the same names.
+
 1. Verify AWS credentials resolve to the intended dev account and stage. Never use this procedure against production.
-2. Remove dependent services first (`api`, `ws`, `app`) and the shared `infra` service last. Use Serverless Compose/service commands so CloudFormation owns stack deletion.
-3. If deletion fails because a custom-domain API mapping blocks deletion of an API Gateway stage, inspect the stack resources and events. Only remove a mapping after confirming its domain, API, stage, and account; then retry stack removal.
-4. Redeploy with Serverless Compose. `infra` is recreated first, followed by dependent services, including the DynamoDB indexes defined in `serverless/infra/serverless.yml`.
-5. Re-provision the initial app administrator using the root README instructions, then run the dev acceptance checklist.
+2. Check out the code that is **currently deployed**. Removal reads each service's configuration, and a newer version can refer to outputs that the old `infra` stack does not have.
+3. Remove every service, with the environment variables a deploy needs (see the root README). Compose removes `app`, `ws` and `api` before `infra`, which they depend on:
+
+   ```bash
+   export PROJECT_SLUG=pk-go DOMAIN=<domain>
+   npm ci
+   cd serverless && npx serverless remove --stage dev
+   ```
+
+4. If deletion fails because a custom-domain API mapping blocks deletion of an API Gateway stage, inspect the stack resources and events. Only remove a mapping after confirming its domain, API, stage, and account; then retry stack removal.
+5. Redeploy with GitHub Actions (push to `main`, or run **Manual Deploy to Dev**), which creates `infra` first and then the other services. The recreated API domains have new addresses, and the workflow also points DNS at them; after a local deploy, run `scripts/sync-api-dns.sh` yourself.
+6. Re-provision the initial app administrator using the root README instructions, then run the dev acceptance checklist. Cognito accounts survive a reset, but app users and grants do not. If the administrator has signed in since the reset, their user record already exists and only the grant is added.
 
 Do not delete individual DynamoDB items or manually recreate CloudFormation-managed resources as a substitute for this process. For production data or a non-disposable table, plan an explicit migration and backup instead of a reset.

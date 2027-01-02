@@ -331,10 +331,10 @@ The app uses Cognito to authenticate people, but DynamoDB `Grant` records are th
 
 Requirements:
 
-- Deploy the environment's Terraform and Serverless services first (`infra`, `app`, `ws`, and `api`); GSI2/GSI3 and the Cognito `admin` group must be active.
+- Deploy the environment's Terraform and Serverless services first (`infra`, `app`, `ws`, and `api`); the app table's `ByType` index and the Cognito `admin` group must be active.
 - Use temporary AWS Identity Center credentials for the target account. Do not use a read-only profile or long-lived access keys for this write operation.
 - The operator must control the invited email address. The command account-checks against `--expected-account-id`, and writes are disabled by default.
-- The operator role needs narrowly scoped permissions: `ssm:GetParameter` for the environment Cognito pool ID; DynamoDB `DescribeTable`, `GetItem`, `Query`, `BatchGetItem`, and `TransactWriteItems` for the app table and its GSI2/GSI3 indexes; and Cognito `GetGroup`, `AdminGetUser`, `AdminCreateUser`, `AdminListGroupsForUser`, and `AdminAddUserToGroup` for that environment's user pool.
+- The operator role needs narrowly scoped permissions: `ssm:GetParameter` for the environment Cognito pool ID; DynamoDB `DescribeTable`, `GetItem`, `Query`, `BatchGetItem`, `PutItem`, and `ConditionCheckItem` for the app table and its `ByType` index, and `PutItem` for the audit table; and Cognito `GetGroup`, `AdminGetUser`, `AdminCreateUser`, `AdminListGroupsForUser`, and `AdminAddUserToGroup` for that environment's user pool.
 
 Replace `YOUR_12_DIGIT_DEV_ACCOUNT_ID` below with the dev account ID verified from `aws sts get-caller-identity`. First, run a dry run in dev and review the target account, table, user pool, email, and planned actions:
 

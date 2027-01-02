@@ -6,6 +6,7 @@ import { DescribeTableCommand, DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
+import { loadRecords } from "./load-ts.mjs";
 
 const options = {
   stage: { type: "string" },
@@ -90,49 +91,29 @@ async function batchGetAll(ddb, tableName, keys) {
   return items;
 }
 
-async function getUserByEmail(ddb, tableName, email) {
-  const indexItems = await queryAll(ddb, {
-    TableName: tableName,
-    IndexName: "GSI2",
-    KeyConditionExpression: "GSI2PK = :emailPk AND begins_with(GSI2SK, :userPrefix)",
-    ExpressionAttributeValues: {
-      ":emailPk": `EXT#EMAIL#${email}`,
-      ":userPrefix": "USER#"
-    }
-  });
-  const records = await batchGetAll(ddb, tableName, indexItems.map(({ PK, SK }) => ({ PK, SK })));
-  const users = records
-    .filter((item) => item.entityType === "User" && item.SK === "PROFILE")
-    .map((item) => item.data);
-  if (users.length > 1) {
-    fail(`Multiple app users match ${email}; resolve the duplicate records manually.`);
-  }
-  return users[0];
+/** The app's lookup records: see docs/dynamodb.md. */
+async function getLookup(ddb, tableName, key) {
+  const result = await ddb.send(new GetCommand({ TableName: tableName, Key: key, ConsistentRead: true }));
+  return result.Item?.ownerId;
 }
 
-const foldName = (name) => name.trim().replace(/\s+/g, " ").toLowerCase();
-
-// Mirrors the app rule in src/features/domain/user-names.ts.
-async function getTakenDisplayNames(ddb, tableName) {
-  const indexItems = [];
-  for (const status of ["active", "deactivated", "archived"]) {
-    indexItems.push(...await queryAll(ddb, {
-      TableName: tableName,
-      IndexName: "GSI3",
-      KeyConditionExpression: "GSI3PK = :userPk",
-      ExpressionAttributeValues: { ":userPk": `COLLECTION#USER#${status}` }
-    }));
-  }
-  const records = await batchGetAll(ddb, tableName, indexItems.map(({ PK, SK }) => ({ PK, SK })));
-  return new Set(records.map((item) => foldName(item.data.displayName)));
+async function getUserByEmail(ddb, tableName, records, email) {
+  const userId = await getLookup(ddb, tableName, records.lookupKey("EMAIL", email));
+  if (!userId) return undefined;
+  const result = await ddb.send(new GetCommand({
+    TableName: tableName,
+    Key: { PK: `USER#${userId}`, SK: "PROFILE" },
+    ConsistentRead: true
+  }));
+  return result.Item?.data;
 }
 
 async function getOrganizationAdminGrants(ddb, tableName) {
   const indexItems = await queryAll(ddb, {
     TableName: tableName,
-    IndexName: "GSI3",
-    KeyConditionExpression: "GSI3PK = :grantPk",
-    ExpressionAttributeValues: { ":grantPk": "COLLECTION#GRANT#org" }
+    IndexName: "ByType",
+    KeyConditionExpression: "TypePK = :grant",
+    ExpressionAttributeValues: { ":grant": "GRANT" }
   });
   const records = await batchGetAll(ddb, tableName, indexItems.map(({ PK, SK }) => ({ PK, SK })));
   return records
@@ -199,6 +180,8 @@ async function main() {
   if (!caller.Arn) fail("Unable to determine caller ARN.");
 
   const tableName = `${project}-${stage}`;
+  const auditTableName = `${project}-audit-${stage}`;
+  const records = await loadRecords();
   const poolParameter = `/${project}/${stage}/cognito/user-pool-id`;
   const userPoolId = awsCli(["ssm", "get-parameter", "--name", poolParameter, "--region", region, "--query", "Parameter.Value", "--output", "text"]);
   if (!userPoolId || userPoolId === "None") fail(`SSM parameter ${poolParameter} has no value.`);
@@ -207,20 +190,14 @@ async function main() {
   if (tableDescription.Table?.TableStatus !== "ACTIVE") {
     fail(`DynamoDB table ${tableName} is not ACTIVE.`);
   }
-  const activeIndexes = new Set(
-    (tableDescription.Table?.GlobalSecondaryIndexes ?? [])
-      .filter((index) => index.IndexStatus === "ACTIVE")
-      .map((index) => index.IndexName)
-  );
-  for (const requiredIndex of ["GSI2", "GSI3"]) {
-    if (!activeIndexes.has(requiredIndex)) {
-      fail(`DynamoDB table ${tableName} does not have active ${requiredIndex}; deploy Serverless infra first.`);
-    }
+  const byType = tableDescription.Table?.GlobalSecondaryIndexes?.find((index) => index.IndexName === "ByType");
+  if (byType?.IndexStatus !== "ACTIVE") {
+    fail(`DynamoDB table ${tableName} does not have an active ByType index; deploy Serverless infra first.`);
   }
 
   await cognito.send(new GetGroupCommand({ UserPoolId: userPoolId, GroupName: "admin" }));
 
-  let existingUser = await getUserByEmail(ddb, tableName, email);
+  let existingUser = await getUserByEmail(ddb, tableName, records, email);
 
   const existingLock = await ddb.send(new GetCommand({
     TableName: tableName,
@@ -265,11 +242,12 @@ async function main() {
   const requestedName = values["display-name"]?.trim().replace(/\s+/g, " ");
   let displayName = requestedName || email.split("@")[0];
   if (!existingUser) {
-    const takenNames = await getTakenDisplayNames(ddb, tableName);
-    if (requestedName && takenNames.has(foldName(requestedName))) {
+    const isTaken = async (name) =>
+      Boolean(await getLookup(ddb, tableName, records.lookupKey("NAME", records.foldName(name))));
+    if (requestedName && (await isTaken(requestedName))) {
       fail(`Display name "${requestedName}" is already taken; choose another.`);
     }
-    for (let suffix = 2; takenNames.has(foldName(displayName)); suffix += 1) {
+    for (let suffix = 2; await isTaken(displayName); suffix += 1) {
       displayName = `${requestedName || email.split("@")[0]} ${suffix}`;
     }
   }
@@ -339,10 +317,6 @@ async function main() {
       timestamp: now,
       requestContext: { source: `initial-admin-provisioning:${caller.Arn}` }
     };
-    const auditKey = {
-      PK: `AUDIT#Grant#${grantId}`,
-      SK: `${now}#${auditId}`
-    };
     const bootstrapLock = {
       PK: "SYSTEM#BOOTSTRAP",
       SK: "INITIAL_ADMIN",
@@ -364,13 +338,18 @@ async function main() {
           emailNormalized: email,
           displayName: user.displayName,
           createdAt: user.createdAt,
-          GSI2PK: `EXT#EMAIL#${email}`,
-          GSI2SK: `USER#${user.userId}`,
-          GSI3PK: `COLLECTION#USER#${user.status}`,
-          GSI3SK: `${user.createdAt}#${user.userId}`
+          ...records.indexAttributes("User", user),
+          lookupKeys: records.lookupKeysAttribute(records.lookupsFor("User", user))
         },
         ConditionExpression: "attribute_not_exists(PK) AND attribute_not_exists(SK)"
       } });
+      for (const { PK, SK } of records.lookupsFor("User", user)) {
+        transactItems.push({ Put: {
+          TableName: tableName,
+          Item: { PK, SK, entityType: "Lookup", ownerId: user.userId },
+          ConditionExpression: "attribute_not_exists(PK)"
+        } });
+      }
       const userAuditId = `audit_${randomUUID()}`;
       const userAuditEntry = {
         auditId: userAuditId,
@@ -383,20 +362,8 @@ async function main() {
         requestContext: { source: `initial-admin-provisioning:${caller.Arn}` }
       };
       transactItems.push({ Put: {
-        TableName: tableName,
-        Item: {
-          PK: `AUDIT#User#${user.userId}`,
-          SK: `${now}#${userAuditId}`,
-          entityType: "AuditEntry",
-          data: userAuditEntry,
-          auditId: userAuditId,
-          actorUserId: userAuditEntry.actorUserId,
-          auditedEntityType: "User",
-          auditedEntityId: user.userId,
-          action: "create",
-          timestamp: now
-        },
-        ConditionExpression: "attribute_not_exists(PK) AND attribute_not_exists(SK)"
+        TableName: auditTableName,
+        Item: records.expiringAuditItem(userAuditEntry)
       } });
     } else {
       transactItems.push({ ConditionCheck: {
@@ -420,25 +387,16 @@ async function main() {
           kind: "org",
           role: "admin",
           grantedAt: grant.grantedAt,
-          GSI3PK: "COLLECTION#GRANT#org",
-          GSI3SK: `${grant.grantedAt}#${grantId}`
+          ...records.indexAttributes("Grant", grant)
         },
         ConditionExpression: "attribute_not_exists(PK) AND attribute_not_exists(SK)"
       } });
+    }
+
+    if (!existingAdminGrant) {
       transactItems.push({ Put: {
-        TableName: tableName,
-        Item: {
-          ...auditKey,
-          entityType: "AuditEntry",
-          data: auditEntry,
-          auditId,
-          actorUserId: auditEntry.actorUserId,
-          auditedEntityType: "Grant",
-          auditedEntityId: grantId,
-          action: "create",
-          timestamp: now
-        },
-        ConditionExpression: "attribute_not_exists(PK) AND attribute_not_exists(SK)"
+        TableName: auditTableName,
+        Item: records.expiringAuditItem(auditEntry)
       } });
     }
 
