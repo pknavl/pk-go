@@ -16,6 +16,7 @@ import { label } from "../../lib/format";
 import { DraftNotice } from "../../components/DraftNotice";
 import { useDraft } from "../../hooks/useDraft";
 import { eventDraft } from "./drafts";
+import { useVenueName } from "../../hooks/useVenueName";
 
 const statuses: EventRecord["status"][] = [
   "draft",
@@ -77,6 +78,7 @@ export function EventDetails({
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
+  const venueName = useVenueName();
   const draft = useDraft<Form>(eventDraft(event.eventId, "details"), formOf(event));
 
   if (!editing) {
@@ -85,7 +87,7 @@ export function EventDetails({
       ["Name", event.name],
       ["Web address", event.slug],
       ["Date", formatDate(event.date)],
-      ["Venue", event.venueName === "TBD" ? "To be decided" : event.venueName],
+      ["Venue", event.venueName === "TBD" ? "To be decided" : venueName(event.venueName)],
       ...times.map(([key, title]) => [title, event[key] ? formatTime(event[key]) : ""]),
       ["Status", label(event.status)],
       ["Food truck", event.foodTruckInfo],

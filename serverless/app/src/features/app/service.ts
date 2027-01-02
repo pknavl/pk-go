@@ -13,6 +13,7 @@ import {
   optionalBoolean,
   optionalRecord,
   optionalString,
+  optionalWebUrl,
   requireString
 } from "../../shared/validation";
 import {
@@ -2606,8 +2607,14 @@ export function createAppService(
     },
 
     async listVenues(context) {
-      requireOrganizer(context);
-      return { ok: true, venues: await repository.listVenues() };
+      const venues = await repository.listVenues();
+      // Anyone signed in may see where a venue is; the notes on it are for organizers.
+      return {
+        ok: true,
+        venues: isOrganizer(context)
+          ? venues
+          : venues.map((venue) => ({ ...venue, notes: undefined }))
+      };
     },
 
     async createVenue(context, body) {
@@ -2620,6 +2627,7 @@ export function createAppService(
         venueId: makeId("venue"),
         name,
         address: optionalString(payload.address, "address"),
+        websiteUrl: optionalWebUrl(payload.websiteUrl, "websiteUrl"),
         notes: optionalString(payload.notes, "notes"),
         createdAt: now,
         createdBy: context.actor.userId,
@@ -2648,6 +2656,10 @@ export function createAppService(
           payload.address === undefined
             ? current.address
             : optionalString(payload.address, "address"),
+        websiteUrl:
+          payload.websiteUrl === undefined
+            ? current.websiteUrl
+            : optionalWebUrl(payload.websiteUrl, "websiteUrl"),
         notes: payload.notes === undefined ? current.notes : optionalString(payload.notes, "notes"),
         updatedAt: nowIso()
       };

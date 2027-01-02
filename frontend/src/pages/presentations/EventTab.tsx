@@ -5,15 +5,24 @@ import { Panel } from "../../components/ui";
 import type { EventRecord } from "../../lib/api";
 import { formatDate, formatDateTime, formatTime } from "../../lib/dates";
 import { label } from "../../lib/format";
+import { useVenueName } from "../../hooks/useVenueName";
 
 export function EventTab({ event }: { event: EventRecord }) {
+  const venueName = useVenueName();
   const rehearsals = (event.sessions ?? []).filter((session) =>
     session.kind.startsWith("rehearsal")
   );
 
   return (
     <div className="max-w-2xl space-y-6">
-      <Panel title={event.name} description={`${formatDate(event.date)} · ${event.venueName}`}>
+      <Panel
+        title={event.name}
+        description={
+          <>
+            {formatDate(event.date)} · {venueName(event.venueName)}
+          </>
+        }
+      >
         <Text>
           {event.doorsTime ? formatTime(event.doorsTime) : "TBD"} doors,{" "}
           {event.eventStartTime ? formatTime(event.eventStartTime) : "TBD"} start
@@ -38,7 +47,7 @@ export function EventTab({ event }: { event: EventRecord }) {
                   {label(session.kind)} · {formatDateTime(session.date)}
                 </span>
                 {" · "}
-                {session.venueOverride ?? event.venueName}
+                {venueName(session.venueOverride ?? event.venueName)}
                 {session.meetingUrl ? (
                   <>
                     {" · "}

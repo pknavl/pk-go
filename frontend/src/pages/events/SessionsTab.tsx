@@ -44,6 +44,7 @@ import {
 } from "../../lib/dates";
 import { label, sessionName } from "../../lib/format";
 import { useEventContext } from "./context";
+import { useVenueName } from "../../hooks/useVenueName";
 
 const kinds = ["rehearsal_1", "rehearsal_2", "rehearsal_3", "event", "debrief", "custom"];
 
@@ -69,6 +70,7 @@ function formFor(session?: SessionRecord) {
 
 export default function SessionsTab() {
   const { me, api } = useSignedIn();
+  const venueName = useVenueName();
   const { eventId, dashboard, nameFor, reload, users } = useEventContext();
   const { busy, run } = useAction();
   /** The session being edited, "" for a new one, or none. */
@@ -235,7 +237,9 @@ export default function SessionsTab() {
                 <TableRow key={session.sessionId}>
                   <TableCell>{sessionName(session.kind)}</TableCell>
                   <TableCell>{formatDateTime(session.date)}</TableCell>
-                  <TableCell>{session.venueOverride ?? dashboard.event.venueName}</TableCell>
+                  <TableCell>
+                    {venueName(session.venueOverride ?? dashboard.event.venueName)}
+                  </TableCell>
                   <TableCell className="text-right">
                     <RowButton onClick={() => setEditingId(session.sessionId)}>Edit</RowButton>
                     {/* The event's own session goes only with the event. */}

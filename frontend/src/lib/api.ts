@@ -84,6 +84,7 @@ export interface VenueRecord {
   venueId: string;
   name: string;
   address?: string;
+  websiteUrl?: string;
   notes?: string;
   createdAt: string;
   createdBy: string;

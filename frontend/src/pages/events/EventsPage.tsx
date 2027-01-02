@@ -25,6 +25,7 @@ import { useResource } from "../../hooks/useResource";
 import { createEvent, EventRecord, listEvents, patchMe } from "../../lib/api";
 import { dayKey, formatDate, fromDateInput, localDayKey } from "../../lib/dates";
 import { label } from "../../lib/format";
+import { useVenueName } from "../../hooks/useVenueName";
 
 const emptyEvent = { volumeNumber: "", slug: "", name: "", date: "", venueName: "" };
 
@@ -52,6 +53,7 @@ function sortEvents(events: EventRecord[], { key, direction }: Sort<Column>): Ev
 
 export default function EventsPage() {
   const { me, api } = useSignedIn();
+  const venueName = useVenueName();
   const { refreshMe } = useAuth();
   const resource = useResource(() => listEvents(api), "", { live: ["events"] });
   const navigate = useNavigate();
@@ -197,7 +199,7 @@ export default function EventsPage() {
                       >
                         <TableCell className="font-medium">{event.name}</TableCell>
                         <TableCell>{formatDate(event.date)}</TableCell>
-                        <TableCell>{event.venueName}</TableCell>
+                        <TableCell>{venueName(event.venueName)}</TableCell>
                         <TableCell className="text-zinc-500">{event.slug}</TableCell>
                         <TableCell>
                           <StatusBadge status={event.status} />

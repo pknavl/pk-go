@@ -416,6 +416,7 @@ describe("public program details", () => {
           venueId: "venue-1",
           name: "the grey eagle",
           address: "185 Clingman Ave",
+          websiteUrl: "https://venue.example.org",
           notes: "Internal only",
           createdAt: published,
           createdBy: "user-1",
@@ -428,6 +429,7 @@ describe("public program details", () => {
 
     expect(detail).toMatchObject({
       venueAddress: "185 Clingman Ave",
+      venueWebsiteUrl: "https://venue.example.org",
       foodTruckInfo: "Tacos",
       accessibilityNotes: "Step-free entry",
       posterPortraitUrl: "https://example.org/tall-web.png"

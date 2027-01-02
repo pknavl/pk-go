@@ -21,6 +21,7 @@ import { getEventDashboard } from "../../lib/api";
 import { formatDate, hasPassed } from "../../lib/dates";
 import type { EventContext } from "./context";
 import { draftSections, useEventDrafts } from "./drafts";
+import { useVenueName } from "../../hooks/useVenueName";
 
 const tabs = [
   { path: "", name: "Overview" },
@@ -39,6 +40,7 @@ export default function EventLayout() {
   const { api } = useSignedIn();
   const { pathname } = useLocation();
   const directory = useDirectory();
+  const venueName = useVenueName();
   const resource = useResource(() => getEventDashboard({ ...api, eventId }), eventId, {
     live: ["events", "sessions", "presenters", "presentations", "tasks", "rsvps", "users"]
   });
@@ -99,7 +101,11 @@ export default function EventLayout() {
             <>
               <PageHeader
                 title={event.name}
-                description={`${formatDate(event.date)} · ${event.venueName}`}
+                description={
+                  <>
+                    {formatDate(event.date)} · {venueName(event.venueName)}
+                  </>
+                }
               >
                 <StatusBadge status={event.status} />
                 {past ? (

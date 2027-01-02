@@ -971,3 +971,35 @@ describe("the roster's pictures and invitations", () => {
     expect(row.queryByRole("button", { name: /PK GO account/ })).not.toBeInTheDocument();
   });
 });
+
+describe("venue names", () => {
+  beforeEach(async () => {
+    resetMocks();
+    await signInAs([grant("organizer")]);
+  });
+
+  it.each([
+    ["their website", { websiteUrl: "https://eulogy.example.org", address: "10 Buxton Ave" }],
+    ["a map, with only an address", { address: "10 Buxton Ave" }]
+  ])("link to %s", async (_what, known) => {
+    apiMock.listVenues.mockResolvedValue({
+      ok: true,
+      venues: [{ venueId: "venue-1", name: "Eulogy", ...known }]
+    } as never);
+    renderApp("/events/venues");
+
+    expect(await screen.findByRole("link", { name: "Eulogy" })).toHaveAttribute(
+      "href",
+      "websiteUrl" in known
+        ? "https://eulogy.example.org"
+        : "https://www.google.com/maps/search/?api=1&query=Eulogy%2C%2010%20Buxton%20Ave"
+    );
+  });
+
+  it("are plain text with neither", async () => {
+    renderApp("/events/venues");
+
+    expect(await screen.findByText("Eulogy")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Eulogy" })).not.toBeInTheDocument();
+  });
+});

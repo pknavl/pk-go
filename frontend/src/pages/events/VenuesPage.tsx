@@ -17,6 +17,7 @@ import { VenueDialog } from "../../components/VenueDialog";
 import { useAction } from "../../hooks/useAction";
 import { useResource } from "../../hooks/useResource";
 import { deleteVenue, listVenues, VenueRecord } from "../../lib/api";
+import { venueLink } from "../../lib/venues";
 
 export default function VenuesPage() {
   const { api } = useSignedIn();
@@ -49,6 +50,7 @@ export default function VenuesPage() {
                 <TableRow>
                   <TableHeader>Name</TableHeader>
                   <TableHeader>Address</TableHeader>
+                  <TableHeader>Website</TableHeader>
                   <TableHeader>Notes</TableHeader>
                   <TableHeader>
                     <span className="sr-only">Actions</span>
@@ -58,8 +60,22 @@ export default function VenuesPage() {
               <TableBody>
                 {venues.map((venue) => (
                   <TableRow key={venue.venueId}>
-                    <TableCell className="font-medium">{venue.name}</TableCell>
+                    <TableCell className="font-medium">
+                      {venueLink(venue) ? (
+                        <Link
+                          href={venueLink(venue)!}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline"
+                        >
+                          {venue.name}
+                        </Link>
+                      ) : (
+                        venue.name
+                      )}
+                    </TableCell>
                     <TableCell>{venue.address ?? "—"}</TableCell>
+                    <TableCell>{venue.websiteUrl ?? "—"}</TableCell>
                     <TableCell className="whitespace-normal">{venue.notes ?? "—"}</TableCell>
                     <TableCell className="text-right">
                       <RowButton onClick={() => setEditing(venue)}>Edit</RowButton>

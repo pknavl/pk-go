@@ -155,6 +155,19 @@ describe("public website", () => {
     );
   });
 
+  it("links a venue only to something real", async () => {
+    renderAt("/events/v42");
+
+    expect(await screen.findByRole("link", { name: "The Grey Eagle" })).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=The%20Grey%20Eagle%2C%20185%20Clingman%20Ave"
+    );
+    cleanup();
+    renderAt("/events/v41");
+    expect(await screen.findByText("The Mule")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "The Mule" })).not.toBeInTheDocument();
+  });
+
   it("shows a formatted description, and photos at their own shape", async () => {
     apiMocks.fetchEvent.mockResolvedValue({
       ...upcoming,
