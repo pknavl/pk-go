@@ -1661,9 +1661,10 @@ describe("app service MVP flows", () => {
     });
   });
 
-  it("deletes a removed photo after giving copied headshots their own file", async () => {
+  it("deletes a removed crop after giving copied headshots their own file", async () => {
     const actor = makeUser({ userId: "user-me" });
     actor.photoUrl = "https://uploads.example.org/me.jpg";
+    actor.photoOriginalUrl = "https://uploads.example.org/whole.jpg";
     const repository = createMemoryRepository({ users: new Map([[actor.userId, actor]]) });
     await repository.savePresenterOnEvent({
       eventId: "event-1",
@@ -1727,7 +1728,9 @@ describe("app service MVP flows", () => {
 
     const removed = await service.patchMe(makeContext({ actor: first.user }), { photoUrl: "" });
     expect(removed.user.photoOriginalUrl).toBeUndefined();
-    expect(photos.erase.mock.calls).toEqual([["crop-1.jpg"], ["whole.jpg"]]);
+    // The whole picture can be chosen again.
+    expect(removed.user.photoHistory).toEqual([{ photoUrl: actor.photoUrl }]);
+    expect(photos.erase.mock.calls).toEqual([["crop-1.jpg"]]);
   });
 
   it("never erases a photo an organizer replaced, even once they change their own", async () => {
@@ -1768,10 +1771,14 @@ describe("app service MVP flows", () => {
       photoUrl: "https://uploads.example.org/second.jpg"
     });
     const replaced = (await repository.findUserById(person.userId))!;
-    await service.patchMe(makeContext({ actor: replaced }), {
+    const own = await service.patchMe(makeContext({ actor: replaced }), {
       photoUrl: "https://uploads.example.org/own.jpg"
     });
-    expect(photos.erase.mock.calls).toEqual([["second.jpg"]]);
+    expect(own.user.photoHistory).toEqual([
+      { photoUrl: "https://uploads.example.org/second.jpg" },
+      { photoUrl: person.photoUrl }
+    ]);
+    expect(photos.erase).not.toHaveBeenCalled();
   });
 
   it("replaces an organizer's crop, and sets aside only whole pictures", async () => {
@@ -2053,7 +2060,7 @@ describe("app service MVP flows", () => {
       posterImageUrl: "https://uploads.example.org/poster.png"
     });
     expect(published.event.programPublishedAt).toBeTruthy();
-    expect(published.event.publicDescription).toBe("Come see nine speakers");
+    expect(published.event.publicDescription).toBe("<p>Come see nine speakers</p>");
 
     const unpublished = await service.patchEvent(context, event.eventId, {
       programPublished: false
@@ -3252,5 +3259,87 @@ describe("tasks of someone who stops being an organizer", () => {
 
       expect((await participants(repository, "event-1")).has("olive")).toBe(false);
     });
+  });
+});
+
+describe("events and event profiles", () => {
+  const photos = {
+    keyFor: (url: string) => (url.includes("/profile/") ? url : undefined),
+    posterKeyFor: () => undefined,
+    copyToHeadshot: vi.fn(async () => ""),
+    erase: vi.fn(async () => {})
+  };
+  const serviceFor = (repository: AppRepository) =>
+    createAppService(
+      repository,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      photos
+    );
+
+  it("gives a new event a readable ID, and never one already used", async () => {
+    const repository = createMemoryRepository();
+    const service = serviceFor(repository);
+    const create = (slug: string) =>
+      service.createEvent(makeContext(), { slug, date: "2099-01-01T12:00:00.000Z" });
+
+    const { event } = await create("v36");
+    expect(event.eventId).toBe("v36");
+    // Its address moves on, and the ID stays with it.
+    await service.patchEvent(makeContext(), "v36", { slug: "old-v36" });
+    expect((await create("v36")).event).toMatchObject({ eventId: "v36-2", slug: "v36" });
+  });
+
+  it("reads names from a new person's display name, and follows a rename", async () => {
+    const repository = createMemoryRepository();
+    const service = serviceFor(repository);
+
+    const { user } = await service.createUser(makeContext(), { displayName: "Robin Reyes" });
+    expect(user).toMatchObject({ firstName: "Robin", lastName: "Reyes" });
+    const renamed = await service.patchUser(makeContext(), user.userId, { displayName: "Bird" });
+    expect(renamed.user.firstName).toBeUndefined();
+    expect(renamed.user.lastName).toBeUndefined();
+  });
+
+  it("lets an organizer set and clear a presenter's bio and photo for an event", async () => {
+    const person = makeUser({ userId: "user-person", email: "p@example.org" });
+    person.photoUrl = "https://files.example.org/profile/now.jpg";
+    const repository = createMemoryRepository({
+      users: new Map([[person.userId, person]]),
+      events: new Map([["event-1", makeEvent({ eventId: "event-1" })]])
+    });
+    const then = "https://files.example.org/presenter-assets/event-1/then.jpg";
+    await repository.savePresenterOnEvent({
+      eventId: "event-1",
+      userId: person.userId,
+      pipelineStatus: "prospective",
+      bio: "<p>Before</p>",
+      headshotUrl: then,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      createdBy: "user-1",
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    });
+    const service = serviceFor(repository);
+
+    await expect(service.getUser(makeContext(), person.userId)).resolves.toMatchObject({
+      photos: [then]
+    });
+    const chosen = await service.patchUser(makeContext(), person.userId, { photoUrl: then });
+    expect(chosen.user.photoUrl).toBe(then);
+    expect(chosen.user.photoHistory).toEqual([
+      { photoUrl: "https://files.example.org/profile/now.jpg" }
+    ]);
+
+    const cleared = await service.patchPresenter(makeContext(), "event-1", person.userId, {
+      bio: "",
+      headshotUrl: ""
+    });
+    expect(cleared.presenter.bio).toBeUndefined();
+    expect(cleared.presenter.headshotUrl).toBeUndefined();
+    expect(photos.erase).not.toHaveBeenCalled();
   });
 });

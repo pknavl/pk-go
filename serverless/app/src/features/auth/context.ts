@@ -1,4 +1,5 @@
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import { splitDisplayName } from "../domain/person-names";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { forbidden, unauthorized } from "../../shared/app-error";
 import { makeId } from "../../shared/ids";
@@ -92,6 +93,7 @@ export async function ensureUser(input: {
         input.repository,
         input.name?.trim() || normalizedEmail?.split("@")[0] || input.sub
       ),
+      ...splitDisplayName(input.name ?? ""),
       email: normalizedEmail,
       status: "active",
       createdAt: now,

@@ -279,6 +279,18 @@ describe("public site service", () => {
     expect(site.pastEvents.map((event) => event.slug)).toEqual(["v40"]);
   });
 
+  it.each(["vol42", "volume-42", "pkn-v42", "volume-42-our-next-event"])(
+    "answers the old address %s with that volume",
+    async (slug) => {
+      const repository = createStubRepository({
+        events: [makeEvent({ slug: "v42", programPublishedAt: "2026-06-01T00:00:00.000Z" })]
+      });
+
+      const detail = await createPublicSiteService(repository).getEventBySlug(slug);
+      expect(detail?.slug).toBe("v42");
+    }
+  );
+
   it("returns published event details with confirmed in-program presenters in order", async () => {
     const repository = createStubRepository({
       events: [
@@ -315,7 +327,7 @@ describe("public site service", () => {
     const service = createPublicSiteService(repository);
     const detail = await service.getEventBySlug("v42");
 
-    expect(detail?.publicDescription).toBe("Our biggest night yet");
+    expect(detail?.publicDescription).toBe("<p>Our biggest night yet</p>");
     expect(detail?.presenters.map((presenter) => presenter.displayName)).toEqual([
       "Alex A.",
       "Pat Presenter"

@@ -9,6 +9,7 @@ import type {
 } from "../domain/types";
 import { presentationIdFor } from "../app/presentations";
 import { youtubeVideoId } from "../domain/youtube";
+import { richText } from "../domain/rich-text";
 import { organizerIds } from "../auth/access";
 
 export interface PublicEventSummary {
@@ -90,7 +91,7 @@ function toSummary(event: EventRecord, venues: VenueRecord[]): PublicEventSummar
     doorsTime: event.doorsTime,
     eventStartTime: event.eventStartTime,
     eventEndTime: event.eventEndTime,
-    publicDescription: event.publicDescription,
+    publicDescription: richText(event.publicDescription),
     posterImageUrl: event.posterImageUrl,
     posterPortraitUrl: portrait?.webUrl ?? portrait?.url,
     ticketUrl: event.ticketUrl,
@@ -150,6 +151,26 @@ function toPublicPresenter(
   };
 }
 
+/** Addresses on the old site that don't give their volume number. */
+const oldAddresses: Record<string, number> = { "tonights-event": 29 };
+
+/** The volume an address of another shape means, such as vol36, volume-18 or pkn-v03. */
+function volumeAt(slug: string): number | undefined {
+  const match = /^(?:pkn-)?(?:v|vol-?|volume-)0*(\d+)(?:-[a-z-]+)?$/i.exec(slug);
+  return oldAddresses[slug] ?? (match ? Number(match[1]) : undefined);
+}
+
+/** The event with this address, else the volume an older form of address was for. */
+async function eventAt(repository: AppRepository, slug: string) {
+  const event = await repository.findEventBySlug(slug);
+  const volume = event ? undefined : volumeAt(slug);
+  return volume === undefined
+    ? event
+    : (await repository.listEvents()).find(
+        (entry) => entry.volumeNumber === volume && isPublished(entry)
+      );
+}
+
 export function createPublicSiteService(repository: AppRepository): PublicSiteService {
   return {
     async getSite(now = new Date().toISOString()) {
@@ -181,7 +202,7 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
     },
 
     async getEventBySlug(slug) {
-      const event = await repository.findEventBySlug(slug);
+      const event = await eventAt(repository, slug);
       if (!event || !isPublished(event)) {
         return undefined;
       }

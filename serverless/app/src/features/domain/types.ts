@@ -86,6 +86,8 @@ export interface AppearancePreferences {
   timeFormat?: (typeof timeFormats)[number];
   theme?: (typeof themes)[number];
   accentColor?: (typeof accentColors)[number];
+  /** Leaves past events out of the events list. */
+  hidePastEvents?: boolean;
 }
 
 export interface SocialLinks {

@@ -371,9 +371,14 @@ const taken: Record<LookupKind, () => Error> = {
  * Saves a record together with the lookup records that lead to it, refusing a value that leads
  * somewhere else.
  */
-async function saveWithLookups(item: TableItem, ownerId: string): Promise<void> {
+async function saveWithLookups(
+  item: TableItem,
+  ownerId: string,
+  /** Only where there is no such record yet. */
+  create = false
+): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
-    const previous = await getTableItem(item.PK, item.SK);
+    const previous = create ? undefined : await getTableItem(item.PK, item.SK);
     const before = previous ? lookupsFor(item.entityType, previous.data) : [];
     const after = lookupsFor(item.entityType, item.data);
     const lacks = (list: Lookup[]) => (entry: Lookup) => !list.some(({ PK }) => PK === entry.PK);
@@ -529,7 +534,8 @@ export interface AppRepository {
   saveVenue(venue: VenueRecord): Promise<void>;
   deleteVenue(venueId: string): Promise<void>;
   listAllPresenters(): Promise<PresenterOnEvent[]>;
-  saveEvent(event: EventRecord): Promise<void>;
+  /** With `create`, refuses to write over an event that already has the ID. */
+  saveEvent(event: EventRecord, options?: { create?: boolean }): Promise<void>;
   listProposals(): Promise<Proposal[]>;
   findProposal(proposalId: string): Promise<Proposal | undefined>;
   saveProposal(proposal: Proposal): Promise<void>;
@@ -788,7 +794,7 @@ class DynamoAppRepository implements AppRepository, TaskTriggerStore {
       .sort((left, right) => left.date.localeCompare(right.date));
   }
 
-  async saveEvent(event: EventRecord): Promise<void> {
+  async saveEvent(event: EventRecord, options?: { create?: boolean }): Promise<void> {
     const key = eventMetaKey(event.eventId);
     await saveWithLookups(
       {
@@ -803,7 +809,8 @@ class DynamoAppRepository implements AppRepository, TaskTriggerStore {
         archivedAt: event.archivedAt,
         ...indexAttributes("Event", event)
       },
-      event.eventId
+      event.eventId,
+      options?.create
     );
   }
 
