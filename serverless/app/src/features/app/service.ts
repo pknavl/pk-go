@@ -1724,7 +1724,7 @@ async function requestEmail(
     taskId: makeId("task"),
     eventId,
     title: `Add an email address for ${user.displayName}`,
-    description: "They are confirmed. Their invitation is sent once the address is added.",
+    description: "They are confirmed. Once the address is added, their invitation can be sent.",
     templateId: ADD_EMAIL,
     actionType: "add_email",
     generatorId: `${ADD_EMAIL}:${user.userId}`,
@@ -1745,6 +1745,9 @@ async function requestEmail(
 /**
  * Makes a confirmed presenter a user: role, tasks, account and invitation. Without an email
  * address there can be no account, so it is asked for instead.
+ *
+ * Nothing is sent unless asked for. Someone with no account yet who isn't to be sent one is
+ * left as they are, so that no job or later edit has anything to send them.
  */
 async function onboardPresenter(input: {
   repository: AppRepository;
@@ -1754,10 +1757,17 @@ async function onboardPresenter(input: {
   event: EventRecord;
   presenter: PresenterOnEvent;
   user: User;
-  /** False when the same person has just been invited for another event. */
+  /** Whether an organizer asked for an invitation to be emailed. */
+  sendInvitation: boolean;
+  /** False when one invitation is already being sent for all of their events. */
   invite?: boolean;
   onedrive?: OneDriveService;
-}): Promise<{ user: User; presenter: PresenterOnEvent; invitationSent: boolean }> {
+}): Promise<{
+  user: User;
+  presenter: PresenterOnEvent;
+  invitationSent: boolean;
+  deferred?: boolean;
+}> {
   const { repository, identity, context, event, presenter } = input;
   const { userId, eventId } = presenter;
 
@@ -1776,22 +1786,34 @@ async function onboardPresenter(input: {
     return { user: input.user, presenter, invitationSent: false };
   }
 
+  const resolveEmailTask = (subject: User) =>
+    syncActionTasks({
+      repository,
+      actorUserId: context.actor.userId,
+      eventId,
+      type: "add_email",
+      matches: (task) => task.generatorId === `${ADD_EMAIL}:${userId}`,
+      facts: { user: subject }
+    });
+
+  if (!input.sendInvitation && !(await hasAccount(identity, input.user))) {
+    await resolveEmailTask(input.user);
+    return { user: input.user, presenter, invitationSent: false, deferred: true };
+  }
+
   const user = await activateContact(repository, context, input.user);
   await ensurePresenterGrant(repository, context, eventId, userId);
   await ensurePresenterTasks(repository, context, event, presenter);
   await syncRsvpTasks(repository, context.actor.userId, event);
-  await syncActionTasks({
-    repository,
-    actorUserId: context.actor.userId,
-    eventId,
-    type: "add_email",
-    matches: (task) => task.generatorId === `${ADD_EMAIL}:${userId}`,
-    facts: { user }
-  });
+  await resolveEmailTask(user);
+  const grants = await repository.listGrantsForUser(userId);
   const invited =
-    identity && input.invite !== false
-      ? await identity.inviteUser(user, await repository.listGrantsForUser(userId))
+    input.sendInvitation && input.invite !== false
+      ? await identity?.inviteUser(user, grants)
       : undefined;
+  if (!invited) {
+    await identity?.syncUser(user, grants);
+  }
   const onboarded = invited?.invitationSent ? await markInvited(repository, user) : user;
   if (input.onedrive?.isConfigured()) {
     const presentationId = presentationIdFor(presenter);
@@ -1818,19 +1840,33 @@ async function onboardPresenter(input: {
   return { user: onboarded, presenter: notified, invitationSent: invited?.invitationSent ?? false };
 }
 
-/** Sends the invitations that were waiting for someone's first email address. */
-async function onboardAfterEmailAdded(input: {
+/** Whether someone has been sent a way in, or has one already. */
+async function hasAccount(identity: IdentityService | undefined, user: User): Promise<boolean> {
+  if (user.authSubject || user.invitedAt) {
+    return true;
+  }
+  return Boolean(user.email && (await identity?.getAccount(user, []))?.accountExists);
+}
+
+/**
+ * Onboards someone for every night still ahead that they are confirmed for, sending at most
+ * one invitation.
+ */
+async function onboardUpcoming(input: {
   repository: AppRepository;
   identity?: IdentityService;
   notifications?: NotificationService;
   context: AppRequestContext;
   user: User;
+  sendInvitation: boolean;
+  /** False when the invitation is sent separately. */
+  invite?: boolean;
   onedrive?: OneDriveService;
   /** One saved a moment ago, which the list of their presentations may not show yet. */
   justAdded?: PresenterOnEvent;
-}): Promise<void> {
+}): Promise<User> {
   let user = input.user;
-  let invite = true;
+  let invite = input.invite ?? true;
   const listed = await input.repository.listPresentationsForUser(user.userId);
   const presentations = input.justAdded
     ? [...listed.filter((entry) => entry.eventId !== input.justAdded!.eventId), input.justAdded]
@@ -1838,13 +1874,19 @@ async function onboardAfterEmailAdded(input: {
   for (const presenter of presentations) {
     const event = await input.repository.findEventById(presenter.eventId);
     // Someone who presented before is not invited to a night that is over.
-    if (presenter.pipelineStatus !== "confirmed" || !event || isPastEvent(event)) {
+    if (
+      presenter.pipelineStatus !== "confirmed" ||
+      !event ||
+      event.status === "cancelled" ||
+      isPastEvent(event)
+    ) {
       continue;
     }
 
     ({ user } = await onboardPresenter({ ...input, event, presenter, user, invite }));
     invite = false;
   }
+  return user;
 }
 
 function requireNoAction(task: TaskRecord): void {
@@ -2056,6 +2098,17 @@ export function createAppService(
       await requireMayManage(repository, context, userId);
       requireNotDeactivated(user);
       user = await activateContact(repository, context, user);
+      // Anything left undone by confirming them without an invitation is done first.
+      user = await onboardUpcoming({
+        repository,
+        identity,
+        notifications,
+        context,
+        user,
+        sendInvitation: true,
+        invite: false,
+        onedrive
+      });
 
       const grants = await repository.listGrantsForUser(user.userId);
       const result = await identity.inviteUser(user, grants);
@@ -2309,9 +2362,10 @@ export function createAppService(
         await closeConnections?.(userId);
       }
 
-      // A first address releases the invitations that were waiting for one.
+      // A first address settles what was waiting for one, and invites them only if asked.
       if (!current.email && updated.email) {
-        await onboardAfterEmailAdded({
+        await onboardUpcoming({
+          sendInvitation: payload.sendInvitation === true,
           repository,
           identity,
           notifications,
@@ -3226,9 +3280,12 @@ export function createAppService(
         presenter
       );
 
-      // An address first given here also releases invitations waiting on other events.
+      const sendInvitation = payload.sendInvitation === true;
+
+      // An address first given here also settles what was waiting on other events.
       if (missingEmail) {
-        await onboardAfterEmailAdded({
+        await onboardUpcoming({
+          sendInvitation,
           repository,
           identity,
           notifications,
@@ -3242,7 +3299,7 @@ export function createAppService(
 
       // Nobody gets an account or an email until they are confirmed.
       if (pipelineStatus === "confirmed") {
-        ({ user } = await onboardPresenter({
+        const onboarded = await onboardPresenter({
           repository,
           identity,
           notifications,
@@ -3250,10 +3307,13 @@ export function createAppService(
           event,
           presenter,
           user,
+          sendInvitation,
+          // Already sent, if one was wanted.
           invite: !missingEmail,
           onedrive
-        }));
-        if (existingPresenter) {
+        });
+        user = onboarded.user;
+        if (existingPresenter && !onboarded.deferred) {
           await restorePresenterTasks(repository, context, eventId, user.userId);
         }
       }
@@ -3361,8 +3421,9 @@ export function createAppService(
         updated
       );
 
+      let deferred = false;
       if (confirmedTransition) {
-        await onboardPresenter({
+        ({ deferred = false } = await onboardPresenter({
           repository,
           identity,
           notifications,
@@ -3370,8 +3431,9 @@ export function createAppService(
           event,
           presenter: updated,
           user,
+          sendInvitation: payload.sendInvitation === true,
           onedrive
-        });
+        }));
       } else {
         if (nextStatus !== "confirmed") {
           await dismissEmailTask(repository, context, eventId, userId);
@@ -3400,7 +3462,7 @@ export function createAppService(
       if (leaving && nextStatus !== current.pipelineStatus) {
         await deactivatePresenterTasks(repository, context, eventId, userId);
       }
-      if (confirmedTransition) {
+      if (confirmedTransition && !deferred) {
         await restorePresenterTasks(repository, context, eventId, userId);
       }
 
@@ -3589,6 +3651,18 @@ export function createAppService(
         event,
         presenter: current,
         user,
+        sendInvitation: true,
+        onedrive
+      });
+      // Their other nights may have been confirmed without an invitation.
+      await onboardUpcoming({
+        repository,
+        identity,
+        notifications,
+        context,
+        user: result.user,
+        sendInvitation: true,
+        invite: false,
         onedrive
       });
       await buildAudit(

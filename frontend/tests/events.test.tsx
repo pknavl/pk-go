@@ -256,9 +256,12 @@ describe("event management", () => {
     type(form, "Email", "sam@example.org");
     fireEvent.click(form.getByRole("button", { name: "Attach Presenter" }));
     const again = await dialog("Confirm Sam Speaker?");
-    expect(again.getByText(/will receive an email invitation/)).toBeInTheDocument();
-    fireEvent.click(again.getByRole("button", { name: "Confirm Presenter" }));
+    expect(again.getByText(/can be emailed an invitation/)).toBeInTheDocument();
+    fireEvent.click(again.getByRole("button", { name: "Confirm Without Sending" }));
     await waitFor(() => expect(apiMock.createPresenter).toHaveBeenCalledTimes(1));
+    expect(apiMock.createPresenter.mock.calls[0]).toEqual([
+      expect.objectContaining({ body: expect.objectContaining({ sendInvitation: false }) })
+    ]);
   });
 
   it("separates presenter tasks from organizer tasks", async () => {
@@ -528,12 +531,11 @@ describe("event management", () => {
 
   it("opens details from a presenter's name, to add and remove organizer contacts", async () => {
     await openTab("/presenters");
-    fireEvent.click(screen.getByRole("button", { name: "Profiles of Pat Presenter" }));
-    expect(await screen.findByRole("menuitem", { name: "Main profile" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Pat Presenter" })).toHaveAttribute(
       "href",
       "/users/presenter-1"
     );
-    fireEvent.click(screen.getByRole("menuitem", { name: "Event profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add event bio for Pat Presenter" }));
     const form = await dialog(/Presenter details/);
     fireEvent.click(form.getByRole("button", { name: "Remove Alex Organizer" }));
     fireEvent.click(form.getByRole("button", { name: "Add organizer contact" }));
@@ -555,8 +557,12 @@ describe("event management", () => {
     await openTab("/presenters");
     const row = within(screen.getByTestId("roster-row-presenter-1"));
 
-    expect(row.getByText("Photo provided")).toBeInTheDocument();
-    expect(row.getByText("Bio missing")).toBeInTheDocument();
+    expect(
+      row.getByRole("button", { name: "Add event photo for Pat Presenter" })
+    ).toHaveTextContent("-");
+    expect(row.getByRole("button", { name: "Add event bio for Pat Presenter" })).toHaveTextContent(
+      "-"
+    );
     expect(row.getByText("Video details missing")).toBeInTheDocument();
   });
 
@@ -821,8 +827,7 @@ describe("a presenter's event profile", () => {
       photos: ["https://uploads.example.org/then.jpg"]
     } as never);
     await openTab("/presenters");
-    fireEvent.click(screen.getByRole("button", { name: "Profiles of Pat Presenter" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Event profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add event photo for Pat Presenter" }));
     const form = await dialog(/Presenter details/);
     fireEvent.click(await form.findByRole("button", { name: "Use earlier photo 1" }));
     fireEvent.paste(form.getByRole("textbox", { name: /Bio for this event/ }), {
@@ -865,10 +870,83 @@ describe("a presenter nobody was assigned to", () => {
 
     expect(row.getByText("No organizers")).toBeInTheDocument();
     expect(row.queryByRole("button", { name: "Someone else" })).not.toBeInTheDocument();
-    fireEvent.click(row.getByRole("button", { name: "Profiles of Pat Presenter" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Event profile" }));
+    fireEvent.click(row.getByRole("button", { name: "Add event bio for Pat Presenter" }));
     const form = await dialog(/Presenter details/);
     const contacts = within(form.getByRole("group", { name: "Organizer contact(s)" }));
     expect(contacts.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+  });
+});
+
+describe("the roster's pictures and invitations", () => {
+  beforeEach(async () => {
+    resetMocks();
+    await signInAs([grant("organizer")]);
+  });
+
+  async function roster(presenter: object, user: object) {
+    const loaded = await apiMock.getEventDashboard();
+    const [first, ...rest] = loaded.dashboard.presenters;
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...loaded,
+      dashboard: {
+        ...loaded.dashboard,
+        presenters: [{ ...first!, ...presenter }, ...rest]
+      }
+    } as never);
+    apiMock.listUsers.mockResolvedValue({
+      ok: true,
+      users: [{ userId: "presenter-1", displayName: "Pat Presenter", ...user }],
+      organizerIds: []
+    } as never);
+    await openTab("/presenters");
+    return within(screen.getByTestId("roster-row-presenter-1"));
+  }
+
+  it("shows the start of a bio, and opens the event profile from it and from the photo", async () => {
+    const row = await roster(
+      { bio: "<p>Draws <em>maps</em>.</p><p>Often.</p>", headshotUrl: "https://example.org/e.jpg" },
+      { status: "active", authSubject: "sub" }
+    );
+    const bio = row.getByRole("button", { name: "Event bio of Pat Presenter" });
+    fireEvent.focus(bio);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Draws maps. Often.");
+
+    fireEvent.click(row.getByRole("button", { name: "Event photo of Pat Presenter" }));
+    expect(await screen.findByRole("dialog", { name: /Presenter details/ })).toBeInTheDocument();
+  });
+
+  it("warns of a confirmed presenter not yet sent an invitation, and sends it", async () => {
+    const row = await roster(
+      { pipelineStatus: "confirmed" },
+      { status: "contact", email: "pat@example.org" }
+    );
+    fireEvent.click(row.getByRole("button", { name: /not sent an invitation/ }));
+    const asked = await dialog("Invite Pat Presenter?");
+    expect(apiMock.invitePresenter).not.toHaveBeenCalled();
+    fireEvent.click(asked.getByRole("button", { name: "Send Invitation" }));
+
+    await waitFor(() => expect(apiMock.invitePresenter).toHaveBeenCalledTimes(1));
+  });
+
+  it("warns of a missing address, which can be saved without sending", async () => {
+    const row = await roster({ pipelineStatus: "confirmed" }, { status: "contact" });
+    fireEvent.click(row.getByRole("button", { name: /has no email address/ }));
+    const asked = await dialog("Invite Pat Presenter?");
+    fireEvent.change(asked.getByLabelText("Email"), { target: { value: "pat@example.org" } });
+    fireEvent.click(asked.getByRole("button", { name: "Save Without Sending" }));
+
+    await waitFor(() => expect(apiMock.changeUserEmail).toHaveBeenCalled());
+    expect(apiMock.changeUserEmail.mock.calls[0]).toEqual([
+      expect.objectContaining({ email: "pat@example.org", sendInvitation: false })
+    ]);
+    expect(apiMock.invitePresenter).not.toHaveBeenCalled();
+  });
+
+  it("does not warn about someone who has been invited", async () => {
+    const row = await roster(
+      { pipelineStatus: "confirmed" },
+      { status: "active", email: "pat@example.org", invitedAt: "2026-01-01T00:00:00.000Z" }
+    );
+    expect(row.queryByRole("button", { name: /invitation/ })).not.toBeInTheDocument();
   });
 });

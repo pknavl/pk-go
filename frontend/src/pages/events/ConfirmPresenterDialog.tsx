@@ -19,7 +19,7 @@ export function ConfirmPresenterDialog({
   userId?: string;
   deactivated?: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (sendInvitation: boolean) => void;
 }) {
   const { api } = useSignedIn();
   const account = useResource(async () =>
@@ -28,23 +28,30 @@ export function ConfirmPresenterDialog({
   // Someone who has not finished signing up is sent the invitation again.
   const signedUp = Boolean(account.data?.user?.authSubject);
 
+  const canInvite = Boolean(email) && !deactivated && !signedUp;
+
   return (
     <FormDialog
       open
       onClose={onClose}
       title={`Confirm ${name}?`}
-      submitLabel="Confirm Presenter"
+      submitLabel={canInvite ? "Confirm and Send Invitation" : "Confirm Presenter"}
+      secondary={
+        canInvite
+          ? { label: "Confirm Without Sending", onClick: () => onConfirm(false) }
+          : undefined
+      }
       busy={account.loading}
-      onSubmit={onConfirm}
+      onSubmit={() => onConfirm(canInvite)}
     >
       <Text>
         {deactivated
           ? `${name} is deactivated, so no invitation will be emailed. An admin can reactivate them.`
           : !email
-            ? `${name} has no email address yet. A task will be added to get one, and the invitation is emailed when the address is added.`
+            ? `${name} has no email address yet. A task will be added to get one, and you can send the invitation once it is added.`
             : signedUp
               ? `${name} already has an account, so no invitation will be emailed.`
-              : `${name} will receive an email invitation at ${email}.`}
+              : `${name} can be emailed an invitation at ${email}, now or later.`}
       </Text>
     </FormDialog>
   );

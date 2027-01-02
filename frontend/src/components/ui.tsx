@@ -247,12 +247,15 @@ export function FormDialog({
   onSubmit,
   draft,
   labels,
+  secondary,
   children
 }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   submitLabel: string;
+  /** Another way of going ahead, shown beside the main one. */
+  secondary?: { label: string; onClick: () => void };
   cancelLabel?: string;
   size?: DialogSize;
   busy: boolean;
@@ -289,6 +292,11 @@ export function FormDialog({
           >
             {cancelLabel}
           </Button>
+          {secondary ? (
+            <Button outline disabled={busy} onClick={secondary.onClick}>
+              {secondary.label}
+            </Button>
+          ) : null}
           <Button type="submit" disabled={busy}>
             {submitLabel}
           </Button>

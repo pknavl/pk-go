@@ -1,16 +1,19 @@
 import { ReactNode, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
-/** A button that says more on hover, focus or tap. */
+/** A button that says more on hover or focus, and on tap unless it does something else. */
 export function Tip({
   label,
   content,
   className,
+  onClick,
   children
 }: {
   label: string;
   content: ReactNode;
   className?: string;
+  /** What pressing does, in place of showing the words. */
+  onClick?: () => void;
   children: ReactNode;
 }) {
   const id = useId();
@@ -54,7 +57,14 @@ export function Tip({
         onMouseLeave={hide}
         onFocus={(event) => show(event.currentTarget)}
         onBlur={hide}
-        onClick={(event) => show(event.currentTarget)}
+        onClick={(event) => {
+          if (onClick) {
+            hide();
+            onClick();
+          } else {
+            show(event.currentTarget);
+          }
+        }}
       >
         {children}
       </button>

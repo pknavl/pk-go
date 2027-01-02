@@ -112,6 +112,59 @@ describe("contacts", () => {
     ]);
   });
 
+  it("asks before an added address sends a confirmed presenter their invitation", async () => {
+    apiMock.getUser.mockResolvedValue({
+      ok: true,
+      user: { userId: "user-7", displayName: "Robin Returning", status: "contact" },
+      grants: [],
+      history: entry("Robin", "confirmed").history
+    } as never);
+    renderApp("/contacts/user-7");
+
+    await press("Edit");
+    const form = await screen.findByRole("dialog", { name: "Edit Robin Returning" });
+    fireEvent.change(within(form).getByLabelText("Email"), {
+      target: { value: "robin@example.org" }
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+
+    const asked = await screen.findByRole("dialog", { name: "Invite Robin Returning?" });
+    fireEvent.click(within(asked).getByRole("button", { name: "Cancel" }));
+    expect(apiMock.updateUser).not.toHaveBeenCalled();
+
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await press("Save and Send Invitation");
+
+    await waitFor(() => expect(apiMock.updateUser).toHaveBeenCalledTimes(1));
+    expect(apiMock.updateUser.mock.calls[0]).toEqual([
+      expect.objectContaining({ body: { email: "robin@example.org", sendInvitation: true } })
+    ]);
+  });
+
+  it("can save a confirmed presenter's address without sending anything", async () => {
+    apiMock.getUser.mockResolvedValue({
+      ok: true,
+      user: { userId: "user-7", displayName: "Robin Returning", status: "contact" },
+      grants: [],
+      history: entry("Robin", "confirmed").history
+    } as never);
+    renderApp("/contacts/user-7");
+
+    await press("Edit");
+    const form = await screen.findByRole("dialog", { name: "Edit Robin Returning" });
+    fireEvent.change(within(form).getByLabelText("Email"), {
+      target: { value: "robin@example.org" }
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+
+    await press("Save Without Sending");
+
+    await waitFor(() => expect(apiMock.updateUser).toHaveBeenCalledTimes(1));
+    expect(apiMock.updateUser.mock.calls[0]).toEqual([
+      expect.objectContaining({ body: { email: "robin@example.org" } })
+    ]);
+  });
+
   it("asks for an address when inviting someone who has none", async () => {
     apiMock.getUser.mockResolvedValue({
       ok: true,

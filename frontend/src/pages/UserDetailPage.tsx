@@ -146,6 +146,8 @@ function UserDetail({ userId }: { userId: string }) {
   const grant = grantDraft.values;
   const setGrant = grantDraft.set;
   const [editing, setEditing] = useState(false);
+  /** An edit that would send an invitation, waiting for the organizer to agree to it. */
+  const [inviteOnSave, setInviteOnSave] = useState<Partial<Details> | null>(null);
   const [showingPhoto, setShowingPhoto] = useState(false);
   /** Asking for an address, to invite someone who has none yet. */
   const [inviting, setInviting] = useState(false);
@@ -205,6 +207,28 @@ function UserDetail({ userId }: { userId: string }) {
         const contact = user.status === "contact";
         // Anyone who has presented stays on record.
         const presented = hasPresented(history);
+        const saveDetails = (body: Partial<Details>, sendInvitation = false) =>
+          void change(async () => {
+            const result = await updateUser({
+              ...api,
+              userId,
+              body: sendInvitation ? { ...body, sendInvitation } : body
+            });
+            await directory.reload();
+            editDraft.discard();
+            setEditing(false);
+            if (!body.email || !result.signInUpdated) {
+              return `Saved: ${result.user?.displayName ?? user.displayName}`;
+            }
+            if (!active) {
+              return `Email changed to ${body.email}. Resend the invite so that it reaches them.`;
+            }
+            return `${user.displayName} now signs in with ${body.email}. ${
+              result.previousAddressNotified
+                ? "The old address was notified."
+                : "The old address could not be notified."
+            }`;
+          });
         // A contact's own page is under Contacts, however it was reached.
         const back =
           fromContacts || contact
@@ -507,7 +531,6 @@ function UserDetail({ userId }: { userId: string }) {
                   void change(async () => {
                     const email = inviteEmail.trim().toLowerCase();
                     const saved = await changeUserEmail({ ...api, userId, email });
-                    // A confirmed presenter is invited as soon as they have an address.
                     if (!saved.user?.invitedAt) {
                       await inviteUser({ ...api, userId });
                     }
@@ -554,25 +577,41 @@ function UserDetail({ userId }: { userId: string }) {
                     }
 
                     const body = changesTo(user, edit);
-                    void change(async () => {
-                      const result = await updateUser({ ...api, userId, body });
-                      await directory.reload();
-                      editDraft.discard();
-                      setEditing(false);
-                      if (!body.email || !result.signInUpdated) {
-                        return `Saved: ${result.user?.displayName ?? user.displayName}`;
-                      }
-                      if (!active) {
-                        return `Email changed to ${body.email}. Resend the invite so that it reaches them.`;
-                      }
-                      return `${user.displayName} now signs in with ${body.email}. ${
-                        result.previousAddressNotified
-                          ? "The old address was notified."
-                          : "The old address could not be notified."
-                      }`;
-                    });
+                    // A confirmed presenter can be invited as soon as they have an address.
+                    const upcoming = history.some((item) => item.outcome === "confirmed");
+                    const uninvited = !active && !user.invitedAt && !deactivated;
+                    if (uninvited && !user.email && body.email && upcoming) {
+                      setInviteOnSave(body);
+                      return;
+                    }
+                    saveDetails(body);
                   }}
                 >
+                  {inviteOnSave ? (
+                    <FormDialog
+                      open
+                      onClose={() => setInviteOnSave(null)}
+                      title={`Invite ${user.displayName}?`}
+                      submitLabel="Save and Send Invitation"
+                      secondary={{
+                        label: "Save Without Sending",
+                        onClick: () => {
+                          setInviteOnSave(null);
+                          saveDetails(inviteOnSave);
+                        }
+                      }}
+                      busy={busy}
+                      onSubmit={() => {
+                        setInviteOnSave(null);
+                        saveDetails(inviteOnSave, true);
+                      }}
+                    >
+                      <Text>
+                        {user.displayName} is a confirmed presenter. You can email an invitation to{" "}
+                        {inviteOnSave.email} now, or save the address and send it later.
+                      </Text>
+                    </FormDialog>
+                  ) : null}
                   <FieldGroup>
                     <Field>
                       <Label>Display name</Label>
@@ -591,7 +630,7 @@ function UserDetail({ userId }: { userId: string }) {
                             ? `This is the address they ${active ? "" : "will "}sign in with. Check that it is theirs: whoever reads that mailbox can get into the account.${
                                 user.email
                                   ? ""
-                                  : " If they are a confirmed presenter, saving it emails them their invitation."
+                                  : " If they are a confirmed presenter, you will be asked whether to send their invitation."
                               }`
                             : self
                               ? "Change your own address on your Profile."

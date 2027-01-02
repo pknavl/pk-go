@@ -3,9 +3,11 @@ import {
   faArrowUp,
   faCheck,
   faEllipsis,
+  faFileLines,
   faGripVertical,
   faLock,
   faPlus,
+  faTriangleExclamation,
   faUsers
 } from "@fortawesome/free-solid-svg-icons";
 import clsx from "clsx";
@@ -23,6 +25,7 @@ import {
 } from "../../components/catalyst/dropdown";
 import { Field, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
+import { Link } from "../../components/catalyst/link";
 import { Select } from "../../components/catalyst/select";
 import {
   Table,
@@ -36,12 +39,14 @@ import { Text } from "../../components/catalyst/text";
 import { Textarea } from "../../components/catalyst/textarea";
 import { EmptyState, FormDialog, Icon, Panel, IconButton } from "../../components/ui";
 import { People } from "../../components/People";
+import { Tip } from "../../components/Tip";
 import { gravatarFor, UserAvatar } from "../../components/UserAvatar";
 import { ConfirmPresenterDialog } from "./ConfirmPresenterDialog";
 import { useAction } from "../../hooks/useAction";
 import { useDraft } from "../../hooks/useDraft";
 import { useResource } from "../../hooks/useResource";
 import {
+  changeUserEmail,
   createPresenter,
   invitePresenter,
   listContacts,
@@ -54,9 +59,11 @@ import {
 import { hasPassed } from "../../lib/dates";
 import { historyLine } from "../../lib/history";
 import { byPresentation, presentationIdOf, rosterOrder } from "../../lib/presentations";
-import { label } from "../../lib/format";
+import { isWebUrl, label } from "../../lib/format";
 import { useEventContext } from "./context";
 import { EventPhotoField } from "./EventPhotoField";
+import { EventProfileView } from "./EventProfileView";
+import { InvitationDialog } from "./InvitationDialog";
 import { OrganizerContacts } from "./OrganizerContacts";
 import { PresentationDialog } from "./PresentationDialog";
 
@@ -76,17 +83,30 @@ const statuses = ["prospective", "invited", "confirmed"];
 /** The importer and the app's own jobs make entries too, and are nobody's contact. */
 const isPerson = (userId: string) => !/^(system|import)(:|$)/.test(userId);
 
+function Dash() {
+  return (
+    <span aria-hidden="true" className="text-zinc-400">
+      -
+    </span>
+  );
+}
+
+const cellButton =
+  "inline-grid min-h-9 min-w-9 cursor-pointer place-items-center rounded-md hover:bg-zinc-950/5 focus-visible:outline-2 focus-visible:outline-accent dark:hover:bg-white/5";
+
+/** The start of a bio, as plain text. */
+function excerpt(html: string): string {
+  const spaced = html.replace(/<\/(p|li)>|<br\s*\/?>/g, "$& ");
+  const text = new DOMParser().parseFromString(spaced, "text/html").body.textContent ?? "";
+  const plain = text.replace(/\s+/g, " ").trim();
+  return plain.length > 160 ? `${plain.slice(0, 160).trimEnd()}…` : plain;
+}
+
 /** Something a presenter owes, ticked once it is in. */
 function Tick({ done, what }: { done: boolean; what: string }) {
   return (
     <TableCell className="!px-2 text-center">
-      {done ? (
-        <Icon icon={faCheck} className="text-green-600" />
-      ) : (
-        <span aria-hidden="true" className="text-zinc-400">
-          -
-        </span>
-      )}
+      {done ? <Icon icon={faCheck} className="text-green-600" /> : <Dash />}
       <span className="sr-only">
         {what} {done ? "provided" : "missing"}
       </span>
@@ -147,9 +167,11 @@ function Suggestions({
 
 export default function PresentersTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, users, organizerIds, nameFor, reload, locked } = useEventContext();
+  const { eventId, dashboard, users, organizerIds, nameFor, reload, locked, unlock } =
+    useEventContext();
   // Nobody is invited to a night that is over.
   const past = hasPassed(dashboard.event);
+  const invitable = !past && dashboard.event.status !== "cancelled";
   const { busy, run } = useAction();
   const [adding, setAdding] = useState(false);
   const added = useDraft(`presenter/new/${eventId}`, emptyPresenter);
@@ -160,6 +182,8 @@ export default function PresentersTab() {
   const [detailsFor, setDetailsFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  /** Who is about to be sent their invitation. */
+  const [inviteFor, setInviteFor] = useState<string | null>(null);
   const ordered = rosterOrder(dashboard.presenters);
   const lineup = ordered.filter((p) => p.pipelineStatus === "confirmed");
   const potential = ordered.filter((p) => ["prospective", "invited"].includes(p.pipelineStatus));
@@ -199,7 +223,7 @@ export default function PresentersTab() {
     email?: string;
     userId?: string;
     deactivated?: boolean;
-    proceed: () => void;
+    proceed: (sendInvitation: boolean) => void;
   } | null>(null);
   const emailOf = (userId: string) => users.find((user) => user.userId === userId)?.email;
   const isDeactivated = (userId: string) =>
@@ -237,13 +261,13 @@ export default function PresentersTab() {
     });
   }
 
-  const setStatus = (userId: string, pipelineStatus: string) =>
+  const setStatus = (userId: string, pipelineStatus: string, sendInvitation?: boolean) =>
     void change(async () => {
-      await patchPresenter({ ...api, eventId, userId, body: { pipelineStatus } });
+      await patchPresenter({ ...api, eventId, userId, body: { pipelineStatus, sendInvitation } });
       return `Presenter updated: ${nameFor(userId)}`;
     });
 
-  const attach = () =>
+  const attach = (sendInvitation?: boolean) =>
     void change(async () => {
       const result = await createPresenter({
         ...api,
@@ -253,7 +277,8 @@ export default function PresentersTab() {
           email: form.email || undefined,
           phone: form.phone || undefined,
           displayName: form.displayName || undefined,
-          pipelineStatus: past ? "confirmed" : form.pipelineStatus
+          pipelineStatus: past ? "confirmed" : form.pipelineStatus,
+          sendInvitation
         }
       });
       added.discard();
@@ -266,9 +291,9 @@ export default function PresentersTab() {
     <ConfirmPresenterDialog
       {...confirming}
       onClose={() => setConfirming(null)}
-      onConfirm={() => {
+      onConfirm={(sendInvitation) => {
         setConfirming(null);
-        confirming.proceed();
+        confirming.proceed(sendInvitation);
       }}
     />
   ) : null;
@@ -290,6 +315,17 @@ export default function PresentersTab() {
     );
     const completed = tasks.filter((task) => task.status === "completed").length;
     const openDetails = () => setDetailsFor(userId);
+    // Confirmed for a night still ahead, with no way in sent to them yet.
+    const uninvited =
+      invitable &&
+      presenter.pipelineStatus === "confirmed" &&
+      user !== undefined &&
+      !user.authSubject &&
+      !user.invitedAt &&
+      user.status !== "deactivated";
+    const warning = user?.email
+      ? "Confirmed, but not sent an invitation to PK GO. Send it"
+      : "Confirmed, but has no email address for an invitation to PK GO. Add one";
 
     return (
       <TableRow
@@ -338,32 +374,25 @@ export default function PresentersTab() {
         )}
         {/* Under a shared place in the order this cell comes first, but isn't the first column. */}
         <TableCell className={clsx(index !== undefined && !first && "first:!pl-4")}>
-          <Dropdown>
-            <DropdownButton
-              as="button"
-              type="button"
-              aria-label={`Profiles of ${name}`}
-              className="group flex cursor-pointer items-center gap-3 rounded-lg text-left"
+          <div className="flex items-center gap-2">
+            <Link
+              href={`/${user?.status === "contact" ? "contacts" : "users"}/${userId}`}
+              className="group flex items-center gap-3"
             >
-              <UserAvatar
-                person={user}
-                src={presenter.headshotUrl || user?.photoUrl}
-                gravatar={user && gravatarFor(user)}
-              />
+              <UserAvatar person={user} src={user?.photoUrl} gravatar={user && gravatarFor(user)} />
               <span className="font-medium group-hover:underline">{name}</span>
-            </DropdownButton>
-            <DropdownMenu anchor="bottom start">
-              <DropdownItem
-                href={`/${user?.status === "contact" ? "contacts" : "users"}/${userId}`}
+            </Link>
+            {uninvited ? (
+              <Tip
+                label={`${warning}: ${name}`}
+                content={`${warning}.`}
+                className={clsx(cellButton, "!min-h-7 !min-w-7 text-amber-500")}
+                onClick={() => setInviteFor(userId)}
               >
-                <DropdownLabel>Main profile</DropdownLabel>
-              </DropdownItem>
-              <DropdownItem disabled={locked} onClick={openDetails}>
-                {locked ? <Icon icon={faLock} /> : null}
-                <DropdownLabel>Event profile</DropdownLabel>
-              </DropdownItem>
-            </DropdownMenu>
-          </Dropdown>
+                <Icon icon={faTriangleExclamation} />
+              </Tip>
+            ) : null}
+          </div>
           {partnersOf(userId).length > 0 ? (
             <Text className="max-w-48 pl-11 whitespace-normal">
               Presents with {partnersOf(userId).map(nameFor).join(", ")}
@@ -385,7 +414,7 @@ export default function PresentersTab() {
                   email: emailOf(userId),
                   userId,
                   deactivated: isDeactivated(userId),
-                  proceed: () => setStatus(userId, status)
+                  proceed: (send) => setStatus(userId, status, send)
                 });
               } else {
                 setStatus(userId, status);
@@ -406,9 +435,7 @@ export default function PresentersTab() {
             <People userIds={organizersOf(presenter)} users={users} className="justify-center" />
           ) : (
             <>
-              <span aria-hidden="true" className="text-zinc-400">
-                -
-              </span>
+              <Dash />
               <span className="sr-only">No organizers</span>
             </>
           )}
@@ -416,11 +443,54 @@ export default function PresentersTab() {
         <TableCell className="!px-2 text-center">
           {tasks.length > 0 ? `${completed}/${tasks.length}` : "-"}
         </TableCell>
-        <Tick done={Boolean(presenter.bio)} what="Bio" />
-        <Tick
-          done={Boolean(presenter.headshotUrl || user?.photoUrl || presenter.photoSubmittedAt)}
-          what="Photo"
-        />
+        <TableCell className="!px-2 text-center">
+          {presenter.bio ? (
+            <Tip
+              label={`Event bio of ${name}`}
+              content={excerpt(presenter.bio)}
+              className={clsx(cellButton, "text-zinc-500")}
+              onClick={openDetails}
+            >
+              <Icon icon={faFileLines} />
+            </Tip>
+          ) : (
+            <button
+              type="button"
+              aria-label={`Add event bio for ${name}`}
+              title={locked ? "No bio" : "Add a bio"}
+              className={cellButton}
+              onClick={openDetails}
+            >
+              <Dash />
+            </button>
+          )}
+        </TableCell>
+        <TableCell className="!px-2 text-center">
+          {isWebUrl(presenter.headshotUrl) ? (
+            <button
+              type="button"
+              aria-label={`Event photo of ${name}`}
+              className={cellButton}
+              onClick={openDetails}
+            >
+              <img
+                src={presenter.headshotUrl}
+                alt=""
+                className="size-9 rounded-sm object-cover ring-1 ring-zinc-950/20 dark:ring-white/20"
+              />
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label={`Add event photo for ${name}`}
+              title={locked ? "No event photo" : "Add an event photo"}
+              className={cellButton}
+              onClick={openDetails}
+            >
+              <Dash />
+            </button>
+          )}
+        </TableCell>
         <Tick done={Boolean(presenter.hasVideoDetails)} what="Video details" />
         <TableCell>
           <Dropdown>
@@ -428,13 +498,18 @@ export default function PresentersTab() {
               <Icon icon={faEllipsis} />
             </DropdownButton>
             <DropdownMenu anchor="bottom end">
-              <DropdownItem disabled={locked} onClick={openDetails}>
+              <DropdownItem onClick={openDetails}>
+                {locked ? <Icon icon={faLock} /> : null}
                 <DropdownLabel>Details</DropdownLabel>
               </DropdownItem>
-              {!past &&
-              presenter.pipelineStatus === "confirmed" &&
-              emailOf(userId) &&
-              !isDeactivated(userId) ? (
+              {uninvited ? (
+                <DropdownItem disabled={busy} onClick={() => setInviteFor(userId)}>
+                  <DropdownLabel>Send Invitation</DropdownLabel>
+                </DropdownItem>
+              ) : !past &&
+                presenter.pipelineStatus === "confirmed" &&
+                emailOf(userId) &&
+                !isDeactivated(userId) ? (
                 <DropdownItem
                   disabled={busy}
                   onClick={() =>
@@ -633,6 +708,30 @@ export default function PresentersTab() {
 
       {adding ? null : confirmation}
 
+      {inviteFor ? (
+        <InvitationDialog
+          name={nameFor(inviteFor)}
+          email={emailOf(inviteFor)}
+          busy={busy}
+          onClose={() => setInviteFor(null)}
+          onSubmit={(email, send) => {
+            const userId = inviteFor;
+            void change(async () => {
+              if (email) {
+                await changeUserEmail({ ...api, userId, email, sendInvitation: send });
+                setInviteFor(null);
+                return send ? `Invitation sent to ${email}` : `Email saved: ${nameFor(userId)}`;
+              }
+              const result = await invitePresenter({ ...api, eventId, userId });
+              setInviteFor(null);
+              return result.invitationSent
+                ? `Presenter invited: ${nameFor(userId)}`
+                : `${nameFor(userId)} already has an account; no email sent`;
+            });
+          }}
+        />
+      ) : null}
+
       {viewing ? (
         <PresentationDialog
           eventId={eventId}
@@ -643,8 +742,17 @@ export default function PresentersTab() {
         />
       ) : null}
 
+      {detailsFor && locked ? (
+        <EventProfileView
+          name={nameFor(detailsFor)}
+          presenter={dashboard.presenters.find((p) => p.userId === detailsFor)}
+          onClose={() => setDetailsFor(null)}
+          onUnlock={unlock}
+        />
+      ) : null}
+
       <FormDialog
-        open={details !== null}
+        open={details !== null && !locked}
         onClose={() => setDetailsFor(null)}
         draft={detailsDraft}
         labels={{

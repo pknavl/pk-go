@@ -1282,7 +1282,10 @@ export function updateUser(input: {
       | "photoOriginalUrl"
       | "photoCrop"
     >
-  >;
+  > & {
+    /** Email a confirmed presenter their invitation along with a first address. */
+    sendInvitation?: boolean;
+  };
 }) {
   return request<{
     ok: true;
@@ -1303,6 +1306,7 @@ export function changeUserEmail(input: {
   token: string;
   userId: string;
   email: string;
+  sendInvitation?: boolean;
 }) {
   return request<{
     ok: true;
@@ -1314,7 +1318,7 @@ export function changeUserEmail(input: {
     token: input.token,
     path: `/v1/users/${input.userId}`,
     method: "PATCH",
-    body: { email: input.email }
+    body: { email: input.email, sendInvitation: input.sendInvitation }
   });
 }
 

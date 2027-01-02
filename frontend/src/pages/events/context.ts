@@ -8,6 +8,7 @@ export interface EventContext extends Directory {
   reload: () => Promise<void>;
   /** A past event that hasn't been unlocked, so nothing on it should change. */
   locked: boolean;
+  unlock: () => void;
   /** Whether the event's details are fields just now. */
   editing: boolean;
   doneEditing: () => void;
