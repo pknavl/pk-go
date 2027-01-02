@@ -7,6 +7,8 @@ import { grant, heading, renderApp, resetMocks, signInAs } from "./support/rende
 const navNames = () =>
   within(screen.getByRole("navigation", { name: "Main" }))
     .getAllByRole("link")
+    // The app's name at the top is a way home, not one of the areas.
+    .filter((link) => link.getAttribute("aria-label") !== "PK GO home")
     .map((link) => link.textContent);
 
 const organizerAreas = [
@@ -62,6 +64,16 @@ describe("navigation", () => {
     expect(apiMock.listExpenses).not.toHaveBeenCalled();
     expect(apiMock.getRedirects).not.toHaveBeenCalled();
     expect(apiMock.getEventDashboard).not.toHaveBeenCalled();
+  });
+
+  it("goes home from the app's logo and name", async () => {
+    await signInAs([grant("organizer")]);
+    renderApp("/expenses");
+    await heading("Expenses");
+
+    fireEvent.click(screen.getAllByRole("link", { name: "PK GO home" })[0]!);
+
+    expect(await heading(/Welcome/)).toBeInTheDocument();
   });
 
   it("moves between pages and marks the current one", async () => {

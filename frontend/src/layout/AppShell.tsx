@@ -31,6 +31,7 @@ import {
   SidebarSpacer
 } from "../components/catalyst/sidebar";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { Link } from "../components/catalyst/link";
 import { Logo } from "../components/Logo";
 import { useToast } from "../components/toast";
 import { Icon, Loading, IconButton } from "../components/ui";
@@ -244,17 +245,18 @@ function SidebarContent({
     <Sidebar aria-label="Main">
       <SidebarHeader className={collapsed ? "items-center gap-2 !px-2" : undefined}>
         <div className={clsx("flex items-center gap-3", collapsed && "flex-col")}>
-          <Logo />
-          {collapsed ? null : (
-            <span
-              className={clsx(
-                "min-w-0 flex-1 text-xl/6 font-bold text-accent",
-                !onToggle && "pr-10"
-              )}
-            >
-              PK GO
-            </span>
-          )}
+          <Link
+            href="/"
+            aria-label="PK GO home"
+            className={clsx(
+              "flex items-center gap-3 rounded-lg",
+              !collapsed && "min-w-0 flex-1",
+              !collapsed && !onToggle && "mr-10"
+            )}
+          >
+            <Logo />
+            {collapsed ? null : <span className="text-xl/6 font-bold text-accent">PK GO</span>}
+          </Link>
           {onToggle ? (
             <IconButton
               onClick={onToggle}
@@ -434,8 +436,14 @@ export function AppShell() {
         <IconButton aria-label="Open navigation" onClick={() => setDrawerOpen(true)}>
           <Icon icon={faBars} />
         </IconButton>
-        <Logo className="size-8" />
-        <span className="truncate text-lg font-bold text-accent">PK GO</span>
+        <Link
+          href="/"
+          aria-label="PK GO home"
+          className="flex min-w-0 items-center gap-3 rounded-lg"
+        >
+          <Logo className="size-8" />
+          <span className="truncate text-lg font-bold text-accent">PK GO</span>
+        </Link>
       </header>
 
       <main
