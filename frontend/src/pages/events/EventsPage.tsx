@@ -20,6 +20,7 @@ import {
 import { SlugHelp } from "../../components/SlugHelp";
 import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
+import { useDraft } from "../../hooks/useDraft";
 import { useResource } from "../../hooks/useResource";
 import { createEvent, EventRecord, listEvents } from "../../lib/api";
 import { dayKey, formatDate, fromDateInput, localDayKey } from "../../lib/dates";
@@ -50,11 +51,12 @@ function sortEvents(events: EventRecord[], { key, direction }: Sort<Column>): Ev
 
 export default function EventsPage() {
   const { api } = useSignedIn();
-  const resource = useResource(() => listEvents(api));
+  const resource = useResource(() => listEvents(api), "", { live: ["events"] });
   const navigate = useNavigate();
   const { busy, run } = useAction();
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState(emptyEvent);
+  const draft = useDraft("event/new", emptyEvent);
+  const form = draft.values;
   // Kept in the address, so that the view survives opening an event and going back.
   const [params, setParams] = useSearchParams();
   const showPast = params.get("past") === "1";
@@ -62,8 +64,7 @@ export default function EventsPage() {
     key: columns.find((column) => column.key === params.get("sort"))?.key ?? "date",
     direction: params.get("dir") === "asc" ? "asc" : "desc"
   };
-  const set = (change: Partial<typeof emptyEvent>) =>
-    setForm((current) => ({ ...current, ...change }));
+  const set = draft.set;
 
   function setView(change: Record<string, string>) {
     setParams(
@@ -84,12 +85,11 @@ export default function EventsPage() {
 
   // Slug and name follow the volume number until they are typed over.
   function setVolume(volumeNumber: string) {
-    setForm((current) => ({
-      ...current,
+    set({
       volumeNumber,
-      slug: current.slug === slugFor(current.volumeNumber) ? slugFor(volumeNumber) : current.slug,
-      name: current.name === nameFor(current.volumeNumber) ? nameFor(volumeNumber) : current.name
-    }));
+      slug: form.slug === slugFor(form.volumeNumber) ? slugFor(volumeNumber) : form.slug,
+      name: form.name === nameFor(form.volumeNumber) ? nameFor(volumeNumber) : form.name
+    });
   }
 
   async function submit() {
@@ -112,7 +112,7 @@ export default function EventsPage() {
     });
 
     if (created) {
-      setForm(emptyEvent);
+      draft.discard();
       setCreating(false);
       if (eventId) {
         void navigate(`/events/${eventId}`);
@@ -206,6 +206,7 @@ export default function EventsPage() {
         submitLabel="Create Event"
         busy={busy}
         onSubmit={() => void submit()}
+        draft={draft}
       >
         <Field>
           <Label>Volume number</Label>

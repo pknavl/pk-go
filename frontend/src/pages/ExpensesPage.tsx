@@ -27,6 +27,8 @@ import {
   RowButton
 } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
+import { DraftNotice } from "../components/DraftNotice";
 import { People } from "../components/People";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
@@ -56,27 +58,30 @@ const emptyExpense = {
   receiptAssetUrl: ""
 };
 
-interface Reimbursement {
-  expenseId: string;
-  toUserId: string;
-  amount: string;
-  note: string;
-}
-
 export default function ExpensesPage() {
   const { api } = useSignedIn();
   const directory = useDirectory();
-  const resource = useResource(async () => {
-    const [{ expenses }, { events }] = await Promise.all([listExpenses(api), listEvents(api)]);
-    return { expenses, events };
-  });
+  const resource = useResource(
+    async () => {
+      const [{ expenses }, { events }] = await Promise.all([listExpenses(api), listEvents(api)]);
+      return { expenses, events };
+    },
+    "",
+    { live: ["expenses", "events"] }
+  );
   const { busy, run } = useAction();
-  const [form, setForm] = useState(emptyExpense);
+  const draft = useDraft("expense/new", emptyExpense);
+  const { values: form, set } = draft;
   // The file input is uncontrolled; remounting it is how it gets cleared.
   const [fileKey, setFileKey] = useState(0);
-  const [reimbursement, setReimbursement] = useState<Reimbursement | null>(null);
-  const set = (change: Partial<typeof emptyExpense>) =>
-    setForm((current) => ({ ...current, ...change }));
+  /** The expense being reimbursed. */
+  const [reimbursing, setReimbursing] = useState<string | null>(null);
+  const reimbursed = resource.data?.expenses.find((e) => e.expenseId === reimbursing);
+  const reimbursement = useDraft(`expense/${reimbursing}/reimburse`, {
+    toUserId: reimbursed?.paidByUserId ?? "",
+    amount: reimbursed ? formatAmount(reimbursed.amountCents) : "",
+    note: ""
+  });
 
   const events = resource.data?.events ?? [];
   const latest = [...events].sort((a, b) => b.date.localeCompare(a.date))[0];
@@ -155,7 +160,7 @@ export default function ExpensesPage() {
                     receiptAssetUrl: form.receiptAssetUrl || undefined
                   }
                 });
-                setForm(emptyExpense);
+                draft.discard();
                 setFileKey((key) => key + 1);
                 await resource.reload();
                 return "Expense recorded";
@@ -243,6 +248,7 @@ export default function ExpensesPage() {
                 }
               />
               {form.receiptAssetUrl ? <Text>Receipt attached</Text> : null}
+              <DraftNotice draft={draft} discard />
               <Button type="submit" disabled={busy}>
                 Record Expense
               </Button>
@@ -323,16 +329,7 @@ export default function ExpensesPage() {
                           >
                             Mark Paid
                           </RowButton>
-                          <RowButton
-                            onClick={() =>
-                              setReimbursement({
-                                expenseId: expense.expenseId,
-                                toUserId: expense.paidByUserId ?? "",
-                                amount: formatAmount(expense.amountCents),
-                                note: ""
-                              })
-                            }
-                          >
+                          <RowButton onClick={() => setReimbursing(expense.expenseId)}>
                             Reimburse…
                           </RowButton>
                         </div>
@@ -347,33 +344,39 @@ export default function ExpensesPage() {
       </div>
 
       <FormDialog
-        open={reimbursement !== null}
-        onClose={() => setReimbursement(null)}
+        open={reimbursed !== undefined}
+        onClose={() => setReimbursing(null)}
         title="Reimburse expense"
         submitLabel="Confirm Reimbursement"
         busy={busy}
+        draft={reimbursement}
+        labels={{ toUserId: "Reimburse To", amount: "Transfer Amount", note: "Transfer Note" }}
         onSubmit={() => {
-          const draft = reimbursement!;
-          const amountCents = parseAmount(draft.amount);
-          const expense = resource.data?.expenses.find((e) => e.expenseId === draft.expenseId);
-          if (amountCents === undefined || !expense) {
+          const { toUserId, amount, note } = reimbursement.values;
+          const amountCents = parseAmount(amount);
+          if (amountCents === undefined || !reimbursed) {
             return;
           }
 
-          void update(expense, {
+          void update(reimbursed, {
             status: "reimbursed",
-            transfer: { toUserId: draft.toUserId, amountCents, note: draft.note || undefined }
-          }).then((saved) => saved && setReimbursement(null));
+            transfer: { toUserId, amountCents, note: note || undefined }
+          }).then((saved) => {
+            if (saved) {
+              reimbursement.discard();
+              setReimbursing(null);
+            }
+          });
         }}
       >
-        {reimbursement ? (
+        {reimbursed ? (
           <>
             <Field>
               <Label>Reimburse To</Label>
               <Select
                 required
-                value={reimbursement.toUserId}
-                onChange={(e) => setReimbursement({ ...reimbursement, toUserId: e.target.value })}
+                value={reimbursement.values.toUserId}
+                onChange={(e) => reimbursement.set({ toUserId: e.target.value })}
               >
                 <option value="">Select…</option>
                 {userOptions}
@@ -386,15 +389,15 @@ export default function ExpensesPage() {
                 placeholder="0.00"
                 pattern={AMOUNT_PATTERN}
                 required
-                value={reimbursement.amount}
-                onChange={(e) => setReimbursement({ ...reimbursement, amount: e.target.value })}
+                value={reimbursement.values.amount}
+                onChange={(e) => reimbursement.set({ amount: e.target.value })}
               />
             </Field>
             <Field>
               <Label>Transfer Note</Label>
               <Input
-                value={reimbursement.note}
-                onChange={(e) => setReimbursement({ ...reimbursement, note: e.target.value })}
+                value={reimbursement.values.note}
+                onChange={(e) => reimbursement.set({ note: e.target.value })}
               />
             </Field>
           </>

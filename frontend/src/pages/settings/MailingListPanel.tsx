@@ -1,11 +1,12 @@
-import { useState } from "react";
 import { useLocation } from "react-router";
 import { useAuth, useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Checkbox, CheckboxField, CheckboxGroup } from "../../components/catalyst/checkbox";
 import { Label } from "../../components/catalyst/fieldset";
+import { DraftNotice } from "../../components/DraftNotice";
 import { Panel } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
+import { useDraft } from "../../hooks/useDraft";
 import { patchMe } from "../../lib/api";
 
 export function MailingListPanel() {
@@ -15,8 +16,11 @@ export function MailingListPanel() {
   const saved = me.user.mailingListPreferences;
   // The task asking a presenter to choose is answered by saving, even with nothing changed.
   const asked = useLocation().hash === "#mailing-lists" && me.hasPresented;
-  const [general, setGeneral] = useState(saved?.general === true);
-  const [presenterAlumni, setPresenterAlumni] = useState(saved?.presenterAlumni === true);
+  const draft = useDraft("mailing-lists", {
+    general: saved?.general === true,
+    presenterAlumni: saved?.presenterAlumni === true
+  });
+  const { general, presenterAlumni } = draft.values;
   const changed =
     general !== (saved?.general === true) ||
     (me.hasPresented && presenterAlumni !== (saved?.presenterAlumni === true));
@@ -25,12 +29,15 @@ export function MailingListPanel() {
     <Panel title="Mailing lists">
       <CheckboxGroup>
         <CheckboxField>
-          <Checkbox checked={general} onChange={setGeneral} />
+          <Checkbox checked={general} onChange={(value) => draft.set({ general: value })} />
           <Label>PechaKucha Night Asheville newsletters</Label>
         </CheckboxField>
         {me.hasPresented ? (
           <CheckboxField>
-            <Checkbox checked={presenterAlumni} onChange={setPresenterAlumni} />
+            <Checkbox
+              checked={presenterAlumni}
+              onChange={(value) => draft.set({ presenterAlumni: value })}
+            />
             <Label>Presenter alumni list</Label>
           </CheckboxField>
         ) : null}
@@ -40,6 +47,9 @@ export function MailingListPanel() {
           Your choice is saved, but the mailing list wasn't updated. Save again to retry.
         </p>
       ) : null}
+      <div className="mt-4">
+        <DraftNotice draft={draft} discard />
+      </div>
       <Button
         className="mt-6"
         disabled={busy || !(changed || asked || saved?.lastError)}
@@ -55,6 +65,7 @@ export function MailingListPanel() {
               }
             });
             await refreshMe();
+            draft.discard();
             return "Subscriptions saved";
           })
         }

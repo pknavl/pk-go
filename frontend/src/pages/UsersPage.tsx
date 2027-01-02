@@ -18,6 +18,7 @@ import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { ShowArchived } from "../components/ShowArchived";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
 import { useDirectory } from "../hooks/useDirectory";
 import { createUser } from "../lib/api";
 import { accountState } from "../lib/format";
@@ -32,7 +33,8 @@ export default function UsersPage() {
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState(emptyUser);
+  const draft = useDraft("user/new", emptyUser);
+  const form = draft.values;
   const query = search.trim().toLowerCase();
 
   async function submit() {
@@ -55,7 +57,7 @@ export default function UsersPage() {
     });
 
     if (created) {
-      setForm(emptyUser);
+      draft.discard();
       setCreating(false);
       if (userId) {
         void navigate(`/users/${userId}`);
@@ -140,13 +142,14 @@ export default function UsersPage() {
         submitLabel="Create User"
         busy={busy || !isAcceptablePhone(form.phone)}
         onSubmit={() => void submit()}
+        draft={draft}
       >
         <Field>
           <Label>Email</Label>
           <Input
             type="email"
             value={form.email}
-            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            onChange={(e) => draft.set({ email: e.target.value })}
           />
         </Field>
         <Field>
@@ -154,13 +157,10 @@ export default function UsersPage() {
           <Input
             maxLength={40}
             value={form.displayName}
-            onChange={(e) => setForm({ ...form, displayName: e.target.value })}
+            onChange={(e) => draft.set({ displayName: e.target.value })}
           />
         </Field>
-        <PhoneField
-          value={form.phone}
-          onChange={(phone) => setForm((current) => ({ ...current, phone }))}
-        />
+        <PhoneField value={form.phone} onChange={(phone) => draft.set({ phone })} />
       </FormDialog>
     </>
   );

@@ -15,6 +15,8 @@ import { useToast } from "../components/toast";
 import { FormDialog, Icon, PageHeader, Panel } from "../components/ui";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
+import { DraftNotice } from "../components/DraftNotice";
 import { useGravatar } from "../hooks/useGravatar";
 import { checkMyEmail, patchMe, syncMyEmail } from "../lib/api";
 import { confirmEmailChange, refreshSession, startEmailChange } from "../lib/auth";
@@ -36,7 +38,7 @@ export default function ProfilePage() {
     }
   };
 
-  const [form, setForm] = useState({
+  const draft = useDraft("profile", {
     firstName: me.user.firstName ?? "",
     lastName: me.user.lastName ?? "",
     displayName: me.user.displayName,
@@ -45,10 +47,12 @@ export default function ProfilePage() {
     instagram: me.user.socialLinks?.instagram ?? "",
     bio: me.user.bio ?? "",
     phone: formatPhone(me.user.phone ?? ""),
-    dietaryRestrictions: me.user.dietaryRestrictions ?? ""
+    dietaryRestrictions: me.user.dietaryRestrictions ?? "",
+    // A saved blank means "none". Someone never asked has to say which it is.
+    noRestrictions: me.user.dietaryRestrictions === ""
   });
-  // A saved blank means "none". Someone never asked has to say which it is.
-  const [noRestrictions, setNoRestrictions] = useState(me.user.dietaryRestrictions === "");
+  const { values: form } = draft;
+  const { noRestrictions } = form;
   const dietaryMissing = !noRestrictions && !form.dietaryRestrictions.trim();
   const [editing, setEditing] = useState<{
     image: ImageBitmap;
@@ -86,10 +90,9 @@ export default function ProfilePage() {
     form.bio !== (me.user.bio ?? "") ||
     (noRestrictions ? "" : form.dietaryRestrictions.trim()) !== me.user.dietaryRestrictions;
 
-  const bind = (key: keyof typeof form) => ({
+  const bind = (key: Exclude<keyof typeof form, "noRestrictions">) => ({
     value: form[key],
-    onChange: (event: { target: { value: string } }) =>
-      setForm((current) => ({ ...current, [key]: event.target.value }))
+    onChange: (event: { target: { value: string } }) => draft.set({ [key]: event.target.value })
   });
 
   async function finishEmailChange() {
@@ -103,7 +106,7 @@ export default function ProfilePage() {
   // The new address was never saved, so the field goes back to the one that is.
   function cancelEmailChange() {
     setPending(null);
-    setForm((current) => ({ ...current, email: me.user.email ?? "" }));
+    draft.discard("email");
     moveOn();
   }
 
@@ -115,7 +118,7 @@ export default function ProfilePage() {
 
       const { firstName, lastName, displayName, phone, pronouns, instagram, bio } = form;
       const dietaryRestrictions = noRestrictions ? "" : form.dietaryRestrictions;
-      const { user } = await patchMe({
+      await patchMe({
         ...api,
         body: {
           firstName,
@@ -128,13 +131,12 @@ export default function ProfilePage() {
           bio
         }
       });
-      setForm((current) => ({
-        ...current,
-        // The API may adjust a name that is already taken.
-        displayName: user.displayName ?? current.displayName,
-        phone: user.phone ? formatPhone(user.phone) : current.phone
-      }));
       await refreshMe();
+      // The address is kept until its code is entered. The rest is now as saved, including any
+      // adjustment the API made.
+      draft.discard(
+        ...(Object.keys(form) as (keyof typeof form)[]).filter((field) => field !== "email")
+      );
 
       if (!emailChanged) {
         moveOn();
@@ -310,7 +312,7 @@ export default function ProfilePage() {
               <PhoneField
                 value={form.phone}
                 saved={me.user.phone}
-                onChange={(phone) => setForm((current) => ({ ...current, phone }))}
+                onChange={(phone) => draft.set({ phone })}
               />
               <Field>
                 <Label>Dietary restrictions</Label>
@@ -324,12 +326,12 @@ export default function ProfilePage() {
                     <Checkbox
                       invalid={dietaryMissing}
                       checked={noRestrictions}
-                      onChange={(checked) => {
-                        setNoRestrictions(checked);
-                        if (checked) {
-                          setForm((current) => ({ ...current, dietaryRestrictions: "" }));
-                        }
-                      }}
+                      onChange={(checked) =>
+                        draft.set({
+                          noRestrictions: checked,
+                          ...(checked ? { dietaryRestrictions: "" } : {})
+                        })
+                      }
                     />
                     <Label>None</Label>
                   </CheckboxField>
@@ -353,11 +355,24 @@ export default function ProfilePage() {
                   label="Bio (900 characters max)"
                   value={form.bio}
                   // The editor writes an empty box as an empty paragraph.
-                  onChange={(bio) =>
-                    setForm((current) => ({ ...current, bio: bio === "<p></p>" ? "" : bio }))
-                  }
+                  onChange={(bio) => draft.set({ bio: bio === "<p></p>" ? "" : bio })}
                 />
               </div>
+              <DraftNotice
+                draft={draft}
+                labels={{
+                  firstName: "First Name",
+                  lastName: "Last Name",
+                  displayName: "Display Name",
+                  email: "Email",
+                  phone: "Phone",
+                  pronouns: "Pronouns",
+                  instagram: "Instagram",
+                  bio: "Bio",
+                  dietaryRestrictions: "Dietary restrictions"
+                }}
+                discard
+              />
               <Button
                 type="submit"
                 disabled={

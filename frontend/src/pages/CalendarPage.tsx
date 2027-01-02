@@ -315,20 +315,24 @@ export default function CalendarPage() {
   const { api, access } = useSignedIn();
   const workspace = useWorkspace();
   const eventIds = workspace.data?.events.map((event) => event.eventId) ?? [];
-  const answers = useResource(async () => {
-    if (!access.isOrganizer && !access.isPresenter) {
-      return {};
-    }
+  const answers = useResource(
+    async () => {
+      if (!access.isOrganizer && !access.isPresenter) {
+        return {};
+      }
 
-    // Events the user isn't taking part in refuse, and simply show no answer.
-    const results = await Promise.allSettled(
-      eventIds.map((eventId) => getMyRsvp({ ...api, eventId }))
-    );
-    return Object.assign(
-      {},
-      ...results.map((r) => (r.status === "fulfilled" ? r.value.rsvp.rsvpBySession : {}))
-    ) as Record<string, string>;
-  }, eventIds.join());
+      // Events the user isn't taking part in refuse, and simply show no answer.
+      const results = await Promise.allSettled(
+        eventIds.map((eventId) => getMyRsvp({ ...api, eventId }))
+      );
+      return Object.assign(
+        {},
+        ...results.map((r) => (r.status === "fulfilled" ? r.value.rsvp.rsvpBySession : {}))
+      ) as Record<string, string>;
+    },
+    eventIds.join(),
+    { live: ["rsvps", "presenters"] }
+  );
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };

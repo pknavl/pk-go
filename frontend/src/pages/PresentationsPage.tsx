@@ -23,7 +23,9 @@ const tabs = [
 
 export default function PresentationsPage() {
   const { api } = useSignedIn();
-  const resource = useResource(() => listPresenterMeEvents(api));
+  const resource = useResource(() => listPresenterMeEvents(api), "", {
+    live: ["events", "sessions", "presenters", "tasks"]
+  });
   const [params, setParams] = useSearchParams();
   const tab = tabs.find((entry) => entry.key === params.get("tab"))?.key ?? "slides";
 

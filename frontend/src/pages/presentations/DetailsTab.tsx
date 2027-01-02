@@ -7,6 +7,8 @@ import { Text } from "../../components/catalyst/text";
 import { FileField, Panel } from "../../components/ui";
 import { gravatarFor, UserAvatar } from "../../components/UserAvatar";
 import { useAction } from "../../hooks/useAction";
+import { useDraft } from "../../hooks/useDraft";
+import { DraftNotice } from "../../components/DraftNotice";
 import { useGravatar } from "../../hooks/useGravatar";
 import { patchPresenterMeEvent, PresenterOnEventRecord } from "../../lib/api";
 import { sanitizeBioHtml } from "../../lib/sanitize";
@@ -25,7 +27,8 @@ export function DetailsTab({
   const { api, me } = useSignedIn();
   const { busy, run } = useAction();
   const saved = presenter.programDisplayName ?? me.user.displayName;
-  const [name, setName] = useState(saved);
+  const draft = useDraft(`presentation-name/${eventId}`, { name: saved });
+  const { name } = draft.values;
 
   const save = (body: Record<string, unknown>, message: string) =>
     patchPresenterMeEvent({ ...api, eventId, body })
@@ -51,16 +54,17 @@ export function DetailsTab({
                 { programDisplayName: name.trim() === me.user.displayName ? "" : name },
                 "Name saved"
               )
-            );
+            ).then((done) => done && draft.discard());
           }}
         >
           <Field className="min-w-60 flex-1">
             <Label>Display name</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
+            <Input value={name} onChange={(e) => draft.set({ name: e.target.value })} />
           </Field>
           <Button type="submit" disabled={busy || name.trim() === saved}>
             Save
           </Button>
+          <DraftNotice draft={draft} labels={{ name: "Display name" }} discard />
         </form>
       </Panel>
 

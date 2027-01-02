@@ -22,7 +22,7 @@ export function VenueField({
   onChange: (name: string) => void;
 }) {
   const { api } = useSignedIn();
-  const resource = useResource(() => listVenues(api));
+  const resource = useResource(() => listVenues(api), "", { live: ["venues"] });
   const [adding, setAdding] = useState(false);
   const names = resource.data?.venues.map((venue) => venue.name) ?? [];
   // A name saved before the venue list existed stays selectable.

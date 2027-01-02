@@ -138,7 +138,9 @@ function Review({
 
 function ProposalDetail({ proposalId }: { proposalId: string }) {
   const { api } = useSignedIn();
-  const resource = useResource(() => getProposal({ ...api, proposalId }));
+  const resource = useResource(() => getProposal({ ...api, proposalId }), "", {
+    live: ["proposals", "tasks", "users"]
+  });
 
   return (
     <>

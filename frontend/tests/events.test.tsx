@@ -177,10 +177,18 @@ describe("event management", () => {
     vi.mocked(resizeImage).mockImplementation(async (_file, _side, suffix) => {
       return new File(["small"], `art-${suffix}.jpg`, { type: "image/jpeg" });
     });
-    apiMock.patchEvent.mockImplementation((async ({ body }: any) => ({
-      ok: true,
-      event: { posters: body.posters }
-    })) as any);
+    // As the API does: what is saved is what is read back.
+    const loaded = await apiMock.getEventDashboard();
+    apiMock.patchEvent.mockImplementation((async ({ body }: any) => {
+      apiMock.getEventDashboard.mockResolvedValue({
+        ...loaded,
+        dashboard: {
+          ...loaded.dashboard,
+          event: { ...loaded.dashboard.event, posters: body.posters }
+        }
+      } as any);
+      return { ok: true, event: { posters: body.posters } };
+    }) as any);
     await openTab("/marketing");
     fireEvent.change(screen.getByLabelText("Upload landscape poster"), {
       target: { files: [new File(["art"], "art.png", { type: "image/png" })] }

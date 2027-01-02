@@ -55,7 +55,9 @@ export default function ContactsPage() {
   const { api, access } = useSignedIn();
   const { busy, run } = useAction();
   const [deleting, setDeleting] = useState<ContactEntry>();
-  const resource = useResource(() => listContacts(api));
+  const resource = useResource(() => listContacts(api), "", {
+    live: ["users", "presenters", "events"]
+  });
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [history, setHistory] = useState<keyof typeof histories>("all");

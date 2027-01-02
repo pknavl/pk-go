@@ -28,6 +28,7 @@ import {
 import { useAction } from "../hooks/useAction";
 import { Directory, useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
+import { useDraft } from "../hooks/useDraft";
 import {
   createTaskTrigger,
   deleteTaskTrigger,
@@ -57,9 +58,12 @@ function TriggerDialog({
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const [title, setTitle] = useState(trigger?.title ?? "");
-  const [description, setDescription] = useState(trigger?.description ?? "");
-  const [schedule, setSchedule] = useState(() => (trigger ? scheduleOf(trigger) : emptySchedule));
+  const draft = useDraft(`trigger/${trigger?.triggerId ?? "new"}`, {
+    title: trigger?.title ?? "",
+    description: trigger?.description ?? "",
+    schedule: trigger ? scheduleOf(trigger) : emptySchedule
+  });
+  const { title, description, schedule } = draft.values;
 
   async function submit() {
     const saved = await run(async () => {
@@ -72,6 +76,7 @@ function TriggerDialog({
     });
 
     if (saved) {
+      draft.discard();
       onClose();
     }
   }
@@ -84,16 +89,25 @@ function TriggerDialog({
       submitLabel={trigger ? "Save" : "Create Task"}
       busy={busy}
       onSubmit={() => void submit()}
+      draft={draft}
+      labels={{ title: "Title", description: "Description", schedule: "Schedule" }}
     >
       <Field>
         <Label>Title</Label>
-        <Input required value={title} onChange={(e) => setTitle(e.target.value)} />
+        <Input required value={title} onChange={(e) => draft.set({ title: e.target.value })} />
       </Field>
       <Field>
         <Label>Description</Label>
-        <Textarea value={description} onChange={(e) => setDescription(e.target.value)} />
+        <Textarea
+          value={description}
+          onChange={(e) => draft.set({ description: e.target.value })}
+        />
       </Field>
-      <TriggerFields value={schedule} onChange={setSchedule} directory={directory} />
+      <TriggerFields
+        value={schedule}
+        onChange={(next) => draft.set({ schedule: next })}
+        directory={directory}
+      />
     </FormDialog>
   );
 }
@@ -101,7 +115,9 @@ function TriggerDialog({
 export default function TriggeredTasksPage() {
   const { api } = useSignedIn();
   const directory = useDirectory();
-  const triggers = useResource(async () => (await listTaskTriggers(api)).triggers);
+  const triggers = useResource(async () => (await listTaskTriggers(api)).triggers, "", {
+    live: ["triggers"]
+  });
   const { busy, run } = useAction();
   const [editing, setEditing] = useState<TaskTriggerRecord | "new" | null>(null);
   const [deleting, setDeleting] = useState<TaskTriggerRecord | null>(null);
@@ -178,7 +194,11 @@ export default function TriggeredTasksPage() {
 
       {editing ? (
         <TriggerDialog
-          trigger={editing === "new" ? undefined : editing}
+          trigger={
+            editing === "new"
+              ? undefined
+              : (triggers.data?.find((entry) => entry.triggerId === editing.triggerId) ?? editing)
+          }
           directory={directory}
           onClose={() => setEditing(null)}
           onSaved={triggers.reload}

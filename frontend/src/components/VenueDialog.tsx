@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
 import { createVenue, patchVenue, VenueRecord } from "../lib/api";
 import { Field, Label } from "./catalyst/fieldset";
 import { Text } from "./catalyst/text";
@@ -20,12 +20,12 @@ export function VenueDialog({
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const [form, setForm] = useState({
+  const draft = useDraft(`venue/${venue?.venueId ?? "new"}`, {
     name: venue?.name ?? "",
     address: venue?.address ?? "",
     notes: venue?.notes ?? ""
   });
-  const set = (change: Partial<typeof form>) => setForm((current) => ({ ...current, ...change }));
+  const { values: form, set } = draft;
 
   async function submit() {
     const saved = await run(async () => {
@@ -37,6 +37,7 @@ export function VenueDialog({
     });
 
     if (saved) {
+      draft.discard();
       onClose();
     }
   }
@@ -49,6 +50,8 @@ export function VenueDialog({
       submitLabel="Save Venue"
       busy={busy}
       onSubmit={() => void submit()}
+      draft={draft}
+      labels={{ name: "Venue name", address: "Address", notes: "Notes" }}
     >
       {venue ? <Text>A new name shows on every event held here, past ones too.</Text> : null}
       <Field>

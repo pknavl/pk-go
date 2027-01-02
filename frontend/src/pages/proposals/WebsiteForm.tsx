@@ -23,7 +23,7 @@ export function WebsiteForm() {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
   const [confirming, setConfirming] = useState(false);
-  const resource = useResource(() => getProposalIntake(api));
+  const resource = useResource(() => getProposalIntake(api), "", { live: ["proposals"] });
 
   const change = (open: boolean) =>
     run(async () => {

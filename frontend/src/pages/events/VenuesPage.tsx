@@ -20,7 +20,7 @@ import { deleteVenue, listVenues, VenueRecord } from "../../lib/api";
 
 export default function VenuesPage() {
   const { api } = useSignedIn();
-  const resource = useResource(() => listVenues(api));
+  const resource = useResource(() => listVenues(api), "", { live: ["venues"] });
   const { busy, run } = useAction();
   /** null while closed; "new" to add one. */
   const [editing, setEditing] = useState<VenueRecord | "new" | null>(null);
@@ -75,7 +75,13 @@ export default function VenuesPage() {
 
       {editing ? (
         <VenueDialog
-          venue={editing === "new" ? undefined : editing}
+          venue={
+            editing === "new"
+              ? undefined
+              : // As it is now, which may have changed since it was opened.
+                (resource.data?.venues.find((venue) => venue.venueId === editing.venueId) ??
+                editing)
+          }
           onClose={() => setEditing(null)}
           onSaved={() => resource.reload()}
         />

@@ -13,6 +13,8 @@ import { Textarea } from "../../components/catalyst/textarea";
 import { AddMaterial, MaterialHistory } from "../../components/PresentationMaterials";
 import { Icon, Loaded, Panel } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
+import { useDraft } from "../../hooks/useDraft";
+import { DraftNotice } from "../../components/DraftNotice";
 import { useResource } from "../../hooks/useResource";
 import { getPresentation, patchPresentation, PresentationRecord } from "../../lib/api";
 import { formatDateTime } from "../../lib/dates";
@@ -75,8 +77,11 @@ function VideoDetails({
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const [title, setTitle] = useState(presentation.title ?? "");
-  const [description, setDescription] = useState(presentation.description ?? "");
+  const draft = useDraft(`video/${eventId}/${presentation.presentationId}`, {
+    title: presentation.title ?? "",
+    description: presentation.description ?? ""
+  });
+  const { title, description } = draft.values;
 
   return (
     <Panel title="Video details" description="These go with the video of your talk on YouTube.">
@@ -88,6 +93,7 @@ function VideoDetails({
             const body = { title, description };
             await patchPresentation({ ...api, eventId, presentationId, body });
             await onSaved();
+            draft.discard();
             return "Video details saved";
           });
         }}
@@ -99,7 +105,7 @@ function VideoDetails({
               required
               maxLength={100}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => draft.set({ title: e.target.value })}
             />
           </Field>
           <Field>
@@ -109,9 +115,14 @@ function VideoDetails({
               rows={4}
               maxLength={5000}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => draft.set({ description: e.target.value })}
             />
           </Field>
+          <DraftNotice
+            draft={draft}
+            labels={{ title: "Title", description: "Description" }}
+            discard
+          />
           <Button type="submit" disabled={busy}>
             Save video details
           </Button>
@@ -156,7 +167,8 @@ export function SlidesTab({
   const { api, me } = useSignedIn();
   const resource = useResource(
     () => getPresentation({ ...api, eventId, presentationId }),
-    presentationId
+    presentationId,
+    { live: ["presentations", "presenters"] }
   );
 
   return (

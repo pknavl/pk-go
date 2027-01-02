@@ -32,6 +32,8 @@ import { PersonPhotoDialog } from "../components/PersonPhotoDialog";
 import { DeletePersonDialog } from "../components/DeletePersonDialog";
 import { gravatarFor, UserAvatar } from "../components/UserAvatar";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
+import { DraftNotice } from "../components/DraftNotice";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
 import {
@@ -139,13 +141,16 @@ function UserDetail({ userId }: { userId: string }) {
   const [deleting, setDeleting] = useState(false);
   // Only admins make organizers and admins.
   const kinds: GrantKind[] = access.isAdmin ? ["org", "event", "standing"] : ["event", "standing"];
-  const [grant, setGrant] = useState(() => newGrant(kinds[0]!));
-  /** What is being typed, while the edit dialog is open. */
-  const [edit, setEdit] = useState<Details | null>(null);
+  const grantDraft = useDraft(`user/${userId}/grant`, newGrant(kinds[0]!));
+  const grant = grantDraft.values;
+  const setGrant = grantDraft.set;
+  const [editing, setEditing] = useState(false);
   const [showingPhoto, setShowingPhoto] = useState(false);
-  /** The address for an invitation to someone who has none yet, while that dialog is open. */
-  const [inviteEmail, setInviteEmail] = useState<string | null>(null);
-  const resource = useResource(async () => {
+  /** Asking for an address, to invite someone who has none yet. */
+  const [inviting, setInviting] = useState(false);
+  const inviteDraft = useDraft(`user/${userId}/invite`, { email: "" });
+  const inviteEmail = inviteDraft.values.email;
+  const load = async () => {
     const [user, account, events, slack, proposals] = await Promise.all([
       getUser({ ...api, userId }),
       getUserAccount({ ...api, userId }),
@@ -162,7 +167,17 @@ function UserDetail({ userId }: { userId: string }) {
       slackConfigured: slack.workspaceConfigured,
       proposals: proposals.proposals
     };
+  };
+  const resource = useResource(load, "", {
+    live: ["users", "grants", "presenters", "events", "proposals"]
   });
+  const person = resource.data?.user;
+  const editDraft = useDraft(
+    `user/${userId}`,
+    person ? detailsOf(person) : { displayName: "", email: "", phone: "", pronouns: "", bio: "" },
+    Boolean(person)
+  );
+  const edit = editDraft.values;
 
   const change = (action: () => Promise<string>) =>
     run(async () => {
@@ -329,7 +344,7 @@ function UserDetail({ userId }: { userId: string }) {
                 title="Details"
                 actions={
                   mayManage ? (
-                    <Button outline disabled={busy} onClick={() => setEdit(detailsOf(user))}>
+                    <Button outline disabled={busy} onClick={() => setEditing(true)}>
                       Edit
                     </Button>
                   ) : null
@@ -451,7 +466,7 @@ function UserDetail({ userId }: { userId: string }) {
                       disabled={busy}
                       onClick={() =>
                         !user.email
-                          ? setInviteEmail("")
+                          ? setInviting(true)
                           : void change(async () => {
                               const result = await inviteUser({ ...api, userId });
                               return result.invitationSent
@@ -483,24 +498,26 @@ function UserDetail({ userId }: { userId: string }) {
               </Panel>
 
               <FormDialog
-                open={inviteEmail !== null}
-                onClose={() => setInviteEmail(null)}
+                open={inviting}
+                onClose={() => setInviting(false)}
+                draft={inviteDraft}
                 title={`Invite ${user.displayName} to PK GO`}
                 submitLabel="Send Invitation"
-                busy={busy || !isEmail(inviteEmail ?? "")}
+                busy={busy || !isEmail(inviteEmail)}
                 onSubmit={() => {
-                  if (!isEmail(inviteEmail ?? "")) {
+                  if (!isEmail(inviteEmail)) {
                     return;
                   }
 
                   void change(async () => {
-                    const email = inviteEmail!.trim().toLowerCase();
+                    const email = inviteEmail.trim().toLowerCase();
                     const saved = await changeUserEmail({ ...api, userId, email });
                     // A confirmed presenter is invited as soon as they have an address.
                     if (!saved.user?.invitedAt) {
                       await inviteUser({ ...api, userId });
                     }
-                    setInviteEmail(null);
+                    inviteDraft.discard();
+                    setInviting(false);
                     return `Invitation sent to ${email}`;
                   });
                 }}
@@ -514,16 +531,24 @@ function UserDetail({ userId }: { userId: string }) {
                   <Input
                     type="email"
                     required
-                    value={inviteEmail ?? ""}
-                    onChange={(e) => setInviteEmail(e.target.value)}
+                    value={inviteEmail}
+                    onChange={(e) => inviteDraft.set({ email: e.target.value })}
                   />
                 </Field>
               </FormDialog>
 
-              {edit ? (
+              {editing ? (
                 <FormDialog
                   open
-                  onClose={() => setEdit(null)}
+                  onClose={() => setEditing(false)}
+                  draft={editDraft}
+                  labels={{
+                    displayName: "Display name",
+                    email: "Email",
+                    phone: "Phone",
+                    pronouns: "Pronouns",
+                    bio: "Bio"
+                  }}
                   title={`Edit ${user.displayName}`}
                   submitLabel="Save"
                   size="2xl"
@@ -537,7 +562,8 @@ function UserDetail({ userId }: { userId: string }) {
                     void change(async () => {
                       const result = await updateUser({ ...api, userId, body });
                       await directory.reload();
-                      setEdit(null);
+                      editDraft.discard();
+                      setEditing(false);
                       if (!body.email || !result.signInUpdated) {
                         return `Saved: ${result.user?.displayName ?? user.displayName}`;
                       }
@@ -558,7 +584,7 @@ function UserDetail({ userId }: { userId: string }) {
                       <Input
                         required
                         value={edit.displayName}
-                        onChange={(e) => setEdit({ ...edit, displayName: e.target.value })}
+                        onChange={(e) => editDraft.set({ displayName: e.target.value })}
                       />
                     </Field>
                     <Field disabled={!mayChangeEmail}>
@@ -577,25 +603,25 @@ function UserDetail({ userId }: { userId: string }) {
                       <Input
                         type="email"
                         value={edit.email}
-                        onChange={(e) => setEdit({ ...edit, email: e.target.value })}
+                        onChange={(e) => editDraft.set({ email: e.target.value })}
                       />
                     </Field>
                     <PhoneField
                       value={edit.phone}
                       saved={user.phone}
-                      onChange={(phone) => setEdit({ ...edit, phone })}
+                      onChange={(phone) => editDraft.set({ phone })}
                     />
                     <Field>
                       <Label>Pronouns</Label>
                       <Input
                         value={edit.pronouns}
-                        onChange={(e) => setEdit({ ...edit, pronouns: e.target.value })}
+                        onChange={(e) => editDraft.set({ pronouns: e.target.value })}
                       />
                     </Field>
                     <BioEditor
                       label="Bio"
                       value={edit.bio}
-                      onChange={(bio) => setEdit((current) => current && { ...current, bio })}
+                      onChange={(bio) => editDraft.set({ bio })}
                     />
                   </FieldGroup>
                 </FormDialog>
@@ -668,7 +694,7 @@ function UserDetail({ userId }: { userId: string }) {
                               expiresAt: fromExpiryInput(grant.expiresAt) || undefined
                             }
                           });
-                          setGrant(newGrant(kinds[0]!));
+                          grantDraft.discard();
                           return "Grant issued";
                         });
                       }}
@@ -697,7 +723,7 @@ function UserDetail({ userId }: { userId: string }) {
                             <Label>Role</Label>
                             <Select
                               value={grant.role}
-                              onChange={(e) => setGrant({ ...grant, role: e.target.value })}
+                              onChange={(e) => setGrant({ role: e.target.value })}
                             >
                               {rolesByKind[grant.kind].map((role) => (
                                 <option key={role} value={role}>
@@ -711,7 +737,7 @@ function UserDetail({ userId }: { userId: string }) {
                               <Label>Event</Label>
                               <Select
                                 value={eventId}
-                                onChange={(e) => setGrant({ ...grant, eventId: e.target.value })}
+                                onChange={(e) => setGrant({ eventId: e.target.value })}
                               >
                                 {events.map((event) => (
                                   <option key={event.eventId} value={event.eventId}>
@@ -726,10 +752,11 @@ function UserDetail({ userId }: { userId: string }) {
                             <Input
                               type="date"
                               value={grant.expiresAt}
-                              onChange={(e) => setGrant({ ...grant, expiresAt: e.target.value })}
+                              onChange={(e) => setGrant({ expiresAt: e.target.value })}
                             />
                           </Field>
                         </div>
+                        <DraftNotice draft={grantDraft} discard />
                         <Button
                           type="submit"
                           disabled={busy || (grant.kind === "event" && !eventId)}

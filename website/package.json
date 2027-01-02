@@ -16,6 +16,7 @@
     "@fortawesome/free-solid-svg-icons": "^7.3.1",
     "@fortawesome/react-fontawesome": "^3.5.0",
     "@headlessui/react": "^2.2.10",
+    "@pkgo/shared": "0.1.0",
     "clsx": "^2.1.1",
     "dompurify": "^3.5.2",
     "motion": "^15.0.3",

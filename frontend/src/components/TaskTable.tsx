@@ -307,7 +307,8 @@ export function TaskTable({
       </Table>
       {editing && organizerIds ? (
         <EditTaskDialog
-          task={editing}
+          // As it is now, which may have changed since it was opened.
+          task={tasks.find((task) => task.taskId === editing.taskId) ?? editing}
           organizerIds={organizerIds}
           nameFor={nameFor}
           onClose={() => setEditing(null)}

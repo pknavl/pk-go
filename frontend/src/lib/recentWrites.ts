@@ -27,8 +27,12 @@ export function recentWritesHeader(): Record<string, string> {
 }
 
 export function rememberWrites(response: Response): void {
-  const written = response.headers?.get(HEADER)?.split(",");
-  if (!written) {
+  rememberNames(response.headers?.get(HEADER)?.split(",") ?? []);
+}
+
+/** Records to have read by key, as those another person's change named. */
+export function rememberNames(written: string[]): void {
+  if (written.length === 0) {
     return;
   }
 

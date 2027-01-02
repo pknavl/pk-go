@@ -128,6 +128,11 @@ describe("organizer areas", () => {
     };
 
     it("adds, edits and deletes redirects, leaving out empty rows", async () => {
+      // As the API does: what is saved is what is read back.
+      apiMock.putRedirects.mockImplementation((async ({ mappings }: { mappings: string }) => {
+        apiMock.getRedirects.mockResolvedValue({ ok: true, mappings } as never);
+        return { ok: true, count: mappings.split("\n").length };
+      }) as any);
       renderApp("/site");
       expect(await screen.findByLabelText("From, row 1")).toHaveValue("/apply");
       await press("Add Redirect");
