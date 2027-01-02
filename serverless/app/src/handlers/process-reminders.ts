@@ -1,6 +1,7 @@
 import { releaseExpiredOrganizers } from "../features/app/handover";
 import { requestMailingListChoices } from "../features/app/mailing-lists";
 import { requestVideoDetails } from "../features/app/presentations";
+import { clearPotentialPresenters } from "../features/app/service";
 import { refreshRsvpTasks } from "../features/app/rsvp";
 import { createNotificationService } from "../features/notifications/service";
 import { createNotificationDeliveryService } from "../features/notifications/delivery";
@@ -17,6 +18,9 @@ export async function processRemindersHandler() {
   // must not hold back the rest.
   await releaseExpiredOrganizers(repository).catch((error) => {
     console.error("Could not release lapsed organizers' tasks", error);
+  });
+  await clearPotentialPresenters(repository).catch((error) => {
+    console.error("Could not clear unconfirmed presenters from past nights", error);
   });
   await refreshRsvpTasks(repository);
   await requestMailingListChoices(repository);

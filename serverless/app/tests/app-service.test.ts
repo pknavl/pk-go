@@ -4,7 +4,7 @@ import { releaseExpiredOrganizers } from "../src/features/app/handover";
 import { participants } from "../src/features/app/rsvp";
 import { requestMailingListChoices } from "../src/features/app/mailing-lists";
 import { requestVideoDetails } from "../src/features/app/presentations";
-import { createAppService } from "../src/features/app/service";
+import { clearPotentialPresenters, createAppService } from "../src/features/app/service";
 import type { AppRepository } from "../src/features/data/repository";
 import type { IdentityService } from "../src/features/auth/identity";
 import type {
@@ -2601,6 +2601,56 @@ describe("app service MVP flows", () => {
       general: undefined,
       presenterAlumni: false
     });
+  });
+
+  it("takes those never confirmed off a night that is over, and lets no more on", async () => {
+    const event = makeEvent({ date: "2026-07-01T12:00:00.000Z" });
+    const ahead = makeEvent({ eventId: "event-2", date: "2099-07-01T12:00:00.000Z" });
+    const on = (eventId: string, userId: string, pipelineStatus: string) =>
+      ({
+        eventId,
+        userId,
+        pipelineStatus,
+        createdAt: "x",
+        createdBy: "x",
+        updatedAt: "x"
+      }) as never;
+    const repository = createMemoryRepository({
+      users: new Map(["a", "b", "c"].map((id) => [id, makeUser({ userId: id })])),
+      events: new Map([
+        [event.eventId, event],
+        [ahead.eventId, ahead]
+      ]),
+      presenters: new Map([
+        [
+          "event-1",
+          [
+            on("event-1", "a", "prospective"),
+            on("event-1", "b", "invited"),
+            on("event-1", "c", "confirmed")
+          ]
+        ],
+        ["event-2", [on("event-2", "a", "invited")]]
+      ])
+    });
+
+    await clearPotentialPresenters(repository);
+
+    expect(await repository.findPresenterOnEvent("event-1", "a")).toBeUndefined();
+    expect(await repository.findPresenterOnEvent("event-1", "b")).toMatchObject({
+      pipelineStatus: "declined"
+    });
+    expect(await repository.findPresenterOnEvent("event-1", "c")).toMatchObject({
+      pipelineStatus: "confirmed"
+    });
+    expect(await repository.findPresenterOnEvent("event-2", "a")).toMatchObject({
+      pipelineStatus: "invited"
+    });
+    await expect(
+      createAppService(repository).patchPresenter(makeContext(), "event-1", "c", {
+        pipelineStatus: "invited"
+      })
+    ).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
   it("asks a past event's presenters about mailing lists once", async () => {

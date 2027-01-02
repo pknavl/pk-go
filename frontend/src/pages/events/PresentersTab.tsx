@@ -244,7 +244,7 @@ export default function PresentersTab() {
           email: form.email || undefined,
           phone: form.phone || undefined,
           displayName: form.displayName || undefined,
-          pipelineStatus: form.pipelineStatus
+          pipelineStatus: past ? "confirmed" : form.pipelineStatus
         }
       });
       added.discard();
@@ -371,11 +371,13 @@ export default function PresentersTab() {
               }
             }}
           >
-            {statuses.map((status) => (
-              <option key={status} value={status}>
-                {label(status)}
-              </option>
-            ))}
+            {statuses
+              .filter((status) => !past || !["prospective", "invited"].includes(status))
+              .map((status) => (
+                <option key={status} value={status}>
+                  {label(status)}
+                </option>
+              ))}
           </Select>
         </TableCell>
         <TableCell className="whitespace-normal">
@@ -486,13 +488,15 @@ export default function PresentersTab() {
         )}
       </Panel>
 
-      <Panel title="Potential presenters">
-        {potential.length === 0 ? (
-          <EmptyState icon={faUsers}>Nobody is waiting to be confirmed.</EmptyState>
-        ) : (
-          table(potential, false)
-        )}
-      </Panel>
+      {past ? null : (
+        <Panel title="Potential presenters">
+          {potential.length === 0 ? (
+            <EmptyState icon={faUsers}>Nobody is waiting to be confirmed.</EmptyState>
+          ) : (
+            table(potential, false)
+          )}
+        </Panel>
+      )}
 
       <FormDialog
         open={removing !== null}
@@ -586,17 +590,19 @@ export default function PresentersTab() {
             onChange={(e) => setForm({ phone: e.target.value })}
           />
         </Field>
-        <Field>
-          <Label>Status</Label>
-          <Select
-            value={form.pipelineStatus}
-            onChange={(e) => setForm({ pipelineStatus: e.target.value })}
-          >
-            <option value="prospective">Prospective</option>
-            <option value="invited">Invited</option>
-            <option value="confirmed">Confirmed</option>
-          </Select>
-        </Field>
+        {past ? null : (
+          <Field>
+            <Label>Status</Label>
+            <Select
+              value={form.pipelineStatus}
+              onChange={(e) => setForm({ pipelineStatus: e.target.value })}
+            >
+              <option value="prospective">Prospective</option>
+              <option value="invited">Invited</option>
+              <option value="confirmed">Confirmed</option>
+            </Select>
+          </Field>
+        )}
       </FormDialog>
 
       {adding ? null : confirmation}

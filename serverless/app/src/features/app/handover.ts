@@ -211,7 +211,7 @@ export async function releaseOrganizerTasks(
 }
 
 /** Who the scheduled job acts as. */
-const scheduler: AppRequestContext = {
+export const scheduler: AppRequestContext = {
   actor: { userId: "system", displayName: "System", status: "active" } as User,
   grants: [],
   cognitoGroups: []

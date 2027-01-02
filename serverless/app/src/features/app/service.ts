@@ -29,7 +29,8 @@ import {
   countTasksToHandOver,
   handOverTasks,
   releaseOrganizerTasks,
-  restoreOwnTasks
+  restoreOwnTasks,
+  scheduler
 } from "./handover";
 import { followReviewTask } from "../proposals/follow-task";
 import { followTriggeredTasks } from "../task-triggers/follow";
@@ -86,6 +87,7 @@ import type {
   Presentation,
   PresentationMaterial,
   PresenterOnEvent,
+  PresenterPipelineStatus,
   Role,
   SessionRecord,
   RedirectsRecord,
@@ -824,6 +826,97 @@ function historyOutcome(presenter: PresenterOnEvent, event: EventRecord) {
       return "considered";
     default:
       return "invited";
+  }
+}
+
+async function removeFromRoster(input: {
+  repository: AppRepository;
+  identity?: IdentityService;
+  context: AppRequestContext;
+  event: EventRecord;
+  presenter: PresenterOnEvent;
+}): Promise<void> {
+  const { repository, identity, context, event, presenter } = input;
+  const { eventId, userId } = presenter;
+  // Someone who was never asked was only a note to ourselves, with no history to keep.
+  const asked =
+    presenter.pipelineStatus !== "prospective" ||
+    Boolean(presenter.invitedAt || presenter.confirmedAt);
+  const removed: PresenterOnEvent | undefined = asked
+    ? {
+        ...presenter,
+        pipelineStatus:
+          presenter.confirmedAt || presenter.pipelineStatus === "confirmed"
+            ? "withdrew"
+            : "declined",
+        updatedAt: nowIso()
+      }
+    : undefined;
+  if (removed) {
+    await repository.savePresenterOnEvent(removed, event.date);
+  } else {
+    await repository.deletePresenterOnEvent(eventId, userId);
+  }
+  await buildAudit(
+    repository,
+    context,
+    "PresenterOnEvent",
+    `${eventId}:${userId}`,
+    removed ? "update" : "delete",
+    presenter,
+    removed
+  );
+
+  const grantId = grantIdFor({ kind: "event", eventId, role: "presenter" });
+  await repository.deleteGrant(userId, grantId);
+  await dismissEmailTask(repository, context, eventId, userId);
+  // Reopened if they are added again.
+  await deactivatePresenterTasks(repository, context, eventId, userId);
+  await syncRsvpTasks(repository, context.actor.userId, event);
+
+  if (identity) {
+    const user = await requireUser(repository, userId);
+    const grants = await repository.listGrantsForUser(userId);
+    await identity.syncUser(user, grants);
+  }
+}
+
+/** Waiting to be confirmed, which nobody can still be once the night has happened. */
+const isPotential = (presenter: PresenterOnEvent) =>
+  presenter.pipelineStatus === "prospective" || presenter.pipelineStatus === "invited";
+
+const hasHappened = (event: EventRecord) =>
+  event.status === "completed" || computeTaskExpiry(event) <= nowIso();
+
+function requirePossibleStatus(event: EventRecord, status: PresenterPipelineStatus): void {
+  if (hasHappened(event) && isPotential({ pipelineStatus: status } as PresenterOnEvent)) {
+    throw badRequest(
+      "VALIDATION_FAILED",
+      "This night has happened, so nobody can be waiting to be confirmed for it"
+    );
+  }
+}
+
+/** Run on a schedule: takes those never confirmed off the rosters of nights that are over. */
+export async function clearPotentialPresenters(repository: AppRepository): Promise<void> {
+  const events = new Map(
+    (await repository.listEvents()).filter(hasHappened).map((event) => [event.eventId, event])
+  );
+  const stale = (await repository.listAllPresenters()).filter(
+    (presenter) => isPotential(presenter) && events.has(presenter.eventId)
+  );
+
+  for (const { eventId, userId } of stale) {
+    try {
+      // The list can lag behind, and they may have been confirmed since.
+      const presenter = await repository.findPresenterOnEvent(eventId, userId);
+      if (presenter && isPotential(presenter)) {
+        const event = events.get(eventId)!;
+        await removeFromRoster({ repository, context: scheduler, event, presenter });
+      }
+    } catch (error) {
+      console.error(`Could not take ${userId} off the roster of ${eventId}`, error);
+    }
   }
 }
 
@@ -2956,10 +3049,11 @@ export function createAppService(
 
       const isNew = !user;
       const status = assertEnumValue(
-        payload.pipelineStatus ?? "prospective",
+        payload.pipelineStatus ?? (hasHappened(event) ? "confirmed" : "prospective"),
         "pipelineStatus",
         presenterPipelineStatuses
       );
+      requirePossibleStatus(event, status);
       if (!user) {
         const now = nowIso();
         user = {
@@ -3112,6 +3206,10 @@ export function createAppService(
         payload.pipelineStatus != null
           ? assertEnumValue(payload.pipelineStatus, "pipelineStatus", presenterPipelineStatuses)
           : current.pipelineStatus;
+
+      if (nextStatus !== current.pipelineStatus) {
+        requirePossibleStatus(event, nextStatus);
+      }
 
       const confirmedTransition =
         current.pipelineStatus !== "confirmed" && nextStatus === "confirmed";
@@ -3375,48 +3473,7 @@ export function createAppService(
       requireOrganizer(context);
       const event = await requireEvent(repository, eventId);
       const presenter = await requirePresenter(repository, eventId, userId);
-      // Someone who was never asked was only a note to ourselves, with no history to keep.
-      const asked =
-        presenter.pipelineStatus !== "prospective" ||
-        Boolean(presenter.invitedAt || presenter.confirmedAt);
-      const removed: PresenterOnEvent | undefined = asked
-        ? {
-            ...presenter,
-            pipelineStatus:
-              presenter.confirmedAt || presenter.pipelineStatus === "confirmed"
-                ? "withdrew"
-                : "declined",
-            updatedAt: nowIso()
-          }
-        : undefined;
-      if (removed) {
-        await repository.savePresenterOnEvent(removed, event.date);
-      } else {
-        await repository.deletePresenterOnEvent(eventId, userId);
-      }
-      await buildAudit(
-        repository,
-        context,
-        "PresenterOnEvent",
-        `${eventId}:${userId}`,
-        removed ? "update" : "delete",
-        presenter,
-        removed
-      );
-
-      const grantId = grantIdFor({ kind: "event", eventId, role: "presenter" });
-      await repository.deleteGrant(userId, grantId);
-      await dismissEmailTask(repository, context, eventId, userId);
-      // Reopened if they are added again.
-      await deactivatePresenterTasks(repository, context, eventId, userId);
-      await syncRsvpTasks(repository, context.actor.userId, event);
-
-      if (identity) {
-        const user = await requireUser(repository, userId);
-        const grants = await repository.listGrantsForUser(userId);
-        await identity.syncUser(user, grants);
-      }
-
+      await removeFromRoster({ repository, identity, context, event, presenter });
       return { ok: true };
     },
 
