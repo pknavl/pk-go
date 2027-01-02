@@ -8,6 +8,7 @@ import { useResource } from "../../hooks/useResource";
 import { getUser } from "../../lib/api";
 import { ORIGINAL_SIDE, resizeImage } from "../../lib/images";
 import { uploadPresenterAsset } from "../../lib/uploads";
+import { pictureNote, useEventPicture } from "./useEventPicture";
 
 /** A presenter's photo for one event: their profile photo, another held of them, or a new one. */
 export function EventPhotoField({
@@ -29,7 +30,7 @@ export function EventPhotoField({
     live: ["users", "presenters"]
   });
   const profile = resource.data?.user?.photoUrl;
-  const shown = value || profile;
+  const picture = useEventPicture(value, resource.data?.user);
   const others = [...new Set([value, ...(resource.data?.photos ?? [])])].filter(
     (url) => url && url !== profile
   );
@@ -51,12 +52,15 @@ export function EventPhotoField({
   return (
     <div role="group" aria-label="Photo for this event">
       <p className="text-base/6 font-medium sm:text-sm/6">Photo for this event</p>
-      {shown ? (
-        <img src={shown} alt="Photo for this event" className="mt-2 max-h-56 rounded-lg" />
-      ) : (
-        <Text>No photo.</Text>
-      )}
-      <Text className="mt-2">{value ? "Chosen for this event." : "Follows their profile."}</Text>
+      {picture.url ? (
+        <img
+          src={picture.url}
+          alt="Photo for this event"
+          onError={picture.onError}
+          className="mt-2 max-h-56 rounded-lg"
+        />
+      ) : null}
+      <Text className="mt-2">{pictureNote(picture.from)}</Text>
       {resource.error ? <Text>Other photos are unavailable: {resource.error}</Text> : null}
       <div className="mt-2 flex flex-wrap gap-2">
         <Button outline disabled={busy} onClick={() => fileInput.current?.click()}>

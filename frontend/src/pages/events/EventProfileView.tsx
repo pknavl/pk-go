@@ -2,22 +2,26 @@ import { faLock } from "@fortawesome/free-solid-svg-icons";
 import { Button } from "../../components/catalyst/button";
 import { Text } from "../../components/catalyst/text";
 import { Icon, InfoDialog } from "../../components/ui";
-import type { PresenterOnEventRecord } from "../../lib/api";
-import { isWebUrl } from "../../lib/format";
+import type { PresenterOnEventRecord, UserRecord } from "../../lib/api";
 import { sanitizeBioHtml } from "../../lib/sanitize";
+import { pictureNote, useEventPicture } from "./useEventPicture";
 
 /** A presenter's profile for a locked event, to read and to unlock from. */
 export function EventProfileView({
   name,
   presenter,
+  user,
   onClose,
   onUnlock
 }: {
   name: string;
   presenter?: PresenterOnEventRecord;
+  user?: UserRecord;
   onClose: () => void;
   onUnlock: () => void;
 }) {
+  const picture = useEventPicture(presenter?.headshotUrl, user);
+
   return (
     <InfoDialog
       open
@@ -33,15 +37,15 @@ export function EventProfileView({
       actions={<Button onClick={onUnlock}>Unlock to edit</Button>}
     >
       <div className="space-y-4">
-        {isWebUrl(presenter?.headshotUrl) ? (
+        {picture.url ? (
           <img
-            src={presenter.headshotUrl}
+            src={picture.url}
             alt="Photo for this event"
+            onError={picture.onError}
             className="max-h-56 rounded-lg"
           />
-        ) : (
-          <Text>No event photo.</Text>
-        )}
+        ) : null}
+        <Text>{pictureNote(picture.from, true)}</Text>
         {presenter?.bio ? (
           <div
             className="rich-text text-sm/6"
