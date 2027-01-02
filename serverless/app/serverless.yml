@@ -154,9 +154,18 @@ functions:
 
   public:
     handler: handlers/index.publicHandler
+    # A proposal is matched to a person and organizers are notified before it answers.
+    timeout: 15
     events:
       - httpApi:
           path: /public/{proxy+}
+          method: get
+      # The website's proposal form. The handler validates and rate limits it.
+      - httpApi:
+          path: /public/proposals
+          method: post
+      - httpApi:
+          path: /public/proposals
           method: get
 
 resources:

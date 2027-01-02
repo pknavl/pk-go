@@ -4,8 +4,9 @@ import { makeId } from "../../shared/ids";
 import { nowIso } from "../../shared/time";
 import { canUseSlack } from "../auth/access";
 import type { AppRepository } from "../data/repository";
-import type {
-  AppRequestContext,
+import {
+  GENERAL_EVENT_ID,
+  type AppRequestContext,
   EventRecord,
   Grant,
   NotificationChannel,
@@ -318,6 +319,10 @@ export interface NotificationService {
     taskEventId: string,
     message: string
   ): Promise<void>;
+  /** Tells everyone who could claim a task that it is there. */
+  queueNewTaskNotifications(task: TaskRecord, message: string): Promise<void>;
+  /** Tells every organizer that the website's proposal form has closed itself. */
+  queueProposalsClosedNotifications(message: string): Promise<void>;
   queuePresenterTemplateNotification(
     context: AppRequestContext,
     event: EventRecord,
@@ -358,6 +363,34 @@ export function createNotificationService(repository: AppRepository): Notificati
         notificationType: "task_assigned",
         task,
         message: `Task assigned: ${task.title}`
+      });
+    },
+
+    async queueNewTaskNotifications(task, message) {
+      await queueNotifications({
+        repository,
+        users: await recipientsForEligibleRoles({
+          repository,
+          eventId: task.eventId,
+          eligibleRoles: task.eligibleRoles
+        }),
+        notificationType: "task_created",
+        task,
+        message
+      });
+    },
+
+    async queueProposalsClosedNotifications(message) {
+      await queueNotifications({
+        repository,
+        users: await recipientsForEligibleRoles({
+          repository,
+          eventId: GENERAL_EVENT_ID,
+          eligibleRoles: ["organizer"]
+        }),
+        notificationType: "proposals_closed",
+        task: { eventId: GENERAL_EVENT_ID },
+        message
       });
     },
 

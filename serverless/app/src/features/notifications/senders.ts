@@ -18,6 +18,8 @@ export interface SlackSender {
 
 const notificationSubjects: Record<string, string> = {
   task_assigned: "PechaKucha Night: task assigned",
+  proposals_closed: "PechaKucha Night: the proposal form has closed",
+  task_created: "PechaKucha Night: new task to claim",
   task_reminder: "PechaKucha Night: task reminder",
   task_overdue: "PechaKucha Night: task overdue",
   presenter_submission_complete: "PechaKucha Night: presenter submission",

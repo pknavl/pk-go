@@ -121,6 +121,24 @@ function createRepository(state: State): AppRepository {
     async saveEvent(event) {
       state.events = [...state.events.filter((entry) => entry.eventId !== event.eventId), event];
     },
+    async listProposals() {
+      return [];
+    },
+    async findProposal() {
+      return undefined;
+    },
+    async saveProposal() {},
+    async deleteProposal() {},
+    async claimSlot() {
+      return true;
+    },
+    async findProposalIntake() {
+      return undefined;
+    },
+    async saveProposalIntake() {},
+    async closeProposalIntake() {
+      return true;
+    },
     async findExpenseById() {
       return undefined as ExpenseRecord | undefined;
     },

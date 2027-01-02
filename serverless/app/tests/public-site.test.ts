@@ -99,6 +99,24 @@ function createStubRepository(state: {
       return [...base.events];
     },
     async saveEvent() {},
+    async listProposals() {
+      return [];
+    },
+    async findProposal() {
+      return undefined;
+    },
+    async saveProposal() {},
+    async deleteProposal() {},
+    async claimSlot() {
+      return true;
+    },
+    async findProposalIntake() {
+      return undefined;
+    },
+    async saveProposalIntake() {},
+    async closeProposalIntake() {
+      return true;
+    },
     async findExpenseById() {
       return undefined;
     },

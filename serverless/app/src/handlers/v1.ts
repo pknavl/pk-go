@@ -6,6 +6,7 @@ import { createRedirectPublisher } from "../features/redirects/publisher";
 import { appRepository } from "../features/data/repository";
 import { createMailchimpService } from "../features/integrations/mailchimp-service";
 import { createOneDriveService } from "../features/integrations/onedrive-service";
+import { createProposalService } from "../features/proposals/service";
 import { createSlackService } from "../features/integrations/slack-service";
 import { createSesEmailSender } from "../features/notifications/senders";
 import { createConnectionCloser } from "../features/realtime/connections";
@@ -42,6 +43,7 @@ const service = createAppService(
   createProfilePhotoStore(),
   createRedirectPublisher()
 );
+const proposalService = createProposalService(appRepository, notificationService);
 const slackService = createSlackService(appRepository);
 const uploadService = createUploadService();
 
@@ -85,6 +87,27 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
       if (method === "PATCH") {
         return ok(await service.patchMe(context, body));
+      }
+    }
+
+    if (segments.join("/") === "v1/proposal-intake") {
+      if (method === "GET") {
+        return ok(await proposalService.getIntake(context));
+      }
+      if (method === "PUT") {
+        return ok(await proposalService.setIntake(context, body));
+      }
+    }
+
+    if (segments[0] === "v1" && segments[1] === "proposals") {
+      if (segments.length === 2 && method === "GET") {
+        return ok(await proposalService.list(context, queryFor(event)));
+      }
+      if (segments.length === 3 && method === "GET") {
+        return ok(await proposalService.get(context, segments[2]!));
+      }
+      if (segments.length === 3 && method === "PATCH") {
+        return ok(await proposalService.patch(context, segments[2]!, body));
       }
     }
 

@@ -303,6 +303,14 @@ VITE_PUBLIC_API_URL=https://app-api-dev.<domain> npm run dev --workspace @pkgo/w
 - Data comes from unauthenticated app-service routes:
   - `GET /public/site`: published events (upcoming/past), current organizers
   - `GET /public/events/{slug}`: event detail with confirmed presenters not hidden from the program
+- The proposal form on `/be-a-presenter` posts to the one public route that writes,
+  `POST /public/proposals`. It makes a contact (unless the email is already on record, which is
+  then left unchanged), a proposal and a claimable task for organizers. It sends nothing to the
+  address given. It is limited to 3 an hour from one address, 10 an hour and 30 a day in all
+  (`serverless/app/src/features/proposals/service.ts`)
+- Passing the hourly or daily limit on everyone together closes the form and notifies
+  organizers. Organizers close and reopen it on the app's Proposals page, with no deployment;
+  reopening restarts those counts. `GET /public/proposals` tells the website which it is
 - Content is managed in the admin portal:
   - "Website" page: redirects, which work as SquareSpace's URL mappings do. The app copies them to a
     CloudFront key-value store, and a CloudFront Function answers them with real 301s and 302s
