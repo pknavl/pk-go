@@ -393,6 +393,22 @@ describe("event management", () => {
     expect(screen.getByText("Nobody is confirmed yet.")).toBeInTheDocument();
   });
 
+  it("has no potential presenters once the night is over, even unlocked", async () => {
+    const response = await apiMock.getEventDashboard();
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...response,
+      dashboard: {
+        ...response.dashboard,
+        event: { ...response.dashboard.event, status: "completed" }
+      }
+    });
+    await openTab("/presenters");
+    fireEvent.click(await screen.findByRole("button", { name: "Unlock to edit" }));
+
+    expect(screen.getByRole("heading", { name: "Lineup" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Potential presenters" })).not.toBeInTheDocument();
+  });
+
   it("names an organizer's picture when it is tapped", async () => {
     await openTab("/presenters");
     const row = within(screen.getByTestId("roster-row-presenter-1"));
