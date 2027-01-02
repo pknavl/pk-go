@@ -20,6 +20,7 @@ export interface PublicEventSummary {
   date: string;
   venueName: string;
   venueAddress?: string;
+  venueWebsiteUrl?: string;
   foodTruckInfo?: string;
   accessibilityNotes?: string;
   doorsTime?: string;
@@ -86,6 +87,7 @@ function toSummary(event: EventRecord, venues: VenueRecord[]): PublicEventSummar
     date: event.date,
     venueName: event.venueName,
     venueAddress: venue?.address,
+    venueWebsiteUrl: venue?.websiteUrl,
     foodTruckInfo: event.foodTruckInfo,
     accessibilityNotes: event.accessibilityNotesOverride,
     doorsTime: event.doorsTime,

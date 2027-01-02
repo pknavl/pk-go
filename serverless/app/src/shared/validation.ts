@@ -26,6 +26,15 @@ export function optionalString(value: unknown, field: string): string | undefine
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export function optionalWebUrl(value: unknown, field: string): string | undefined {
+  const text = optionalString(value, field);
+  if (text && !(/^https?:\/\//i.test(text) && URL.canParse(text))) {
+    throw badRequest("VALIDATION_FAILED", `Field '${field}' must be an http or https address`);
+  }
+
+  return text;
+}
+
 export function optionalBoolean(value: unknown, field: string): boolean | undefined {
   if (value == null) {
     return undefined;

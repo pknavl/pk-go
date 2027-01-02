@@ -25,6 +25,7 @@ import { getMyRsvp } from "../lib/api";
 import { dayKey, formatDate, formatDateTime, formatTime, localDayKey } from "../lib/dates";
 import { sessionName } from "../lib/format";
 import { isMine, shownStatus } from "../lib/tasks";
+import { useVenueName } from "../hooks/useVenueName";
 
 interface Entry {
   key: string;
@@ -252,6 +253,7 @@ function EntryDialog({
   onChanged: () => Promise<void>;
 }) {
   const { access } = useSignedIn();
+  const venueName = useVenueName();
   if (!entry) {
     return null;
   }
@@ -273,7 +275,12 @@ function EntryDialog({
       description={
         <>
           {entry.when ?? formatDate(entry.day)}
-          {event ? ` · ${event.name} · ${event.venueName}` : ""}
+          {event ? (
+            <>
+              {` · ${event.name} · `}
+              {venueName(event.venueName)}
+            </>
+          ) : null}
           {entry.rsvp ? ` · ${entry.rsvp}` : ""}
         </>
       }

@@ -12,12 +12,11 @@ import { RichHtml } from "../components/RichHtml";
 import { useLoad } from "../hooks/useLoad";
 import { useTitle } from "../hooks/useTitle";
 import { fetchEvent, type PublicEventDetail } from "../lib/api";
-import { formatDate, formatTime, mapUrl, safeUrl } from "../lib/format";
+import { VenueName } from "../components/VenueName";
+import { formatDate, formatTime, safeUrl } from "../lib/format";
 import { useSite } from "../site";
 
 function Details({ event, upcoming }: { event: PublicEventDetail; upcoming: boolean }) {
-  const place = [event.venueName, event.venueAddress].filter(Boolean).join(", ");
-
   return (
     <DescriptionList>
       <DescriptionTerm>Date</DescriptionTerm>
@@ -39,18 +38,7 @@ function Details({ event, upcoming }: { event: PublicEventDetail; upcoming: bool
         <>
           <DescriptionTerm>Venue</DescriptionTerm>
           <DescriptionDetails>
-            {event.venueName === "TBD" ? (
-              "To be announced"
-            ) : (
-              <a
-                href={mapUrl(place)}
-                target="_blank"
-                rel="noreferrer"
-                className="underline decoration-yellow-500 decoration-2 underline-offset-4"
-              >
-                {event.venueName}
-              </a>
-            )}
+            {event.venueName === "TBD" ? "To be announced" : <VenueName event={event} />}
             {event.venueAddress ? <span className="block">{event.venueAddress}</span> : null}
           </DescriptionDetails>
         </>

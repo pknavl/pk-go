@@ -14,6 +14,7 @@ import { useResource } from "../hooks/useResource";
 import { getMyRsvp, MyRsvp, putMyRsvp } from "../lib/api";
 import { formatDate, formatDateTime } from "../lib/dates";
 import { label, sessionName } from "../lib/format";
+import { useVenueName } from "../hooks/useVenueName";
 
 function RsvpForm({
   eventId,
@@ -25,6 +26,7 @@ function RsvpForm({
   onSaved: () => void;
 }) {
   const { api } = useSignedIn();
+  const venueName = useVenueName();
   const { busy, run } = useAction();
   // A field for each session's answer and for each note, so each follows what is saved.
   const draft = useDraft<Record<string, string>>(
@@ -72,16 +74,16 @@ function RsvpForm({
           <Panel
             title={sessionName(session.kind)}
             className={passed ? "opacity-50" : undefined}
-            description={[
-              formatDateTime(session.date),
-              session.venueOverride ?? rsvp.event.venueName,
-              passed ??
-                (session.presenterRsvpDeadline
-                  ? `RSVP by ${formatDate(session.presenterRsvpDeadline)}`
-                  : "")
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            description={
+              <>
+                {formatDateTime(session.date)} ·{" "}
+                {venueName(session.venueOverride ?? rsvp.event.venueName)}
+                {passed ? ` · ${passed}` : null}
+                {!passed && session.presenterRsvpDeadline
+                  ? ` · RSVP by ${formatDate(session.presenterRsvpDeadline)}`
+                  : null}
+              </>
+            }
           >
             <FieldGroup>
               <RsvpChoice

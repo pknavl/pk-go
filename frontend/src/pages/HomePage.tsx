@@ -8,11 +8,13 @@ import { EmptyState, ErrorNotice, Loaded, PageHeader, Panel, StatusBadge } from 
 import { useWorkspace } from "../hooks/useWorkspace";
 import { dayKey, formatDate, localDayKey } from "../lib/dates";
 import { isMine, isOpen, sortByDueDate } from "../lib/tasks";
+import { useVenueName } from "../hooks/useVenueName";
 
 const SHOWN = 8;
 
 export default function HomePage() {
   const { me, access } = useSignedIn();
+  const venueName = useVenueName();
   const workspace = useWorkspace();
 
   return (
@@ -93,7 +95,7 @@ export default function HomePage() {
                           <StatusBadge status={event.status} />
                         </div>
                         <Text>
-                          {formatDate(event.date)} · {event.venueName}
+                          {formatDate(event.date)} · {venueName(event.venueName)}
                         </Text>
                       </li>
                     ))}

@@ -195,6 +195,8 @@ export interface VenueRecord {
   venueId: string;
   name: string;
   address?: string;
+  /** An http or https address, which the venue's name links to. */
+  websiteUrl?: string;
   notes?: string;
   createdAt: string;
   createdBy: string;

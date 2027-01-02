@@ -2894,6 +2894,22 @@ describe("events feature", () => {
     expect(await repository.listGrantsForUser(added.user.userId)).toHaveLength(1);
   });
 
+  it("keeps a venue's website, only as a web address", async () => {
+    const service = createAppService(createMemoryRepository({}));
+
+    await expect(
+      service.createVenue(makeContext(), { name: "Eulogy", websiteUrl: "javascript:alert(1)" })
+    ).rejects.toThrow("http");
+    const { venue } = await service.createVenue(makeContext(), {
+      name: "Eulogy",
+      websiteUrl: "https://eulogy.example.org"
+    });
+    const kept = await service.patchVenue(makeContext(), venue.venueId, { address: "10 Buxton" });
+    expect(kept.venue.websiteUrl).toBe("https://eulogy.example.org");
+    const cleared = await service.patchVenue(makeContext(), venue.venueId, { websiteUrl: "" });
+    expect(cleared.venue.websiteUrl).toBeUndefined();
+  });
+
   it("renames a venue on every event that uses it", async () => {
     const repository = createMemoryRepository({
       events: new Map([["event-1", makeEvent({ venueName: "The Mule" })]])

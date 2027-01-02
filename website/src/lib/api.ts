@@ -6,6 +6,7 @@ export interface PublicEventSummary {
   date: string;
   venueName: string;
   venueAddress?: string;
+  venueWebsiteUrl?: string;
   foodTruckInfo?: string;
   accessibilityNotes?: string;
   doorsTime?: string;

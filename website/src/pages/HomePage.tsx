@@ -4,6 +4,7 @@ import { Container, SectionHeading } from "../components/Container";
 import { EventGrid } from "../components/EventCard";
 import { Poster } from "../components/Poster";
 import { RichHtml } from "../components/RichHtml";
+import { VenueName } from "../components/VenueName";
 import { useTitle } from "../hooks/useTitle";
 import { getSubscribeUrl, type PublicEventSummary } from "../lib/api";
 import { formatDate, formatTime, safeUrl } from "../lib/format";
@@ -22,7 +23,7 @@ function NextNight({ event }: { event: PublicEventSummary }) {
         <p className="mt-4 text-lg text-zinc-300">
           {formatDate(event.date)}
           <br />
-          {event.venueName === "TBD" ? "Venue to be announced" : event.venueName}
+          {event.venueName === "TBD" ? "Venue to be announced" : <VenueName event={event} />}
           {event.eventStartTime ? ` · Show ${formatTime(event.eventStartTime)}` : ""}
         </p>
         {event.publicDescription ? (

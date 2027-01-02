@@ -23,6 +23,7 @@ export function VenueDialog({
   const draft = useDraft(`venue/${venue?.venueId ?? "new"}`, {
     name: venue?.name ?? "",
     address: venue?.address ?? "",
+    websiteUrl: venue?.websiteUrl ?? "",
     notes: venue?.notes ?? ""
   });
   const { values: form, set } = draft;
@@ -51,7 +52,7 @@ export function VenueDialog({
       busy={busy}
       onSubmit={() => void submit()}
       draft={draft}
-      labels={{ name: "Venue name", address: "Address", notes: "Notes" }}
+      labels={{ name: "Venue name", address: "Address", websiteUrl: "Website", notes: "Notes" }}
     >
       {venue ? <Text>A new name shows on every event held here, past ones too.</Text> : null}
       <Field>
@@ -61,6 +62,15 @@ export function VenueDialog({
       <Field>
         <Label>Address</Label>
         <Input value={form.address} onChange={(e) => set({ address: e.target.value })} />
+      </Field>
+      <Field>
+        <Label>Website</Label>
+        <Input
+          type="url"
+          placeholder="https://"
+          value={form.websiteUrl}
+          onChange={(e) => set({ websiteUrl: e.target.value })}
+        />
       </Field>
       <Field>
         <Label>Notes</Label>
