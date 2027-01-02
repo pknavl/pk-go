@@ -1380,6 +1380,8 @@ export interface ProposalRecord {
   contact?: { userId: string; displayName: string; status: string; archivedAt?: string };
   /** The assignees of its review task. */
   handledBy: { userId: string; displayName: string }[];
+  /** False for imported history, which nobody can be put on. */
+  hasReviewTask?: boolean;
 }
 
 export interface ProposalHistoryEntry {
