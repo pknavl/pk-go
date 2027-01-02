@@ -8,7 +8,6 @@ body {
   @apply bg-stone-50 text-zinc-950 antialiased dark:bg-zinc-950 dark:text-white;
 }
 
-
 /* The text of the fixed pages, and the bios people write. */
 .rich-text {
   @apply leading-7;
@@ -44,4 +43,9 @@ body {
   & hr {
     @apply border-zinc-950/10 dark:border-white/10;
   }
+}
+
+/* The focus ring of the form fields. */
+@theme {
+  --color-accent: var(--color-yellow-500);
 }

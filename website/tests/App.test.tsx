@@ -1,14 +1,17 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { ProposalError } from "../src/lib/api";
 import { formatTime, safeUrl } from "../src/lib/format";
 
 const apiMocks = vi.hoisted(() => ({
   fetchSite: vi.fn(),
   fetchEvent: vi.fn(),
   getPublicApiUrl: vi.fn(() => "https://app-api.example.org"),
-  getSubscribeUrl: vi.fn(() => "https://example.org/subscribe")
+  getSubscribeUrl: vi.fn(() => "https://example.org/subscribe"),
+  submitProposal: vi.fn(),
+  fetchProposalsOpen: vi.fn()
 }));
 
 vi.mock("../src/lib/api", async (importOriginal) => {
@@ -57,6 +60,7 @@ const renderAt = (path: string) =>
 const heading = (name: string | RegExp, level = 1) => screen.findByRole("heading", { name, level });
 
 beforeEach(() => {
+  apiMocks.fetchProposalsOpen.mockResolvedValue(true);
   apiMocks.fetchSite.mockResolvedValue(site);
   apiMocks.fetchEvent.mockImplementation(async (slug: string) => ({
     ...(slug === "v41" ? past : upcoming),
@@ -166,15 +170,6 @@ describe("public website", () => {
     expect(await heading("Event not found")).toBeInTheDocument();
   });
 
-  it("offers the proposal form to would-be presenters", async () => {
-    renderAt("/be-a-presenter");
-
-    expect(await screen.findByRole("link", { name: "Submit a proposal" })).toHaveAttribute(
-      "href",
-      expect.stringContaining("docs.google.com/forms")
-    );
-  });
-
   it("invites people to sponsor", async () => {
     renderAt("/sponsors");
 
@@ -198,6 +193,107 @@ describe("public website", () => {
     renderAt("/");
 
     expect(await screen.findByText(/temporarily unavailable/)).toBeInTheDocument();
+  });
+});
+
+describe("proposal form", () => {
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value } });
+  const send = () => fireEvent.click(screen.getByRole("button", { name: "Submit proposal" }));
+
+  async function fillIn() {
+    renderAt("/be-a-presenter");
+    await screen.findByRole("button", { name: "Submit proposal" });
+    type("Name", "Pat Proposer");
+    type("Email", "pat@example.org");
+    type("Phone", "828-555-0123");
+    type("Presentation Title", "Twenty kinds of moss");
+    type("What’s the point?", "Moss is everywhere.");
+    fireEvent.click(screen.getByRole("radio", { name: "Yes, I can meet this deadline!" }));
+    fireEvent.click(screen.getByRole("radio", { name: "I might have to skip this one." }));
+  }
+
+  beforeEach(() => {
+    apiMocks.submitProposal.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("asks for an email instead while submissions are closed", async () => {
+    apiMocks.fetchProposalsOpen.mockResolvedValue(false);
+    renderAt("/be-a-presenter");
+
+    expect(await screen.findByText(/not taking proposals through the website/)).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "talk@pechakuchaavl.org" })).not.toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Submit proposal" })).not.toBeInTheDocument();
+  });
+
+  it("still shows the form if it can't ask whether it is open", async () => {
+    apiMocks.fetchProposalsOpen.mockRejectedValue(new Error("down"));
+    renderAt("/be-a-presenter");
+
+    expect(await screen.findByRole("button", { name: "Submit proposal" })).toBeInTheDocument();
+  });
+
+  it("keeps what was typed when refused because it has just closed", async () => {
+    apiMocks.submitProposal.mockRejectedValue(new ProposalError("We're closed.", true));
+    await fillIn();
+
+    send();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("What you wrote is still here");
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Pat Proposer");
+  });
+
+  it("has replaced the Google form", async () => {
+    renderAt("/be-a-presenter");
+
+    await screen.findByRole("button", { name: "Submit proposal" });
+    expect(document.body.innerHTML).not.toContain("docs.google.com");
+  });
+
+  it("asks for what is missing before sending", async () => {
+    renderAt("/be-a-presenter");
+    await screen.findByRole("button", { name: "Submit proposal" });
+
+    send();
+
+    expect(screen.getByText("Enter your name.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    expect(screen.getAllByText("Choose one.")).toHaveLength(2);
+    expect(apiMocks.submitProposal).not.toHaveBeenCalled();
+  });
+
+  it("sends the answers and says thank you", async () => {
+    await fillIn();
+    fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+    type("Tell us where", "A poster");
+
+    send();
+
+    expect(await screen.findByText("Thanks, we have your proposal!")).toBeInTheDocument();
+    expect(apiMocks.submitProposal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Pat Proposer",
+        heardFrom: "other",
+        heardFromOther: "A poster",
+        imagesDeadline: "yes",
+        rehearsals: "might_skip",
+        leaveBlank: ""
+      })
+    );
+  });
+
+  it("keeps what was typed when sending fails", async () => {
+    apiMocks.submitProposal.mockRejectedValue(new ProposalError("Please try again later."));
+    await fillIn();
+
+    send();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Please try again later.");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Submit proposal" })).toBeEnabled()
+    );
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Pat Proposer");
   });
 });
 
