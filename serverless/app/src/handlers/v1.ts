@@ -7,6 +7,7 @@ import { appRepository } from "../features/data/repository";
 import { createMailchimpService } from "../features/integrations/mailchimp-service";
 import { createOneDriveService } from "../features/integrations/onedrive-service";
 import { createProposalService } from "../features/proposals/service";
+import { createTaskTriggerService } from "../features/task-triggers/service";
 import { createSlackService } from "../features/integrations/slack-service";
 import { createSesEmailSender } from "../features/notifications/senders";
 import { createConnectionCloser } from "../features/realtime/connections";
@@ -45,6 +46,7 @@ const service = createAppService(
 );
 const proposalService = createProposalService(appRepository, notificationService);
 const slackService = createSlackService(appRepository);
+const triggerService = createTaskTriggerService(appRepository);
 const uploadService = createUploadService();
 
 function segmentsFor(event: APIGatewayProxyEventV2): string[] {
@@ -197,7 +199,18 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       segments[3] === "deactivate"
     ) {
       if (method === "POST") {
-        return ok(await service.deactivateUser(context, segments[2]!));
+        return ok(await service.deactivateUser(context, segments[2]!, body));
+      }
+    }
+
+    if (
+      segments.length === 4 &&
+      segments[0] === "v1" &&
+      segments[1] === "users" &&
+      segments[3] === "handover"
+    ) {
+      if (method === "GET") {
+        return ok(await service.getUserHandover(context, segments[2]!));
       }
     }
 
@@ -606,6 +619,21 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
     ) {
       if (method === "POST") {
         return ok(await service.dismissTask(context, segments[2]!, body));
+      }
+    }
+
+    if (segments[0] === "v1" && segments[1] === "task-triggers") {
+      if (segments.length === 2 && method === "GET") {
+        return ok(await triggerService.list(context));
+      }
+      if (segments.length === 2 && method === "POST") {
+        return created(await triggerService.create(context, body));
+      }
+      if (segments.length === 3 && method === "PATCH") {
+        return ok(await triggerService.patch(context, segments[2]!, body));
+      }
+      if (segments.length === 3 && method === "DELETE") {
+        return ok(await triggerService.remove(context, segments[2]!));
       }
     }
 

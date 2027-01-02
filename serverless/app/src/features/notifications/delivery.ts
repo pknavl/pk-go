@@ -24,6 +24,71 @@ export interface NotificationDeliveryService {
   deliverQueuedNotifications(now?: string): Promise<DeliveryResult>;
 }
 
+/** Several of these waiting for one person on one channel are sent as a single message. */
+const NEW_TASK_TYPES = ["task_assigned", "task_created"];
+
+/** What actually goes out: one notification, or a summary standing for several. */
+interface Message {
+  notification: NotificationDelivery;
+  subject: string;
+  text: string;
+}
+
+const alone = (notification: NotificationDelivery): Message => ({
+  notification,
+  subject: subjectForNotification(notification),
+  text: notification.message
+});
+
+const tasks = (count: number) => (count === 1 ? "1 new task" : `${count} new tasks`);
+
+/** One message for a person's new tasks, which keeps theirs apart from those up for claiming. */
+function newTaskMessage(group: NotificationDelivery[]): Message {
+  // A task counts once, and as theirs if they were both told of it and given it.
+  const byTask = new Map<string, NotificationDelivery>();
+  for (const entry of group) {
+    const key = entry.taskId ?? entry.notificationId;
+    if (byTask.get(key)?.notificationType !== "task_assigned") {
+      byTask.set(key, entry);
+    }
+  }
+
+  const each = [...byTask.values()];
+  if (each.length === 1) {
+    return alone(each[0]!);
+  }
+
+  const theirs = each.filter((entry) => entry.notificationType === "task_assigned").length;
+  const open = each.length - theirs;
+  const [subject, text] =
+    open === 0
+      ? [tasks(theirs), `You have ${tasks(theirs)}.`]
+      : theirs === 0
+        ? [`${tasks(open)} to claim`, `There are ${tasks(open)} to claim.`]
+        : [
+            tasks(each.length),
+            `You have ${tasks(theirs)}, and there ${open === 1 ? "is" : "are"} ${open} more to claim.`
+          ];
+
+  return { notification: each[0]!, subject: `PechaKucha Night: ${subject}`, text };
+}
+
+/** The queue as the messages to send, each with the records it answers for. */
+function batches(queued: NotificationDelivery[]) {
+  const groups = new Map<string, NotificationDelivery[]>();
+  for (const entry of queued) {
+    const key = NEW_TASK_TYPES.includes(entry.notificationType)
+      ? `${entry.userId}#${entry.channel}`
+      : entry.notificationId;
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+
+  return [...groups.values()].map((records) => ({
+    records,
+    message: records.length === 1 ? alone(records[0]!) : newTaskMessage(records)
+  }));
+}
+
 interface AttemptOutcome {
   status: "sent" | "failed" | "skipped" | "deferred";
   detail?: string;
@@ -38,7 +103,11 @@ export function createNotificationDeliveryService(input: {
   const emailSender = input.emailSender ?? createSesEmailSender();
   const slackSender = input.slackSender ?? createSlackWebSender();
 
-  async function attemptDelivery(notification: NotificationDelivery): Promise<AttemptOutcome> {
+  async function attemptDelivery({
+    notification,
+    subject,
+    text
+  }: Message): Promise<AttemptOutcome> {
     if (notification.channel === "sms") {
       return { status: "skipped", detail: "sms delivery is not supported yet" };
     }
@@ -59,8 +128,8 @@ export function createNotificationDeliveryService(input: {
 
       const outcome = await emailSender.send({
         toAddress,
-        subject: subjectForNotification(notification),
-        bodyText: notification.message
+        subject,
+        bodyText: text
       });
       return outcome.ok ? { status: "sent" } : { status: "failed", detail: outcome.detail };
     }
@@ -80,7 +149,7 @@ export function createNotificationDeliveryService(input: {
 
       const outcome = await slackSender.send({
         slackUserId: user.slackUserId,
-        text: notification.message
+        text
       });
       return outcome.ok ? { status: "sent" } : { status: "failed", detail: outcome.detail };
     }
@@ -99,15 +168,14 @@ export function createNotificationDeliveryService(input: {
         deferredCount: 0
       };
 
-      for (const notification of queued) {
+      /** Each record keeps its own state and count of attempts. */
+      const record = async (notification: NotificationDelivery, outcome: AttemptOutcome) => {
         result.processedCount += 1;
-        const outcome = await attemptDelivery(notification);
-
         if (outcome.status === "deferred") {
           // Leave the row queued without burning an attempt; delivery will
           // resume automatically once the channel sender is configured.
           result.deferredCount += 1;
-          continue;
+          return;
         }
 
         if (outcome.status === "sent") {
@@ -120,7 +188,7 @@ export function createNotificationDeliveryService(input: {
             failureReason: undefined,
             updatedAt: now
           });
-          continue;
+          return;
         }
 
         if (outcome.status === "skipped") {
@@ -132,7 +200,7 @@ export function createNotificationDeliveryService(input: {
             failureReason: outcome.detail,
             updatedAt: now
           });
-          continue;
+          return;
         }
 
         const attemptCount = notification.attemptCount + 1;
@@ -150,6 +218,13 @@ export function createNotificationDeliveryService(input: {
           failureReason: outcome.detail,
           updatedAt: now
         });
+      };
+
+      for (const { records, message } of batches(queued)) {
+        const outcome = await attemptDelivery(message);
+        for (const notification of records) {
+          await record(notification, outcome);
+        }
       }
 
       return result;

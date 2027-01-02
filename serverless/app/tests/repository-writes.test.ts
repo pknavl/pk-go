@@ -86,3 +86,70 @@ describe("closing the proposal form", () => {
     });
   });
 });
+
+describe("triggered task records", () => {
+  it("saves a task together with the marker that stops it being made again", async () => {
+    vi.stubEnv("APP_TABLE_NAME", "test-table");
+    const { appRepository } = await import("../src/features/data/repository");
+    requests.length = 0;
+
+    const created = await appRepository.createTriggeredTask(
+      {
+        taskId: "task-1",
+        eventId: "event-1",
+        title: "Finalize slides",
+        trigger: { triggerId: "trigger-1", firedAt: "2026-01-01T00:00:00.000Z" },
+        assigneeIds: [],
+        eligibleRoles: ["organizer"],
+        assignmentMode: "claimable",
+        reminderPolicy: "default",
+        status: "open",
+        visibility: "eligible_and_organizers",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        createdBy: "system",
+        updatedAt: "2026-01-01T00:00:00.000Z"
+      },
+      "event:event-1",
+      "user-2"
+    );
+
+    expect(created).toBe(true);
+    expect(requests).toHaveLength(1);
+    const items = JSON.parse(requests[0]!).TransactItems;
+    expect(items).toHaveLength(3);
+    expect(items[0].Put).toMatchObject({
+      ConditionExpression: "attribute_not_exists(PK)",
+      Item: {
+        PK: { S: "TASK_TRIGGER#trigger-1" },
+        SK: { S: "TASK#event:event-1#user-2" }
+      }
+    });
+    expect(items[1].Put.Item.PK).toEqual({ S: "EVENT#event-1" });
+    expect(items[2].Put.Item.PK).toEqual({ S: "LOOKUP#TASK#task-1" });
+  });
+});
+
+describe("marking a lapsed grant", () => {
+  it("only touches the grant as it was read", async () => {
+    vi.stubEnv("APP_TABLE_NAME", "test-table");
+    const { appRepository } = await import("../src/features/data/repository");
+    requests.length = 0;
+
+    await appRepository.markGrantReleased(
+      {
+        grantId: "org:organizer",
+        userId: "user-1",
+        kind: "org",
+        role: "organizer",
+        grantedAt: "2026-01-01T00:00:00.000Z",
+        grantedBy: "user-2"
+      },
+      "2026-06-01T00:00:00.000Z"
+    );
+
+    expect(JSON.parse(requests[0]!)).toMatchObject({
+      ConditionExpression: "#data.#granted = :granted",
+      ExpressionAttributeValues: { ":granted": { S: "2026-01-01T00:00:00.000Z" } }
+    });
+  });
+});

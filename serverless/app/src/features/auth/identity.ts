@@ -1,3 +1,4 @@
+import { isLiveGrant } from "./access";
 import {
   AdminAddUserToGroupCommand,
   AdminCreateUserCommand,
@@ -56,16 +57,12 @@ export interface IdentityService {
   enableAccount(user: User, grants: Grant[]): Promise<IdentityAccountToggleResult>;
 }
 
-function activeGrant(grant: Grant, now: string): boolean {
-  return !grant.expiresAt || grant.expiresAt >= now;
-}
-
 function desiredGroupsFor(grants: Grant[]): string[] {
   const now = new Date().toISOString();
   const groups = new Set<string>();
 
   for (const grant of grants) {
-    if (!activeGrant(grant, now)) {
+    if (!isLiveGrant(grant, now)) {
       continue;
     }
 

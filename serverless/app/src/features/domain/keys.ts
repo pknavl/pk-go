@@ -85,6 +85,23 @@ export function proposalIntakeKey() {
   return { PK: "SETTING", SK: "PROPOSAL_INTAKE" };
 }
 
+/** All triggered tasks share a partition, so they are listed with one query. */
+export const TASK_TRIGGER_PK = "TASK_TRIGGER";
+
+export function taskTriggerKey(triggerId: string) {
+  return { PK: TASK_TRIGGER_PK, SK: triggerId };
+}
+
+/** That a trigger has fired for an event or rehearsal, and for whom. */
+export function triggerFiringKey(triggerId: string, occasionKey: string) {
+  return { PK: `${TASK_TRIGGER_PK}#${triggerId}`, SK: `FIRING#${occasionKey}` };
+}
+
+/** That one of a firing's tasks has been made, which outlives the task. */
+export function triggeredTaskKey(triggerId: string, occasionKey: string, slot: string) {
+  return { PK: `${TASK_TRIGGER_PK}#${triggerId}`, SK: `TASK#${occasionKey}#${slot}` };
+}
+
 export function expenseKey(expenseId: string) {
   return { PK: `EXPENSE#${expenseId}`, SK: "META" };
 }

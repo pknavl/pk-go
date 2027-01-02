@@ -1,4 +1,5 @@
 import type { TaskActionType } from "./task-actions";
+import type { TaskTriggerStamp } from "./task-triggers";
 export const orgRoles = ["admin", "organizer"] as const;
 export const eventRoles = ["presenter", "emcee", "volunteer"] as const;
 export const allRoles = ["admin", "organizer", "presenter", "emcee", "volunteer"] as const;
@@ -164,6 +165,8 @@ export interface Grant {
   grantedAt: string;
   grantedBy: string;
   expiresAt?: string;
+  /** When an expired organizer grant had its holder's tasks taken off them. */
+  releasedAt?: string;
 }
 
 /** Tasks that belong to no event are filed under this id. */
@@ -299,6 +302,8 @@ export interface TaskRecord {
   description?: string;
   templateId?: string;
   generatorId?: string;
+  /** Set on a task made by a triggered task. */
+  trigger?: TaskTriggerStamp;
   /** Set on a task that is done by doing something, rather than ticked off. */
   actionType?: TaskActionType;
   assigneeIds: string[];
@@ -316,6 +321,8 @@ export interface TaskRecord {
   sessionIds?: string[];
   /** Set when a presenter's withdrawal dismissed the task, so that returning restores it. */
   deactivatedAt?: string;
+  /** Set when deactivating its person dismissed the task, so that reactivating restores it. */
+  userDeactivatedAt?: string;
   reminderPolicy: string;
   status: TaskStatus;
   completedAt?: string;

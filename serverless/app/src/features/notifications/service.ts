@@ -2,7 +2,7 @@ import { participants, rsvpSessions, sessionStart } from "../app/rsvp";
 import { computeReminderSchedule } from "../domain/task-templates";
 import { makeId } from "../../shared/ids";
 import { nowIso } from "../../shared/time";
-import { canUseSlack } from "../auth/access";
+import { canUseSlack, isLiveGrant } from "../auth/access";
 import type { AppRepository } from "../data/repository";
 import {
   GENERAL_EVENT_ID,
@@ -138,7 +138,10 @@ async function recipientsForEligibleRoles(input: {
 
   const recipientIds = new Set(
     grants
-      .filter((grant) => includesRoleForEvent(grant, input.eventId, input.eligibleRoles))
+      .filter(
+        (grant) =>
+          isLiveGrant(grant) && includesRoleForEvent(grant, input.eventId, input.eligibleRoles)
+      )
       .map((grant) => grant.userId)
   );
 
@@ -313,7 +316,10 @@ function formatWhen(value: string, timeFormat: "12h" | "24h" | undefined): strin
 export interface NotificationService {
   /** Reminds people the day before each gathering, unless they have said they aren't going. */
   dispatchEventReminders(now?: string): Promise<{ queuedNotificationCount: number }>;
-  queueAssignmentNotifications(context: AppRequestContext, task: TaskRecord): Promise<void>;
+  queueAssignmentNotifications(
+    context: AppRequestContext | undefined,
+    task: TaskRecord
+  ): Promise<void>;
   queuePresenterSubmissionNotifications(
     context: AppRequestContext,
     taskEventId: string,

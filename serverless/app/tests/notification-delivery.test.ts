@@ -66,6 +66,7 @@ function createRepository(state: State): AppRepository {
       return [];
     },
     async saveGrant() {},
+    async markGrantReleased() {},
     async deleteGrant() {},
     async findEventById() {
       return undefined;
@@ -357,5 +358,87 @@ describe("notification delivery service", () => {
 
     expect(outcome.ok).toBe(false);
     expect(outcome.detail).toBe("channel_not_found");
+  });
+});
+
+describe("several new tasks for one person", () => {
+  const assigned = (id: string, overrides: Partial<NotificationDelivery> = {}) =>
+    makeNotification({
+      notificationId: id,
+      taskId: id,
+      notificationType: "task_assigned",
+      message: `Task assigned: ${id}`,
+      ...overrides
+    });
+  const claimable = (id: string) =>
+    assigned(id, { notificationType: "task_created", message: `New task to claim: ${id}` });
+
+  function setup(notifications: NotificationDelivery[], ok = true) {
+    const state: State = { users: [makeUser({ slackUserId: "U1" })], notifications };
+    const emails: { subject: string; bodyText: string }[] = [];
+    const slacks: { text: string }[] = [];
+    const outcome = { ok };
+    const service = createNotificationDeliveryService({
+      repository: createRepository(state),
+      emailSender: stubEmailSender(outcome, emails),
+      slackSender: stubSlackSender(outcome, slacks)
+    });
+    const states = () => state.notifications.map((entry) => entry.state);
+    return { state, emails, slacks, outcome, service, states };
+  }
+
+  it.each([
+    [[assigned("a"), assigned("b"), assigned("c")], "You have 3 new tasks."],
+    [[claimable("a"), claimable("b")], "There are 2 new tasks to claim."],
+    [[assigned("a"), claimable("b")], "You have 1 new task, and there is 1 more to claim."],
+    [
+      [assigned("a"), assigned("b"), claimable("c"), claimable("d")],
+      "You have 2 new tasks, and there are 2 more to claim."
+    ]
+  ])("sends one summary", async (notifications, text) => {
+    const t = setup(notifications);
+    const result = await t.service.deliverQueuedNotifications();
+
+    expect(t.emails).toMatchObject([{ bodyText: text }]);
+    expect(result.sentCount).toBe(notifications.length);
+    expect(t.states().every((state) => state === "sent")).toBe(true);
+  });
+
+  it("leaves one task, and other notifications, as they are", async () => {
+    // Told of it, then given it, before either went out.
+    const t = setup([
+      claimable("a"),
+      assigned("a", { notificationId: "later" }),
+      makeNotification()
+    ]);
+    await t.service.deliverQueuedNotifications();
+
+    expect(t.emails.map((email) => email.bodyText)).toEqual([
+      "Task assigned: a",
+      "Reminder: do the thing"
+    ]);
+    expect(t.states()).toEqual(["sent", "sent", "sent"]);
+  });
+
+  it("keeps each channel to its own summary", async () => {
+    const t = setup([assigned("a"), assigned("b"), assigned("c", { channel: "slack" })]);
+    await t.service.deliverQueuedNotifications();
+
+    expect(t.emails).toMatchObject([{ bodyText: "You have 2 new tasks." }]);
+    expect(t.slacks).toMatchObject([{ text: "Task assigned: c" }]);
+  });
+
+  it("retries a failed summary as one, and does not repeat a sent one", async () => {
+    const t = setup([assigned("a", { attemptCount: 2 }), assigned("b"), assigned("c")], false);
+    await t.service.deliverQueuedNotifications();
+    expect(t.states().sort()).toEqual(["failed", "queued", "queued"]);
+
+    t.outcome.ok = true;
+    await t.service.deliverQueuedNotifications();
+    await t.service.deliverQueuedNotifications();
+    expect(t.emails.map((email) => email.bodyText)).toEqual([
+      "You have 3 new tasks.",
+      "You have 2 new tasks."
+    ]);
   });
 });

@@ -1,16 +1,15 @@
 import { forbidden } from "../../shared/app-error";
 import type { AppRequestContext, EventRole, Grant, Role, User } from "../domain/types";
 
+/** Whether a grant still gives its role. Anything choosing people by their grants asks this. */
+export function isLiveGrant(grant: Grant, now = new Date().toISOString()): boolean {
+  return !grant.expiresAt || grant.expiresAt >= now;
+}
+
 function hasActiveGrant(grants: Grant[], predicate: (grant: Grant) => boolean): boolean {
   const now = new Date().toISOString();
 
-  return grants.some((grant) => {
-    if (grant.expiresAt && grant.expiresAt < now) {
-      return false;
-    }
-
-    return predicate(grant);
-  });
+  return grants.some((grant) => isLiveGrant(grant, now) && predicate(grant));
 }
 
 export function isOrganizerOrAdmin(grants: Grant[]): boolean {

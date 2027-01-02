@@ -80,6 +80,7 @@ function createStubRepository(state: {
       return [...base.grants];
     },
     async saveGrant() {},
+    async markGrantReleased() {},
     async deleteGrant() {},
     async findEventById(eventId) {
       return base.events.find((event) => event.eventId === eventId);

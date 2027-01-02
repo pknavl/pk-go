@@ -100,6 +100,7 @@ function createRepository(state: State): AppRepository {
     async saveGrant(grant) {
       state.grants = [...state.grants, grant];
     },
+    async markGrantReleased() {},
     async deleteGrant() {},
     async findEventById(eventId) {
       return state.events.find((event) => event.eventId === eventId);
@@ -724,5 +725,23 @@ describe("notification service", () => {
 
     await run("2099-06-01T12:05:00.000Z");
     expect(state.notifications).toHaveLength(sent);
+  });
+});
+
+describe("expired grants", () => {
+  it("choose nobody to tell", async () => {
+    const state: State = {
+      users: [makeUser(), makeUser({ userId: "lapsed", email: "lapsed@example.org" })],
+      grants: [makeGrant(), makeGrant({ userId: "lapsed", expiresAt: "2020-01-01T23:59:59.999Z" })],
+      tasks: [],
+      notifications: [],
+      events: []
+    };
+
+    await createNotificationService(createRepository(state)).queueProposalsClosedNotifications(
+      "Proposals are closed"
+    );
+
+    expect([...new Set(state.notifications.map((entry) => entry.userId))]).toEqual(["user-1"]);
   });
 });

@@ -137,6 +137,8 @@ async function getOrganizationAdminGrants(ddb, tableName) {
   const records = await batchGetAll(ddb, tableName, indexItems.map(({ PK, SK }) => ({ PK, SK })));
   return records
     .filter((item) => item.entityType === "Grant" && item.data?.kind === "org" && item.data?.role === "admin")
+    // An expired one no longer makes anyone an admin.
+    .filter((item) => !item.data.expiresAt || item.data.expiresAt >= new Date().toISOString())
     .map((item) => item.data);
 }
 
