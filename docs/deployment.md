@@ -330,7 +330,7 @@ VITE_PUBLIC_API_URL=https://app-api-dev.<domain> npm run dev --workspace @pkgo/w
 
 ## Destructive dev reset (pre-launch only)
 
-This is an exceptional recovery/reset procedure, not a deployment step. Use it only when the target stage's application data is confirmed disposable. It removes Serverless-managed CloudFormation stacks and the DynamoDB data in `serverless/infra`; it does not remove Terraform-managed Cognito, uploads, frontend hosting, certificates, or DNS resources.
+This is an exceptional recovery/reset procedure, not a deployment step. Use it only when the target stage's application data is confirmed disposable. It removes Serverless-managed CloudFormation stacks and the DynamoDB data in `serverless/infra`; it does not remove Terraform-managed Cognito, uploads, frontend hosting, certificates, or DNS resources. The uploaded files are emptied in a step of their own.
 
 All three tables (app data, audit and WebSocket connections) are deleted with the `infra` stack; none is retained, so the redeploy can create them again under the same names.
 
@@ -344,8 +344,14 @@ All three tables (app data, audit and WebSocket connections) are deleted with th
    cd serverless && npx serverless remove --stage dev
    ```
 
-4. If deletion fails because a custom-domain API mapping blocks deletion of an API Gateway stage, inspect the stack resources and events. Only remove a mapping after confirming its domain, API, stage, and account; then retry stack removal.
-5. Redeploy with GitHub Actions (push to `main`, or run **Manual Deploy to Dev**), which creates `infra` first and then the other services. The recreated API domains have new addresses, and the workflow also points DNS at them; after a local deploy, run `scripts/sync-api-dns.sh` yourself.
-6. Re-provision the initial app administrator using the root README instructions, then run the dev acceptance checklist. Cognito accounts survive a reset, but app users and grants do not. If the administrator has signed in since the reset, their user record already exists and only the grant is added.
+4. If deletion fails because a custom-domain API mapping blocks deletion of an API Gateway stage, inspect the stack resources and events. Only remove a mapping after confirming its domain, API, stage, and account; then retry stack removal. The mapping is sometimes already gone and the removal only needs retrying. A retry of every service stops at the first one already removed, so remove the rest one at a time, `infra` last, for example `npx serverless ws remove --stage dev`.
+5. Once the tables are gone, no record points to any uploaded file. Empty the uploads bucket, which keeps old versions too. This can't be undone, and is a dry run without `--apply`:
+
+   ```bash
+   scripts/empty-dev-uploads.sh --expected-account-id <dev-account-id>
+   ```
+
+6. Redeploy with GitHub Actions (push to `main`, or run **Manual Deploy to Dev**), which creates `infra` first and then the other services. The recreated API domains have new addresses, and the workflow also points DNS at them; after a local deploy, run `scripts/sync-api-dns.sh` yourself.
+7. Re-provision the initial app administrator using the root README instructions, then run the dev acceptance checklist. Cognito accounts survive a reset, but app users and grants do not. If the administrator has signed in since the reset, their user record already exists and only the grant is added.
 
 Do not delete individual DynamoDB items or manually recreate CloudFormation-managed resources as a substitute for this process. For production data or a non-disposable table, plan an explicit migration and backup instead of a reset.
