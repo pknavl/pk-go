@@ -329,6 +329,7 @@ const apiMock = {
   patchSession: vi.fn(async () => ({ ok: true })),
   deleteSession: vi.fn(async () => ({ ok: true })),
   listAudit: vi.fn(async () => ({ ok: true, entries: [] })),
+  listRecentAudit: vi.fn(async () => ({ ok: true, entries: [] })),
   claimTask: vi.fn(async () => ({ ok: true })),
   completeTask: vi.fn(async () => ({ ok: true })),
   dismissTask: vi.fn(async () => ({ ok: true })),

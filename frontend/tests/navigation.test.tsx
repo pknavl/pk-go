@@ -228,3 +228,38 @@ describe("navigation", () => {
     expect(await heading("Page not found")).toBeInTheDocument();
   });
 });
+
+describe("the audit log", () => {
+  beforeEach(resetMocks);
+
+  it("opens on recent changes to anything, and pages back through them", async () => {
+    const entry = (n: number) => ({
+      auditId: `a${n}`,
+      actorUserId: "user-1",
+      entityType: "Venue",
+      entityId: `v${n}`,
+      action: "create",
+      after: { name: `Hall ${n}` },
+      timestamp: `2026-01-0${n}T00:00:00.000Z`
+    });
+    apiMock.listRecentAudit
+      .mockResolvedValueOnce({ ok: true, entries: [entry(2)], next: "page-2" } as never)
+      .mockResolvedValueOnce({ ok: true, entries: [entry(1)] } as never);
+    await signInAs([grant("organizer")]);
+    renderApp("/audit");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show older changes" }));
+
+    expect(await screen.findByRole("button", { name: "Venue: Hall 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Venue: Hall 2" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show older changes" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Venue: Hall 1" }));
+
+    await waitFor(() =>
+      expect(apiMock.listAudit).toHaveBeenCalledWith(
+        expect.objectContaining({ entityType: "Venue", entityId: "v1" })
+      )
+    );
+  });
+});

@@ -238,6 +238,9 @@ function createStubRepository(state: {
     async listAudit() {
       return [];
     },
+    async listRecentAudit() {
+      return { entries: [] };
+    },
     async saveAudit() {}
   };
 }

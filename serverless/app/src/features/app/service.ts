@@ -361,7 +361,7 @@ export interface AppService {
   listAudit(
     context: AppRequestContext,
     query: Record<string, string | undefined>
-  ): Promise<{ ok: true; entries: AuditEntry[] }>;
+  ): Promise<{ ok: true; entries: AuditEntry[]; next?: string }>;
   listExpenses(context: AppRequestContext): Promise<{ ok: true; expenses: ExpenseRecord[] }>;
   createExpense(
     context: AppRequestContext,
@@ -3799,6 +3799,10 @@ export function createAppService(
 
     async listAudit(context, query) {
       requireOrganizer(context);
+      // Without a record named, the latest changes to anything.
+      if (!query.entityType && !query.entityId) {
+        return { ok: true, ...(await repository.listRecentAudit(50, query.after)) };
+      }
       const entityType = requireString(query.entityType, "entityType");
       const entityId = requireString(query.entityId, "entityId");
       const entries = await repository.listAudit(entityType, entityId);

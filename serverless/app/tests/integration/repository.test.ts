@@ -166,6 +166,36 @@ describe.skipIf(!local)("the repository against a local DynamoDB", () => {
     expect(await tables.get("PROPOSAL_HISTORY#p1", `${at}#a1`)).toBeUndefined();
   });
 
+  it("pages through the latest changes to anything, across months", async () => {
+    const now = new Date();
+    const lastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
+    const times = [now, new Date(now.getTime() - 1), lastMonth].map((d) => d.toISOString());
+    for (const [n, timestamp] of times.entries()) {
+      await repository.saveAudit({
+        auditId: `recent-${n}`,
+        actorUserId: "u1",
+        entityType: "Venue",
+        entityId: `v${n}`,
+        action: "create",
+        timestamp
+      });
+    }
+
+    const seen: string[] = [];
+    let after: string | undefined;
+    do {
+      const page = await repository.listRecentAudit(2, after);
+      seen.push(...page.entries.map((held) => held.auditId));
+      after = page.next;
+    } while (after);
+
+    expect(seen.filter((id) => id.startsWith("recent-"))).toEqual([
+      "recent-0",
+      "recent-1",
+      "recent-2"
+    ]);
+  });
+
   it("reads more records from the index than one batch holds, as they are now", async () => {
     for (let n = 0; n < 130; n += 1) {
       await repository.saveGrant({

@@ -21,7 +21,7 @@ import type {
   VenueRecord
 } from "./types";
 
-const AUDIT_RETENTION_DAYS = 60;
+export const AUDIT_RETENTION_DAYS = 60;
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -169,6 +169,9 @@ export const dedupeRecordKey = (userId: string, channel: string, dedupeKey: stri
   SK: `DEDUPE#${channel}#${dedupeKey}`
 });
 
+/** What the audit table's entries are grouped by, to list the latest changes to anything. */
+export const auditMonth = (timestamp: string) => timestamp.slice(0, 7);
+
 /** An audit entry as the audit table holds it. */
 export function expiringAuditItem(entry: AuditEntry) {
   return {
@@ -181,6 +184,7 @@ export function expiringAuditItem(entry: AuditEntry) {
     auditedEntityId: entry.entityId,
     action: entry.action,
     timestamp: entry.timestamp,
+    auditMonth: auditMonth(entry.timestamp),
     // When it is removed, in seconds.
     ttl: Math.floor(Date.parse(entry.timestamp) / 1000) + AUDIT_RETENTION_DAYS * 24 * 60 * 60
   };

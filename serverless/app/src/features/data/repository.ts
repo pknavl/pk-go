@@ -13,6 +13,8 @@ import {
 import { conflict, badRequest } from "../../shared/app-error";
 import {
   dedupeRecordKey,
+  AUDIT_RETENTION_DAYS,
+  auditMonth,
   expiringAuditItem,
   foldName,
   indexAttributes,
@@ -136,6 +138,21 @@ async function queryPartition(
   } while (ExclusiveStartKey);
 
   return items;
+}
+
+/** Where a page of the audit log carries on from. Anything unreadable starts at the top. */
+function pageStart(after?: string): { month: string; key?: Record<string, unknown> } | undefined {
+  try {
+    const held = JSON.parse(Buffer.from(after ?? "", "base64url").toString());
+    return /^\d{4}-\d{2}$/.test(held.month) ? held : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function monthBefore(month: string): string {
+  const [year, number] = month.split("-").map(Number);
+  return auditMonth(new Date(Date.UTC(year!, number! - 2, 1)).toISOString());
 }
 
 /**
@@ -588,6 +605,11 @@ export interface AppRepository {
   listProposalHistory(proposalId: string): Promise<ProposalChange[]>;
   /** For the audit log page only. Entries expire, so nothing may depend on them. */
   listAudit(entityType: string, entityId: string): Promise<AuditEntry[]>;
+  /**
+   * Changes to anything, newest first, a page at a time. `next` is handed back for the page
+   * after it. The index lags, so a change made a moment ago can be missing.
+   */
+  listRecentAudit(limit: number, after?: string): Promise<{ entries: AuditEntry[]; next?: string }>;
   saveAudit(entry: AuditEntry): Promise<void>;
 }
 
@@ -1429,6 +1451,41 @@ class DynamoAppRepository implements AppRepository, TaskTriggerStore {
   async listAudit(entityType: string, entityId: string): Promise<AuditEntry[]> {
     const items = await queryPartition(auditPk(entityType, entityId), undefined, AUDIT_TABLE_NAME);
     return items.map((item) => item.data as AuditEntry);
+  }
+
+  async listRecentAudit(limit: number, after?: string) {
+    const from = pageStart(after);
+    const oldest = auditMonth(
+      new Date(Date.now() - AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString()
+    );
+    let month = from?.month ?? auditMonth(new Date().toISOString());
+    let key = from?.key;
+    const entries: AuditEntry[] = [];
+    while (entries.length < limit && month >= oldest) {
+      const result = await ddb.send(
+        new QueryCommand({
+          TableName: AUDIT_TABLE_NAME,
+          IndexName: "ByMonth",
+          KeyConditionExpression: "auditMonth = :month",
+          ExpressionAttributeValues: { ":month": month },
+          ScanIndexForward: false,
+          Limit: limit - entries.length,
+          ExclusiveStartKey: key
+        })
+      );
+      entries.push(...((result.Items ?? []) as TableItem[]).map((item) => item.data as AuditEntry));
+      key = result.LastEvaluatedKey;
+      if (!key) {
+        month = monthBefore(month);
+      }
+    }
+    return {
+      entries,
+      next:
+        month >= oldest
+          ? Buffer.from(JSON.stringify({ month, key })).toString("base64url")
+          : undefined
+    };
   }
 
   /** Also adds to a proposal's history, which has to outlive the entry. */
