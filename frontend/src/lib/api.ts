@@ -934,12 +934,14 @@ export function reorderPresenters(input: {
   token: string;
   eventId: string;
   userIds: string[];
+  /** Where each confirmed presenter stood when the new order was chosen. */
+  seen: Record<string, string>;
 }) {
   return request<{ ok: true; presenters: PresenterOnEventRecord[] }>({
     ...input,
     path: `/v1/events/${input.eventId}/presenters/reorder`,
     method: "POST",
-    body: { userIds: input.userIds }
+    body: { userIds: input.userIds, seen: input.seen }
   });
 }
 
