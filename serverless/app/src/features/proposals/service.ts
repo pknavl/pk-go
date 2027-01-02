@@ -125,41 +125,25 @@ function view(
 const usersById = async (repository: AppRepository) =>
   new Map((await repository.listUsers()).map((user) => [user.userId, user]));
 
-/** Read from the audit log, giving only who, when and what changed. */
+/** Who, when and what changed. */
 async function historyOf(
   repository: AppRepository,
   proposal: Proposal,
   users: Map<string, User>
 ): Promise<ProposalHistoryEntry[]> {
-  const [own, task] = await Promise.all([
-    repository.listAudit("Proposal", proposal.proposalId),
-    repository.listAudit("Task", proposal.taskId)
-  ]);
-  const statuses = own.flatMap((entry) => {
-    const before = (entry.before as Partial<Proposal> | undefined)?.status;
-    const status = (entry.after as Partial<Proposal> | undefined)?.status;
-    return status && status !== before
-      ? [{ at: entry.timestamp, by: nameOf(users, entry.actorUserId), status }]
-      : [];
-  });
-  const assignments = task.flatMap((entry) => {
-    const before = (entry.before as TaskRecord | undefined)?.assigneeIds;
-    const after = (entry.after as TaskRecord | undefined)?.assigneeIds;
-    if (!before || !after || before.join() === after.join()) {
-      return [];
-    }
-
-    return [
-      {
-        at: entry.timestamp,
-        by: nameOf(users, entry.actorUserId),
-        assignees: after.map((userId) => nameOf(users, userId)),
-        tookItOn: !before.includes(entry.actorUserId) && after.includes(entry.actorUserId)
-      }
-    ];
-  });
-
-  return [...statuses, ...assignments].sort((left, right) => left.at.localeCompare(right.at));
+  const changes = await repository.listProposalHistory(proposal.proposalId);
+  return changes
+    .sort((left, right) => left.at.localeCompare(right.at))
+    .map(({ at, actorUserId, status, assigneeIds, tookItOn }) => ({
+      at,
+      by: nameOf(users, actorUserId),
+      ...(status
+        ? { status }
+        : {
+            assignees: (assigneeIds ?? []).map((userId) => nameOf(users, userId)),
+            tookItOn
+          })
+    }));
 }
 
 async function requireProposal(repository: AppRepository, proposalId: string) {
@@ -216,7 +200,16 @@ export function createProposalService(
       createdBy: "system",
       updatedAt: now
     };
-    await repository.saveUser(user);
+    try {
+      await repository.saveUser(user);
+    } catch (error) {
+      // Made by a request that arrived at the same moment.
+      const made = await repository.findUserByEmail(answers.email);
+      if (made) {
+        return made;
+      }
+      throw error;
+    }
     await audit(
       {
         actorUserId: "system",

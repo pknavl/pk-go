@@ -81,6 +81,9 @@ export function proposalKey(proposalId: string) {
   return { PK: PROPOSAL_PK, SK: proposalId };
 }
 
+/** What has happened to a proposal, apart from the list of proposals. */
+export const proposalHistoryPk = (proposalId: string) => `PROPOSAL_HISTORY#${proposalId}`;
+
 export function proposalIntakeKey() {
   return { PK: "SETTING", SK: "PROPOSAL_INTAKE" };
 }

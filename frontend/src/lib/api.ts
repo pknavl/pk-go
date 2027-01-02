@@ -668,6 +668,16 @@ export function listAudit(input: {
   });
 }
 
+/** For organizers: every event with its sessions and tasks, and the general tasks. */
+export function getWorkspace(input: { baseUrl: string; token: string }) {
+  return request<{
+    ok: true;
+    events: EventRecord[];
+    sessions: SessionRecord[];
+    tasks: TaskRecord[];
+  }>({ ...input, path: "/v1/tasks" });
+}
+
 export function listEventTasks(input: {
   baseUrl: string;
   token: string;

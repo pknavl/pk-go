@@ -1,7 +1,8 @@
+import { groupBy } from "../../shared/group-by";
 import { participants, rsvpSessions, sessionStart } from "../app/rsvp";
 import { computeReminderSchedule } from "../domain/task-templates";
 import { makeId } from "../../shared/ids";
-import { nowIso } from "../../shared/time";
+import { addDays, nowIso } from "../../shared/time";
 import { canUseSlack, isLiveGrant } from "../auth/access";
 import type { AppRepository } from "../data/repository";
 import {
@@ -75,22 +76,13 @@ async function queueNotifications(input: {
   message: string;
   allowedChannels?: NotificationChannel[];
   dedupeKey?: string;
-}) {
+  /** Queue only while the task is still as given. */
+  whileTask?: TaskRecord;
+}): Promise<number> {
+  let queued = 0;
   // Delivery would skip them anyway, so nothing is queued in the first place.
   for (const user of input.users.filter((entry) => entry.status !== "deactivated")) {
     for (const channel of await channelsForUser(input.repository, user, input.allowedChannels)) {
-      if (input.dedupeKey) {
-        const existing = await input.repository.listNotificationsForUser(user.userId);
-        if (
-          existing.some(
-            (notification) =>
-              notification.channel === channel && notification.dedupeKey === input.dedupeKey
-          )
-        ) {
-          continue;
-        }
-      }
-
       const now = nowIso();
       const notification: NotificationDelivery = {
         notificationId: makeId("notification"),
@@ -107,9 +99,12 @@ async function queueNotifications(input: {
         updatedAt: now
       };
 
-      await input.repository.saveNotification(notification);
+      if (await input.repository.queueNotification(notification, input.whileTask)) {
+        queued += 1;
+      }
     }
   }
+  return queued;
 }
 
 function includesRoleForEvent(grant: Grant, eventId: string, roles: Role[]): boolean {
@@ -133,7 +128,6 @@ async function recipientsForEligibleRoles(input: {
   eventId: string;
   eligibleRoles: Role[];
 }): Promise<User[]> {
-  const users = await input.repository.listUsers();
   const grants = await input.repository.listAllGrants();
 
   const recipientIds = new Set(
@@ -145,7 +139,11 @@ async function recipientsForEligibleRoles(input: {
       .map((grant) => grant.userId)
   );
 
-  return users.filter((user) => user.status === "active" && recipientIds.has(user.userId));
+  // Each read by its key, so that someone who has just joined is not left out.
+  const users = await Promise.all(
+    [...recipientIds].map((userId) => input.repository.findUserById(userId))
+  );
+  return users.filter((user): user is User => user?.status === "active");
 }
 
 function isoDay(value: string): string {
@@ -260,18 +258,13 @@ async function queueRehearsalSummary(input: {
     updatedAt: nowIso()
   };
 
-  const beforeCounts = await Promise.all(
-    recipients.map((user) =>
-      input.repository.listNotificationsForUser(user.userId).then((items) => items.length)
-    )
-  );
-
   const allUsers = await input.repository.listUsers();
   const displayNames = Object.fromEntries(allUsers.map((user) => [user.userId, user.displayName]));
 
+  let queued = 0;
   // One at a time, because each person reads the time in their own format.
   for (const user of recipients) {
-    await queueNotifications({
+    queued += await queueNotifications({
       repository: input.repository,
       users: [user],
       notificationType: "rehearsal_summary",
@@ -289,13 +282,23 @@ async function queueRehearsalSummary(input: {
     });
   }
 
-  const afterCounts = await Promise.all(
-    recipients.map((user) =>
-      input.repository.listNotificationsForUser(user.userId).then((items) => items.length)
-    )
-  );
+  return queued;
+}
 
-  return afterCounts.reduce((sum, count, index) => sum + (count - (beforeCounts[index] ?? 0)), 0);
+/** The events with a gathering within a few days of now, and those gatherings. */
+async function eventsWithSessionsNear(repository: AppRepository, now: string) {
+  const sessions = await repository.listSessions({
+    from: addDays(now, -3).slice(0, 10),
+    to: addDays(now, 3).slice(0, 10)
+  });
+  const byEvent = groupBy(sessions, (session) => session.eventId);
+  const found = await Promise.all(
+    [...byEvent].map(async ([eventId, near]) => ({
+      event: await repository.findEventById(eventId),
+      sessions: near
+    }))
+  );
+  return found.flatMap(({ event, sessions }) => (event ? [{ event, sessions }] : []));
 }
 
 /** The organization is in Asheville. A bare date is stored as midnight or noon UTC and read back so. */
@@ -461,8 +464,7 @@ export function createNotificationService(repository: AppRepository): Notificati
         .filter(Boolean)
         .join("\n");
 
-      const before = (await repository.listNotificationsForUser(user.userId)).length;
-      await queueNotifications({
+      const queuedNotificationCount = await queueNotifications({
         repository,
         users: [user],
         notificationType: "presentation_template_ready",
@@ -470,9 +472,8 @@ export function createNotificationService(repository: AppRepository): Notificati
         message,
         dedupeKey: `onedrive-template:${event.eventId}:${user.userId}`
       });
-      const after = (await repository.listNotificationsForUser(user.userId)).length;
 
-      return { queuedNotificationCount: after - before };
+      return { queuedNotificationCount };
     },
 
     async queueRehearsalSummaryNotifications(context, eventId, input = {}) {
@@ -532,6 +533,7 @@ export function createNotificationService(repository: AppRepository): Notificati
 
       for (const task of dueTasks) {
         if (task.expiresAt && task.expiresAt <= now) {
+          await repository.retireReminder(task);
           continue;
         }
 
@@ -553,38 +555,28 @@ export function createNotificationService(repository: AppRepository): Notificati
 
         const overdue = task.dueDate ? task.dueDate < now : false;
         const notificationType = overdue ? "task_overdue" : "task_reminder";
-        const beforeCounts = await Promise.all(
-          recipients.map((user) =>
-            repository.listNotificationsForUser(user.userId).then((items) => items.length)
-          )
-        );
-
-        await queueNotifications({
+        queuedNotificationCount += await queueNotifications({
           repository,
           users: recipients,
           notificationType,
           task,
           message: `${overdue ? "Overdue" : "Reminder"}: ${task.title}`,
           // One per scheduled time, so that a repeated or overlapping run does not send it again.
-          dedupeKey: `task-reminder:${task.taskId}:${task.nextReminderAt}`
+          dedupeKey: `task-reminder:${task.taskId}:${task.nextReminderAt}`,
+          // Not if it has been finished or changed since it was read.
+          whileTask: task
         });
 
-        const afterCounts = await Promise.all(
-          recipients.map((user) =>
-            repository.listNotificationsForUser(user.userId).then((items) => items.length)
-          )
+        // A task changed meanwhile keeps its change, and is looked at again next run.
+        await repository.saveTaskIfUnchanged(
+          {
+            ...task,
+            // Worked out from the clock, so a time that has already passed is never scheduled.
+            ...computeReminderSchedule(task.dueDate, now),
+            updatedAt: nowIso()
+          },
+          task
         );
-        queuedNotificationCount += afterCounts.reduce(
-          (sum, count, index) => sum + (count - (beforeCounts[index] ?? 0)),
-          0
-        );
-
-        await repository.saveTask({
-          ...task,
-          // Worked out from the clock, so a time that has already passed is never scheduled.
-          ...computeReminderSchedule(task.dueDate, now),
-          updatedAt: nowIso()
-        });
       }
 
       return {
@@ -597,12 +589,12 @@ export function createNotificationService(repository: AppRepository): Notificati
       const dayAhead = new Date(Date.parse(now) + 24 * 60 * 60 * 1000).toISOString();
       let queuedNotificationCount = 0;
 
-      for (const event of await repository.listEvents()) {
+      for (const { event, sessions } of await eventsWithSessionsNear(repository, now)) {
         if (event.archivedAt || event.status === "cancelled") {
           continue;
         }
 
-        const soon = rsvpSessions(await repository.listSessionsForEvent(event.eventId)).filter(
+        const soon = rsvpSessions(sessions).filter(
           (session) => sessionStart(session) > now && sessionStart(session) <= dayAhead
         );
         if (soon.length === 0) {
@@ -610,15 +602,14 @@ export function createNotificationService(repository: AppRepository): Notificati
         }
 
         const people = await participants(repository, event.eventId);
-        const users = (await repository.listUsers()).filter((user) => user.status === "active");
+        const users = (
+          await Promise.all([...people.keys()].map((userId) => repository.findUserById(userId)))
+        ).filter((user): user is User => user?.status === "active");
 
         for (const session of soon) {
           const recipients = users.filter((user) => {
-            const person = people.get(user.userId);
-            const answer = (person?.rsvps as Record<string, string> | undefined)?.[
-              session.sessionId
-            ];
-            return person !== undefined && answer !== "no";
+            const answers = people.get(user.userId)?.rsvps as Record<string, string> | undefined;
+            return answers?.[session.sessionId] !== "no";
           });
           const name =
             session.kind === "event"
@@ -626,8 +617,7 @@ export function createNotificationService(repository: AppRepository): Notificati
               : `${session.kind.replace(/_/g, " ")} for ${event.name}`;
 
           for (const user of recipients) {
-            const before = (await repository.listNotificationsForUser(user.userId)).length;
-            await queueNotifications({
+            queuedNotificationCount += await queueNotifications({
               repository,
               users: [user],
               notificationType: "event_reminder",
@@ -636,8 +626,6 @@ export function createNotificationService(repository: AppRepository): Notificati
               // The date is part of the key, so a rescheduled gathering is announced again.
               dedupeKey: `event-reminder:${session.sessionId}:${session.date}`
             });
-            queuedNotificationCount +=
-              (await repository.listNotificationsForUser(user.userId)).length - before;
           }
         }
       }
@@ -646,12 +634,11 @@ export function createNotificationService(repository: AppRepository): Notificati
     },
 
     async dispatchUpcomingRehearsalSummaries(now = nowIso()) {
-      const events = await repository.listEvents();
       let processedSessionCount = 0;
       let queuedNotificationCount = 0;
 
-      for (const event of events) {
-        const sessions = rsvpSessions(await repository.listSessionsForEvent(event.eventId)).filter(
+      for (const { event, sessions: all } of await eventsWithSessionsNear(repository, now)) {
+        const sessions = rsvpSessions(all).filter(
           (session) => isoDay(session.date) === isoDay(now)
         );
         if (sessions.length === 0) {

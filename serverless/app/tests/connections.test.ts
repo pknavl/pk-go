@@ -14,18 +14,19 @@ describe("closing a user's connections", () => {
     const ddb = vi
       .spyOn(DynamoDBDocumentClient.prototype, "send")
       .mockImplementation(async (command) =>
-        "FilterExpression" in command.input ? pages.shift() : {}
+        "KeyConditionExpression" in command.input ? pages.shift() : {}
       );
     const api = vi
       .spyOn(ApiGatewayManagementApiClient.prototype, "send")
       .mockImplementation(async () => ({}));
 
-    await createConnectionCloser("connections", "https://ws.example.org/dev")("user-1");
+    await createConnectionCloser("connections", "https://ws.example.org/dev", "app")("user-1");
 
     expect(api.mock.calls.map(([command]) => command.input)).toEqual([
       { ConnectionId: "c-1" },
       { ConnectionId: "c-2" }
     ]);
-    expect(ddb).toHaveBeenCalledTimes(4);
+    // Two pages read, and two rows removed for each connection.
+    expect(ddb).toHaveBeenCalledTimes(6);
   });
 });

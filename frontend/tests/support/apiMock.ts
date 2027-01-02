@@ -450,6 +450,20 @@ const apiMock = {
   listEventTasks: vi.fn<(input?: { eventId: string }) => Promise<{ ok: boolean; tasks: any[] }>>(
     async () => ({ ok: true, tasks: [] })
   ),
+  // Put together from the mocks above, so that a test changing one of them changes this too.
+  getWorkspace: vi.fn(async (): Promise<any> => {
+    const { events } = await apiMock.listEvents();
+    const dashboards = await Promise.all(
+      events.map(async () => (await apiMock.getEventDashboard()).dashboard)
+    );
+    const general = await apiMock.listEventTasks({ eventId: "general" });
+    return {
+      ok: true,
+      events,
+      sessions: dashboards.flatMap((dashboard) => dashboard.sessions),
+      tasks: [...dashboards.flatMap((dashboard) => dashboard.tasks), ...general.tasks]
+    };
+  }),
   listVenues: vi.fn(async () => ({
     ok: true,
     venues: [{ venueId: "venue-1", name: "Eulogy" }]

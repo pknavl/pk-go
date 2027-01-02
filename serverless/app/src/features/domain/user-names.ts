@@ -8,13 +8,13 @@ export function cleanDisplayName(name: string): string {
   return name.trim().replace(/\s+/g, " ");
 }
 
-async function takenNames(repository: AppRepository, exceptUserId?: string): Promise<Set<string>> {
-  const users = await repository.listUsers();
-  return new Set(
-    users
-      .filter((user) => user.userId !== exceptUserId)
-      .map((user) => cleanDisplayName(user.displayName).toLowerCase())
-  );
+async function isTaken(
+  repository: AppRepository,
+  name: string,
+  exceptUserId?: string
+): Promise<boolean> {
+  const owner = await repository.findUserByDisplayName(name);
+  return Boolean(owner) && owner!.userId !== exceptUserId;
 }
 
 /** For a name somebody chose: it must not belong to anyone else. */
@@ -30,7 +30,7 @@ export async function claimDisplayName(
       `Display names can be at most ${DISPLAY_NAME_LIMIT} characters`
     );
   }
-  if ((await takenNames(repository, exceptUserId)).has(cleaned.toLowerCase())) {
+  if (await isTaken(repository, cleaned, exceptUserId)) {
     throw conflict("DISPLAY_NAME_TAKEN", `The display name '${cleaned}' is already taken`);
   }
 
@@ -43,12 +43,11 @@ export async function availableDisplayName(
   base: string,
   exceptUserId?: string
 ): Promise<string> {
-  const taken = await takenNames(repository, exceptUserId);
   const cleaned = cleanDisplayName(base);
   const shortened = (tail: string) =>
     `${cleaned.slice(0, DISPLAY_NAME_LIMIT - tail.length).trimEnd()}${tail}`;
   let candidate = shortened("");
-  for (let suffix = 2; taken.has(candidate.toLowerCase()); suffix += 1) {
+  for (let suffix = 2; await isTaken(repository, candidate, exceptUserId); suffix += 1) {
     candidate = shortened(` ${suffix}`);
   }
 

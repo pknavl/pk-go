@@ -13,14 +13,21 @@ describe("the app's database permissions", () => {
     UpdateCommand: "UpdateItem",
     DeleteCommand: "DeleteItem",
     QueryCommand: "Query",
-    ScanCommand: "Scan"
+    BatchGetCommand: "BatchGetItem",
+    ConditionCheck: "ConditionCheckItem"
   };
 
   it("covers every kind of call the repository makes", () => {
     for (const [command, action] of Object.entries(needs)) {
-      if (repository.includes(`new ${command}(`)) {
+      if (repository.includes(command)) {
         expect(config).toContain(`- dynamodb:${action}`);
       }
     }
+  });
+
+  // A scan reads the whole table. Only the scripts, which an operator runs, may.
+  it("never scans the table, and may not", () => {
+    expect(repository).not.toContain("ScanCommand");
+    expect(config).not.toContain("dynamodb:Scan");
   });
 });

@@ -1,3 +1,4 @@
+import { foldName } from "../src/features/domain/records";
 import { describe, expect, it } from "vitest";
 import { assertSessionCurrent, ensureUser } from "../src/features/auth/context";
 import type { AppRepository } from "../src/features/data/repository";
@@ -29,6 +30,9 @@ function createRepository(state: State): AppRepository {
     async findUserByEmail(email: string) {
       const normalized = email.trim().toLowerCase();
       return state.users.find((user) => user.email?.trim().toLowerCase() === normalized);
+    },
+    async findUserByDisplayName(name: string) {
+      return state.users.find((user) => foldName(user.displayName) === foldName(name));
     },
     async findUserByAuthSubject(authSubject: string) {
       return state.users.find((user) => user.authSubject === authSubject);

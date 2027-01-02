@@ -3,8 +3,7 @@ import type { Access } from "../lib/access";
 import {
   EventRecord,
   getEvent,
-  getEventDashboard,
-  listEvents,
+  getWorkspace,
   listEventTasks,
   listPresenterMeEvents,
   listSessions,
@@ -47,20 +46,18 @@ function combine(results: PromiseSettledResult<EventBundle>[], directory: Direct
 }
 
 async function loadForOrganizer(api: Api): Promise<Workspace> {
-  const [{ events }, users, general] = await Promise.all([
-    listEvents(api),
-    listUsers({ ...api, includeArchived: true }),
-    listEventTasks({ ...api, eventId: GENERAL_EVENT_ID, includeDismissed: true })
+  const [{ events, sessions, tasks }, users] = await Promise.all([
+    getWorkspace(api),
+    listUsers({ ...api, includeArchived: true })
   ]);
-  const results = await Promise.allSettled(
-    events.map(async (event) => {
-      const { dashboard } = await getEventDashboard({ ...api, eventId: event.eventId });
-      return { event, sessions: dashboard.sessions, tasks: dashboard.tasks };
-    })
-  );
 
-  const workspace = combine(results, buildDirectory(users.users, users.organizerIds));
-  return { ...workspace, tasks: [...workspace.tasks, ...general.tasks] };
+  return {
+    ...buildDirectory(users.users, users.organizerIds),
+    events,
+    sessions,
+    tasks,
+    failedEventCount: 0
+  };
 }
 
 async function loadForParticipant(api: Api, access: Access, me: UserRecord) {

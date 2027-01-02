@@ -1,3 +1,4 @@
+import { foldName, proposalChangeFrom } from "../src/features/domain/records";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { syncActionTasks } from "../src/features/app/task-actions";
 import type { AppRepository } from "../src/features/data/repository";
@@ -60,6 +61,12 @@ function setup(...people: User[]) {
 
   const repository = {
     listUsers: async () => [...users.values()],
+    findUserByDisplayName: async (name: string) =>
+      [...users.values()].find((user) => foldName(user.displayName) === foldName(name)),
+    listProposalHistory: async (id: string) =>
+      audits
+        .flatMap((entry) => proposalChangeFrom(entry) ?? [])
+        .filter((change) => change.proposalId === id),
     findUserById: async (id: string) => users.get(id),
     findUserByEmail: async (email: string) =>
       [...users.values()].find((user) => user.email?.toLowerCase() === email.toLowerCase()),
@@ -77,6 +84,21 @@ function setup(...people: User[]) {
       audits.filter((entry) => entry.entityType === type && entry.entityId === id),
     findTaskById: async (id: string) => tasks.get(id),
     saveNotification: async (entry: NotificationDelivery) => void notifications.push(entry),
+    saveTaskIfUnchanged: async () => true,
+    retireReminder: async () => {},
+    queueNotification: async (entry: NotificationDelivery) => {
+      const told = notifications.some(
+        (held) =>
+          held.userId === entry.userId &&
+          held.channel === entry.channel &&
+          held.dedupeKey === entry.dedupeKey
+      );
+      if (entry.dedupeKey && told) {
+        return false;
+      }
+      notifications.push(entry);
+      return true;
+    },
     listNotificationsForUser: async () => notifications,
     findProposalIntake: async () => intake,
     saveProposalIntake: async (next: ProposalIntake) => void (intake = next),

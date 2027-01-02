@@ -181,9 +181,8 @@ export function createPublicSiteService(repository: AppRepository): PublicSiteSe
     },
 
     async getEventBySlug(slug) {
-      const events = await repository.listEvents();
-      const event = events.find((entry) => entry.slug === slug && isPublished(entry));
-      if (!event) {
+      const event = await repository.findEventBySlug(slug);
+      if (!event || !isPublished(event)) {
         return undefined;
       }
 

@@ -175,6 +175,7 @@ export function createNotificationDeliveryService(input: {
           // Leave the row queued without burning an attempt; delivery will
           // resume automatically once the channel sender is configured.
           result.deferredCount += 1;
+          await repository.releaseNotification(notification);
           return;
         }
 
@@ -220,10 +221,16 @@ export function createNotificationDeliveryService(input: {
         });
       };
 
-      for (const { records, message } of batches(queued)) {
-        const outcome = await attemptDelivery(message);
-        for (const notification of records) {
-          await record(notification, outcome);
+      for (const { records } of batches(queued)) {
+        // Claimed before sending, so that two runs never both send it.
+        const claimed = (
+          await Promise.all(records.map((entry) => repository.claimNotification(entry)))
+        ).flatMap((entry) => entry ?? []);
+        for (const { records: held, message } of batches(claimed)) {
+          const outcome = await attemptDelivery(message);
+          for (const notification of held) {
+            await record(notification, outcome);
+          }
         }
       }
 

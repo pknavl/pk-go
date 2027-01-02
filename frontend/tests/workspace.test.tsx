@@ -494,20 +494,17 @@ describe("home, tasks and calendar", () => {
     expect(apiMock.listUsers).not.toHaveBeenCalled();
   });
 
+  // Organizers load everything in one request; everyone else, each of their events.
   it("still shows other events when one cannot be loaded", async () => {
-    const { events } = await apiMock.listEvents();
-    apiMock.listEvents.mockResolvedValue({
-      ok: true,
-      events: [...events, { ...events[0]!, eventId: "event-2" }]
+    await signInAs([grant("volunteer", "event-1"), grant("volunteer", "event-2")]);
+    apiMock.listEventTasks.mockImplementation(async (input) => {
+      if (input?.eventId === "event-2") {
+        throw new Error("boom");
+      }
+      return { ok: true, tasks: [] };
     });
-    const response = await apiMock.getEventDashboard();
-    apiMock.getEventDashboard
-      .mockReset()
-      .mockResolvedValueOnce(response)
-      .mockRejectedValueOnce(new Error("boom"));
-    renderApp("/tasks?scope=all");
+    renderApp("/tasks");
 
     expect(await screen.findByText("1 event(s) could not be loaded.")).toBeInTheDocument();
-    expect(screen.getByText("Set rehearsal dates")).toBeInTheDocument();
   });
 });

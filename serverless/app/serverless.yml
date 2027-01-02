@@ -12,6 +12,7 @@ provider:
   stage: ${opt:stage, 'dev'}
   environment:
     APP_TABLE_NAME: ${cf:${self:custom.infraServiceName}-${self:provider.stage}.AppDataTableName}
+    AUDIT_TABLE_NAME: ${cf:${self:custom.infraServiceName}-${self:provider.stage}.AuditTableName}
     WS_CONNECTIONS_TABLE_NAME: ${cf:${self:custom.infraServiceName}-${self:provider.stage}.WsConnectionsTableName, ''}
     COGNITO_USER_POOL_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/cognito/user-pool-id}
     COGNITO_APP_CLIENT_ID: ${ssm:/${env:PROJECT_SLUG}/${self:provider.stage}/cognito/app-client-id}
@@ -38,15 +39,32 @@ provider:
       statements:
         - Effect: Allow
           Action:
+            - dynamodb:GetItem
+            - dynamodb:BatchGetItem
+            - dynamodb:Query
             - dynamodb:PutItem
             - dynamodb:UpdateItem
-            - dynamodb:GetItem
-            - dynamodb:Query
-            - dynamodb:Scan
             - dynamodb:DeleteItem
+            - dynamodb:ConditionCheckItem
           Resource:
             - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.AppDataTableName}
+        - Effect: Allow
+          Action:
+            - dynamodb:Query
+          Resource:
+            - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.AppDataTableName}/index/*
+        # Closing someone's connections takes them off this list.
+        - Effect: Allow
+          Action:
+            - dynamodb:DeleteItem
+          Resource:
             - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.WsConnectionsTableName, ''}
+        - Effect: Allow
+          Action:
+            - dynamodb:PutItem
+            - dynamodb:Query
+          Resource:
+            - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.AuditTableName}
         - Effect: Allow
           Action:
             - cloudfront-keyvaluestore:DescribeKeyValueStore

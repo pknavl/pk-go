@@ -582,6 +582,12 @@ export async function v1Handler(event: APIGatewayProxyEventV2) {
       }
     }
 
+    if (segments.length === 2 && segments[0] === "v1" && segments[1] === "tasks") {
+      if (method === "GET") {
+        return ok(await service.listWorkspace(context));
+      }
+    }
+
     if (segments.length === 3 && segments[0] === "v1" && segments[1] === "tasks") {
       const taskId = segments[2]!;
       if (method === "PATCH") {
