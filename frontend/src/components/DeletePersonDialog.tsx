@@ -23,8 +23,8 @@ export function DeletePersonDialog({
       onSubmit={onDelete}
     >
       <Text>
-        Their details, notes, event invitations and any sign-in account are removed. This can't be
-        undone.
+        Their details, notes, event invitations, proposals and any sign-in account are removed. This
+        can't be undone.
       </Text>
     </FormDialog>
   );

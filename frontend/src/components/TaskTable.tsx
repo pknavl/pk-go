@@ -89,7 +89,7 @@ export function TaskActions({
       });
     });
 
-  // Some tasks are completed only by doing what they ask.
+  // Some tasks are completed only by doing what they ask, unless they can be ticked off too.
   const { action: required } = task;
   const offered =
     required &&
@@ -124,7 +124,7 @@ export function TaskActions({
           : null}
       </Slot>
       <Slot>
-        {!canAct || required
+        {!canAct || (required && !required.tickable)
           ? null
           : open
             ? action("Complete", faCheck, () =>

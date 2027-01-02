@@ -27,6 +27,8 @@ const VenuesPage = lazy(() => import("./pages/events/VenuesPage"));
 const ExpensesPage = lazy(() => import("./pages/ExpensesPage"));
 const SitePage = lazy(() => import("./pages/SitePage"));
 const ContactsPage = lazy(() => import("./pages/ContactsPage"));
+const ProposalsPage = lazy(() => import("./pages/ProposalsPage"));
+const ProposalDetailPage = lazy(() => import("./pages/ProposalDetailPage"));
 const UsersPage = lazy(() => import("./pages/UsersPage"));
 const UserDetailPage = lazy(() => import("./pages/UserDetailPage"));
 const AuditPage = lazy(() => import("./pages/AuditPage"));
@@ -115,6 +117,8 @@ function AppRoutes() {
         <Route path="site" element={organizerOnly(<SitePage />)} />
         <Route path="contacts" element={organizerOnly(<ContactsPage />)} />
         <Route path="contacts/:userId" element={organizerOnly(<UserDetailPage />)} />
+        <Route path="proposals" element={organizerOnly(<ProposalsPage />)} />
+        <Route path="proposals/:proposalId" element={organizerOnly(<ProposalDetailPage />)} />
         <Route path="users" element={organizerOnly(<UsersPage />)} />
         <Route path="users/:userId" element={organizerOnly(<UserDetailPage />)} />
         <Route path="audit" element={organizerOnly(<AuditPage />)} />

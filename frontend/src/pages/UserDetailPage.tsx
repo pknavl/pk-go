@@ -16,7 +16,6 @@ import {
   TableRow
 } from "../components/catalyst/table";
 import { Text } from "../components/catalyst/text";
-import { Textarea } from "../components/catalyst/textarea";
 import {
   FormDialog,
   Icon,
@@ -27,6 +26,7 @@ import {
   RowButton
 } from "../components/ui";
 import { BioEditor } from "../components/BioEditor";
+import { OrganizerNotes } from "../components/OrganizerNotes";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { PersonPhotoDialog } from "../components/PersonPhotoDialog";
 import { DeletePersonDialog } from "../components/DeletePersonDialog";
@@ -35,7 +35,6 @@ import { useAction } from "../hooks/useAction";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
 import {
-  addUserComment,
   archiveUser,
   changeUserEmail,
   deactivateUser,
@@ -46,7 +45,7 @@ import {
   inviteUser,
   issueGrant,
   listEvents,
-  listUserComments,
+  listProposals,
   reactivateUser,
   resetUserPassword,
   revokeGrant,
@@ -55,11 +54,12 @@ import {
   UserRecord
 } from "../lib/api";
 import { SlackAccessPanel } from "./users/SlackAccessPanel";
-import { formatDate, formatDateTime, fromExpiryInput } from "../lib/dates";
+import { formatDate, fromExpiryInput } from "../lib/dates";
 import { formatPhone, isEmail } from "../lib/contact";
 import { hasPresented, historyLine } from "../lib/history";
 import { sanitizeBioHtml } from "../lib/sanitize";
 import { getAccess } from "../lib/access";
+import { ProposalStatusBadge } from "../components/ProposalStatusBadge";
 import { accountState, label } from "../lib/format";
 
 type GrantKind = "org" | "event" | "standing";
@@ -135,28 +135,27 @@ function UserDetail({ userId }: { userId: string }) {
   // Only admins make organizers and admins.
   const kinds: GrantKind[] = access.isAdmin ? ["org", "event", "standing"] : ["event", "standing"];
   const [grant, setGrant] = useState(() => newGrant(kinds[0]!));
-  const [comment, setComment] = useState("");
   /** What is being typed, while the edit dialog is open. */
   const [edit, setEdit] = useState<Details | null>(null);
   const [showingPhoto, setShowingPhoto] = useState(false);
   /** The address for an invitation to someone who has none yet, while that dialog is open. */
   const [inviteEmail, setInviteEmail] = useState<string | null>(null);
   const resource = useResource(async () => {
-    const [user, comments, account, events, slack] = await Promise.all([
+    const [user, account, events, slack, proposals] = await Promise.all([
       getUser({ ...api, userId }),
-      listUserComments({ ...api, userId }),
       getUserAccount({ ...api, userId }),
       listEvents(api),
-      getSlackStatus(api)
+      getSlackStatus(api),
+      listProposals({ ...api, userId })
     ]);
     return {
       user: user.user,
       grants: user.grants,
       history: user.history,
-      comments: comments.comments,
       account,
       events: events.events,
-      slackConfigured: slack.workspaceConfigured
+      slackConfigured: slack.workspaceConfigured,
+      proposals: proposals.proposals
     };
   });
 
@@ -169,7 +168,7 @@ function UserDetail({ userId }: { userId: string }) {
 
   return (
     <Loaded resource={resource}>
-      {({ user, grants, history, comments, account, events, slackConfigured }) => {
+      {({ user, grants, history, account, events, slackConfigured, proposals }) => {
         const who = user.email ?? user.displayName;
         const eventName = (id: string) => events.find((e) => e.eventId === id)?.name ?? id;
         const eventId = grant.eventId || events[0]?.eventId || "";
@@ -369,6 +368,28 @@ function UserDetail({ userId }: { userId: string }) {
                   </ul>
                 )}
               </Panel>
+
+              {proposals.length ? (
+                <Panel title="Proposals">
+                  <ul className="divide-y divide-zinc-950/5 dark:divide-white/5">
+                    {proposals.map((proposal) => (
+                      <li
+                        key={proposal.proposalId}
+                        className="flex flex-wrap items-center gap-2 py-2 text-sm/6"
+                      >
+                        <Link
+                          href={`/proposals/${proposal.proposalId}`}
+                          className="hover:underline"
+                        >
+                          {proposal.title}
+                        </Link>
+                        <span className="text-zinc-500">{formatDate(proposal.submittedAt)}</span>
+                        <ProposalStatusBadge status={proposal.status} />
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              ) : null}
 
               <Panel title="Account">
                 <Text>
@@ -683,40 +704,7 @@ function UserDetail({ userId }: { userId: string }) {
                 </Panel>
               )}
 
-              <Panel title="Organizer notes">
-                <form
-                  onSubmit={(submitted) => {
-                    submitted.preventDefault();
-                    void change(async () => {
-                      await addUserComment({
-                        ...api,
-                        userId,
-                        body: { body: comment.trim(), visibility: "organizer_only" }
-                      });
-                      setComment("");
-                      return "Comment added";
-                    });
-                  }}
-                >
-                  <Field>
-                    <Label>Note</Label>
-                    <Textarea value={comment} onChange={(e) => setComment(e.target.value)} />
-                  </Field>
-                  <Button type="submit" className="mt-3" disabled={busy || !comment.trim()}>
-                    Add Comment
-                  </Button>
-                </form>
-                <ul className="mt-6 divide-y divide-zinc-950/5 dark:divide-white/5">
-                  {comments.map((entry) => (
-                    <li key={entry.commentId} className="py-3 text-sm/6">
-                      <p className="whitespace-pre-wrap">{entry.body}</p>
-                      <p className="text-zinc-500">
-                        {directory.nameFor(entry.authorUserId)} · {formatDateTime(entry.createdAt)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
+              <OrganizerNotes userId={userId} nameFor={directory.nameFor} />
             </div>
           </>
         );

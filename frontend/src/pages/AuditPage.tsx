@@ -24,7 +24,16 @@ import { label } from "../lib/format";
 import { AuditEntryDialog } from "./audit/AuditEntryDialog";
 import { AuditSummary } from "./audit/AuditSummary";
 
-const entityTypes = ["User", "Event", "Grant", "Task", "Session", "PresenterOnEvent"];
+const entityTypes = [
+  "User",
+  "Event",
+  "Grant",
+  "Task",
+  "Session",
+  "PresenterOnEvent",
+  "Proposal",
+  "ProposalIntake"
+];
 
 export default function AuditPage() {
   const { api } = useSignedIn();

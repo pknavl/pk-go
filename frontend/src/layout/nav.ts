@@ -6,6 +6,7 @@ import {
   faGear,
   faGlobe,
   faHouse,
+  faLightbulb,
   faListCheck,
   faPersonChalkboard,
   faReceipt,
@@ -43,6 +44,7 @@ export const workspaceNav: NavItem[] = [
 
 export const organizerNav: NavItem[] = [
   { name: "Events", href: "/events", icon: faTicket, shortcut: "e", show: organizers },
+  { name: "Proposals", href: "/proposals", icon: faLightbulb, shortcut: "o", show: organizers },
   { name: "Expenses", href: "/expenses", icon: faReceipt, shortcut: "x", show: organizers },
   { name: "Website", href: "/site", icon: faGlobe, shortcut: "w", show: organizers },
   { name: "Contacts", href: "/contacts", icon: faAddressBook, shortcut: "c", show: organizers },
