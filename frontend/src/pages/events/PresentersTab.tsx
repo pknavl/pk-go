@@ -73,6 +73,9 @@ const SUGGESTIONS = 5;
 // Someone who says no is removed rather than marked, so there is no status for it.
 const statuses = ["prospective", "invited", "confirmed"];
 
+/** The importer and the app's own jobs make entries too, and are nobody's contact. */
+const isPerson = (userId: string) => !/^(system|import)(:|$)/.test(userId);
+
 /** Something a presenter owes, ticked once it is in. */
 function Tick({ done, what }: { done: boolean; what: string }) {
   return (
@@ -160,8 +163,9 @@ export default function PresentersTab() {
   const ordered = rosterOrder(dashboard.presenters);
   const lineup = ordered.filter((p) => p.pipelineStatus === "confirmed");
   const potential = ordered.filter((p) => ["prospective", "invited"].includes(p.pipelineStatus));
+  // Whoever added them, until organizers are chosen.
   const organizersOf = (presenter: PresenterOnEventRecord) =>
-    presenter.organizerIds ?? [presenter.createdBy];
+    (presenter.organizerIds ?? [presenter.createdBy]).filter(isPerson);
   const presentationOf = (userId: string) =>
     presentationIdOf(
       dashboard.presenters.find((presenter) => presenter.userId === userId) ?? { userId }
@@ -397,11 +401,16 @@ export default function PresentersTab() {
               ))}
           </Select>
         </TableCell>
-        <TableCell className="whitespace-normal">
+        <TableCell className="!px-2 text-center whitespace-normal">
           {organizersOf(presenter).length > 0 ? (
-            <People userIds={organizersOf(presenter)} users={users} />
+            <People userIds={organizersOf(presenter)} users={users} className="justify-center" />
           ) : (
-            "—"
+            <>
+              <span aria-hidden="true" className="text-zinc-400">
+                -
+              </span>
+              <span className="sr-only">No organizers</span>
+            </>
           )}
         </TableCell>
         <TableCell className="!px-2 text-center">
@@ -460,7 +469,7 @@ export default function PresentersTab() {
           {inOrder ? <TableHeader>Order</TableHeader> : null}
           <TableHeader>Presenter</TableHeader>
           <TableHeader>Status</TableHeader>
-          <TableHeader>Organizers</TableHeader>
+          <TableHeader className="!px-2 text-center">Organizers</TableHeader>
           <TableHeader className="!px-2 text-center">Tasks</TableHeader>
           <TableHeader className="!px-2 text-center">Bio</TableHeader>
           <TableHeader className="!px-2 text-center">Photo</TableHeader>
