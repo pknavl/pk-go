@@ -1,4 +1,11 @@
-import type { EventRecord, Presentation, PresenterOnEvent, TaskRecord, User } from "./types";
+import type {
+  EventRecord,
+  Presentation,
+  Proposal,
+  PresenterOnEvent,
+  TaskRecord,
+  User
+} from "./types";
 
 /**
  * Some tasks are done by doing something in the app, not by ticking them off. Each such task
@@ -11,7 +18,8 @@ export const taskActionTypes = [
   "choose_mailing_lists",
   "add_email",
   "publish_poster",
-  "submit_video_details"
+  "submit_video_details",
+  "review_proposal"
 ] as const;
 
 export type TaskActionType = (typeof taskActionTypes)[number];
@@ -24,6 +32,7 @@ export interface TaskActionFacts {
   user?: User;
   presenter?: PresenterOnEvent;
   presentation?: Presentation;
+  proposal?: Proposal;
   /** Of the sessions an RSVP task covers: how many await an answer, and whether any has one. */
   rsvp?: { awaiting: number; answered: boolean };
 }
@@ -37,6 +46,8 @@ export interface TaskActionDefinition {
   /** The completion rule in words, and as code. */
   completesWhen: string;
   isComplete: (facts: TaskActionFacts) => boolean;
+  /** It can also be completed and reopened by hand, like an ordinary task. */
+  tickable?: boolean;
   /** The button stays on a completed task, so that the answer can be changed. */
   revisitable?: boolean;
 }
@@ -94,6 +105,15 @@ export const taskActions: Record<TaskActionType, TaskActionDefinition> = {
     completesWhen: "the talk has a title and description",
     isComplete: ({ presentation }) => Boolean(presentation?.title && presentation.description),
     revisitable: true
+  },
+  review_proposal: {
+    label: "Review proposal",
+    href: (task) => `/proposals/${task.generatorId?.split(":")[1]}`,
+    performedBy: "organizer",
+    completesWhen: "it is ticked off, or the proposal's status is no longer New",
+    isComplete: ({ proposal }) => Boolean(proposal && proposal.status !== "new"),
+    tickable: true,
+    revisitable: true
   }
 };
 
@@ -119,9 +139,17 @@ export function withAction(task: TaskRecord) {
     return task;
   }
 
-  const { label, href, performedBy, completesWhen, revisitable } = taskActions[type];
+  const { label, href, performedBy, completesWhen, tickable, revisitable } = taskActions[type];
   return {
     ...task,
-    action: { type, label, href: href(task), performedBy, completesWhen, revisitable }
+    action: {
+      type,
+      label,
+      href: href(task),
+      performedBy,
+      completesWhen,
+      tickable,
+      revisitable
+    }
   };
 }

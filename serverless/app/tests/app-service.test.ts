@@ -17,6 +17,7 @@ import type {
   Presentation,
   PresentationMaterial,
   PresenterOnEvent,
+  Proposal,
   SessionRecord,
   RedirectsRecord,
   TaskRecord,
@@ -143,6 +144,7 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
 
   let rsvps: EventRsvp[] = [];
   const venues = new Map<string, VenueRecord>();
+  const proposals = new Map<string, Proposal>();
 
   const presentations = new Map<string, Presentation>();
   const materials = new Map<string, PresentationMaterial>();
@@ -214,6 +216,28 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     },
     async saveEvent(event) {
       state.events.set(event.eventId, event);
+    },
+    async listProposals() {
+      return Array.from(proposals.values());
+    },
+    async findProposal(proposalId) {
+      return proposals.get(proposalId);
+    },
+    async saveProposal(proposal) {
+      proposals.set(proposal.proposalId, proposal);
+    },
+    async deleteProposal(proposalId) {
+      proposals.delete(proposalId);
+    },
+    async claimSlot() {
+      return true;
+    },
+    async findProposalIntake() {
+      return undefined;
+    },
+    async saveProposalIntake() {},
+    async closeProposalIntake() {
+      return true;
     },
     async findExpenseById(expenseId) {
       return state.expenses.get(expenseId);
@@ -1219,6 +1243,83 @@ describe("app service MVP flows", () => {
     expect(identity.resetPassword).toHaveBeenCalledWith(invited, expect.any(Array));
   });
 
+  it("moves a proposal with its review task, both ways, without deciding it", async () => {
+    const repository = createMemoryRepository({
+      users: new Map([["user-1", makeUser()]]),
+      grants: new Map([["user-1", [makeGrant()]]])
+    });
+    const app = createAppService(repository);
+    const context = makeContext();
+    const put = (status: Proposal["status"]) =>
+      repository.saveProposal({
+        proposalId: "proposal-1",
+        status
+      } as unknown as Proposal);
+    const status = async () => (await repository.findProposal("proposal-1"))?.status;
+    await put("new");
+    await repository.saveTask(
+      makeTask({
+        taskId: "task-review",
+        eventId: "general",
+        actionType: "review_proposal",
+        generatorId: "proposal-review:proposal-1",
+        assignmentMode: "claimable"
+      })
+    );
+
+    await app.completeTask(context, "task-review", {});
+    expect(await status()).toBe("in_conversation");
+    // Nobody had it, so whoever ticked it off has it now.
+    expect((await repository.findTaskById("task-review"))?.assigneeIds).toEqual(["user-1"]);
+    await app.patchTask(context, "task-review", { status: "open" });
+    expect(await status()).toBe("new");
+    expect(await repository.listAudit("Proposal", "proposal-1")).toHaveLength(2);
+
+    await app.patchTask(context, "task-review", { status: "completed" });
+    expect(await status()).toBe("in_conversation");
+
+    await put("accepted");
+    await app.patchTask(context, "task-review", { status: "open" });
+    expect(await status()).toBe("accepted");
+    await app.completeTask(context, "task-review", {});
+    expect(await status()).toBe("accepted");
+
+    await put("new");
+    await app.dismissTask(context, "task-review", {});
+    expect(await status()).toBe("new");
+  });
+
+  it("deletes a person's proposals, and their review tasks, with them", async () => {
+    const repository = createMemoryRepository({
+      users: new Map([
+        ["user-1", makeUser()],
+        ["user-2", makeUser({ userId: "user-2", email: "pat@example.org", status: "contact" })]
+      ]),
+      grants: new Map([["user-1", [makeGrant({ role: "admin", grantId: "org:admin" })]]])
+    });
+    await repository.saveTask(makeTask({ taskId: "task-review", eventId: "general" }));
+    for (const [proposalId, userId] of [
+      ["proposal-1", "user-2"],
+      ["proposal-2", "user-3"]
+    ] as const) {
+      await repository.saveProposal({
+        proposalId,
+        userId,
+        taskId: userId === "user-2" ? "task-review" : "task-other"
+      } as Proposal);
+    }
+
+    await createAppService(repository).deleteUser(
+      makeContext({ grants: [makeGrant({ role: "admin", grantId: "org:admin" })] }),
+      "user-2"
+    );
+
+    expect((await repository.listProposals()).map((entry) => entry.proposalId)).toEqual([
+      "proposal-2"
+    ]);
+    expect(await repository.listTasksForEvent("general")).toEqual([]);
+  });
+
   it("keeps organizers from managing other organizers and admins", async () => {
     const organizer = makeUser();
     const peer = makeUser({ userId: "user-peer", email: "peer@example.org" });
@@ -2194,6 +2295,8 @@ describe("app service MVP flows", () => {
 
     const notifications = {
       queueAssignmentNotifications: vi.fn(async () => {}),
+      queueNewTaskNotifications: vi.fn(async () => {}),
+      queueProposalsClosedNotifications: vi.fn(async () => {}),
       queuePresenterSubmissionNotifications: vi.fn(async () => {}),
       queuePresenterTemplateNotification: vi.fn(async () => ({ queuedNotificationCount: 1 })),
       queueRehearsalSummaryNotifications: vi.fn(async () => ({
@@ -2258,6 +2361,8 @@ describe("app service MVP flows", () => {
     const queueTemplate = vi.fn(async () => ({ queuedNotificationCount: 1 }));
     const notifications = {
       queueAssignmentNotifications: vi.fn(async () => {}),
+      queueNewTaskNotifications: vi.fn(async () => {}),
+      queueProposalsClosedNotifications: vi.fn(async () => {}),
       queuePresenterSubmissionNotifications: vi.fn(async () => {}),
       queuePresenterTemplateNotification: queueTemplate,
       queueRehearsalSummaryNotifications: vi.fn(async () => ({

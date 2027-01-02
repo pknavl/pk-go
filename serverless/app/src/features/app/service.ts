@@ -24,6 +24,7 @@ import type { PublishRedirects } from "../redirects/publisher";
 import type { IdentityService } from "../auth/identity";
 import type { AppRepository } from "../data/repository";
 import { syncActionTasks } from "./task-actions";
+import { followReviewTask } from "../proposals/follow-task";
 import {
   addMaterial,
   findFile,
@@ -1656,7 +1657,8 @@ async function onboardAfterEmailAdded(input: {
 }
 
 function requireNoAction(task: TaskRecord): void {
-  if (actionTypeOf(task)) {
+  const type = actionTypeOf(task);
+  if (type && !taskActions[type].tickable) {
     throw badRequest("TASK_NEEDS_ACTION", "This task is completed by doing what it asks");
   }
 }
@@ -1995,6 +1997,13 @@ export function createAppService(
 
       // First, so that a failure leaves the record to try again with.
       await identity?.deleteAccount(user);
+      for (const proposal of await repository.listProposals()) {
+        if (proposal.userId === userId) {
+          // The task first, since the proposal is what leads back to it.
+          await repository.deleteTask(proposal.taskId, GENERAL_EVENT_ID);
+          await repository.deleteProposal(proposal.proposalId);
+        }
+      }
       for (const record of records) {
         const { eventId } = record;
         const presentationId = presentationIdFor(record);
@@ -3520,10 +3529,11 @@ export function createAppService(
 
       await repository.saveTask(updated);
       await buildAudit(repository, context, "Task", taskId, "update", current, updated);
+      const followed = await followReviewTask(repository, context, current, updated);
       if (isOrganizer(context) && updated.assigneeIds.join(",") !== current.assigneeIds.join(",")) {
         await notifications?.queueAssignmentNotifications(context, updated);
       }
-      return { ok: true, task: withAction(updated) };
+      return { ok: true, task: withAction(followed) };
     },
 
     async claimTask(context, taskId) {
@@ -3570,7 +3580,8 @@ export function createAppService(
 
       await repository.saveTask(updated);
       await buildAudit(repository, context, "Task", taskId, "complete", current, updated);
-      return { ok: true, task: withAction(updated) };
+      const followed = await followReviewTask(repository, context, current, updated);
+      return { ok: true, task: withAction(followed) };
     },
 
     async dismissTask(context, taskId, body) {

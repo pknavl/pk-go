@@ -28,6 +28,23 @@ export const commentVisibilities = ["organizer_only", "task_visible"] as const;
 export const notificationChannels = ["slack", "email", "sms"] as const;
 export const notificationStates = ["queued", "sent", "failed", "skipped"] as const;
 export const expenseStatuses = ["submitted", "paid", "reimbursed"] as const;
+// "saved" is a good idea kept for a later night.
+export const proposalStatuses = [
+  "new",
+  "in_conversation",
+  "accepted",
+  "saved",
+  "declined"
+] as const;
+export const heardFromChoices = [
+  "facebook",
+  "instagram",
+  "attended_event",
+  "know_organizer",
+  "other"
+] as const;
+export const imagesDeadlineChoices = ["yes", "unsure"] as const;
+export const rehearsalChoices = ["yes", "need_dates", "might_skip"] as const;
 
 export type Role = (typeof allRoles)[number];
 export type OrgRole = (typeof orgRoles)[number];
@@ -43,6 +60,7 @@ export type CommentVisibility = (typeof commentVisibilities)[number];
 export type NotificationChannel = (typeof notificationChannels)[number];
 export type NotificationState = (typeof notificationStates)[number];
 export type ExpenseStatus = (typeof expenseStatuses)[number];
+export type ProposalStatus = (typeof proposalStatuses)[number];
 
 export interface NotificationPreferences {
   channels?: Record<string, unknown>;
@@ -444,4 +462,42 @@ export interface PresentationMaterial {
   value: string;
   addedBy: string;
   addedAt: string;
+}
+
+/** What someone sent through the website's proposal form, and where organizers have got with it. */
+export interface Proposal {
+  proposalId: string;
+  /** The person it came from: an existing record with that email, or a contact made for them. */
+  userId: string;
+  /** As typed. The form never changes an existing record, so these can differ from it. */
+  name: string;
+  email: string;
+  phone: string;
+  occupation?: string;
+  company?: string;
+  heardFrom?: (typeof heardFromChoices)[number];
+  heardFromOther?: string;
+  title: string;
+  topic?: string;
+  /** "What's the point?" */
+  takeaway: string;
+  imagesDeadline: (typeof imagesDeadlineChoices)[number];
+  rehearsals: (typeof rehearsalChoices)[number];
+  status: ProposalStatus;
+  /** The task to review it and follow up. */
+  taskId: string;
+  submittedAt: string;
+  updatedAt: string;
+}
+
+/** Whether the website's form is being taken. With no record, it is. */
+export interface ProposalIntake {
+  open: boolean;
+  /** Counts reopenings. The limits on everyone together start afresh with each. */
+  epoch: number;
+  /** Why it was last closed or reopened. */
+  reason: "organizer" | "hourly_limit" | "daily_limit";
+  changedAt: string;
+  /** The organizer who did it. Absent when it closed itself. */
+  changedBy?: string;
 }

@@ -46,3 +46,43 @@ describe("app repository writes", () => {
     expect(requests[0]).not.toContain("foodTruckInfo");
   });
 });
+
+describe("proposal records", () => {
+  it("share one partition, and rate limit places are only taken if free", async () => {
+    vi.stubEnv("APP_TABLE_NAME", "test-table");
+    const { appRepository } = await import("../src/features/data/repository");
+    requests.length = 0;
+
+    await appRepository.listProposals();
+    expect(JSON.parse(requests[0]!)).toMatchObject({
+      ExpressionAttributeValues: { ":pk": { S: "PROPOSAL" } }
+    });
+
+    expect(await appRepository.claimSlot("proposal#hour#1", 2, 100)).toBe(true);
+    expect(JSON.parse(requests[2]!)).toMatchObject({
+      ConditionExpression: "attribute_not_exists(PK)",
+      Item: { PK: { S: "RATE#proposal#hour#1" }, SK: { S: "SLOT#0" }, ttl: { N: "100" } }
+    });
+  });
+});
+
+describe("closing the proposal form", () => {
+  it("is conditional on it being open still, in the same epoch", async () => {
+    vi.stubEnv("APP_TABLE_NAME", "test-table");
+    const { appRepository } = await import("../src/features/data/repository");
+    requests.length = 0;
+
+    await appRepository.closeProposalIntake({
+      open: false,
+      epoch: 2,
+      reason: "hourly_limit",
+      changedAt: "2026-01-01T00:00:00.000Z"
+    });
+
+    expect(JSON.parse(requests[0]!)).toMatchObject({
+      ConditionExpression:
+        "attribute_not_exists(PK) OR (#data.#open = :open AND #data.#epoch = :epoch)",
+      ExpressionAttributeValues: { ":open": { BOOL: true }, ":epoch": { N: "2" } }
+    });
+  });
+});

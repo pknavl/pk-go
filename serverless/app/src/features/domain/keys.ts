@@ -74,6 +74,17 @@ export function taskLookupKey(taskId: string) {
   return { PK: `LOOKUP#TASK#${taskId}`, SK: "META" };
 }
 
+/** All proposals share a partition, so they are listed with one query. */
+export const PROPOSAL_PK = "PROPOSAL";
+
+export function proposalKey(proposalId: string) {
+  return { PK: PROPOSAL_PK, SK: proposalId };
+}
+
+export function proposalIntakeKey() {
+  return { PK: "SETTING", SK: "PROPOSAL_INTAKE" };
+}
+
 export function expenseKey(expenseId: string) {
   return { PK: `EXPENSE#${expenseId}`, SK: "META" };
 }

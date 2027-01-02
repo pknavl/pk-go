@@ -18,6 +18,9 @@ import {
   grantKey,
   notificationKey,
   presentationKey,
+  proposalKey,
+  proposalIntakeKey,
+  PROPOSAL_PK,
   materialKey,
   presenterKey,
   sessionKey,
@@ -39,6 +42,8 @@ import type {
   Presentation,
   PresentationMaterial,
   PresenterOnEvent,
+  Proposal,
+  ProposalIntake,
   SessionRecord,
   RedirectsRecord,
   TaskRecord,
@@ -127,11 +132,16 @@ async function putTableItem(item: TableItem): Promise<void> {
   );
 }
 
-async function getTableItem(PK: string, SK: string): Promise<TableItem | undefined> {
+async function getTableItem(
+  PK: string,
+  SK: string,
+  ConsistentRead?: boolean
+): Promise<TableItem | undefined> {
   const result = await ddb.send(
     new GetCommand({
       TableName: TABLE_NAME,
-      Key: { PK, SK }
+      Key: { PK, SK },
+      ConsistentRead
     })
   );
 
@@ -176,6 +186,22 @@ export interface AppRepository {
   deleteVenue(venueId: string): Promise<void>;
   listAllPresenters(): Promise<PresenterOnEvent[]>;
   saveEvent(event: EventRecord): Promise<void>;
+  listProposals(): Promise<Proposal[]>;
+  findProposal(proposalId: string): Promise<Proposal | undefined>;
+  saveProposal(proposal: Proposal): Promise<void>;
+  deleteProposal(proposalId: string): Promise<void>;
+  /**
+   * Takes one of a limited number of places in a bucket, and says whether there was one. The
+   * places are removed by the table's TTL after `expiresAt`, in seconds.
+   */
+  claimSlot(bucket: string, limit: number, expiresAt: number): Promise<boolean>;
+  findProposalIntake(): Promise<ProposalIntake | undefined>;
+  saveProposalIntake(intake: ProposalIntake): Promise<void>;
+  /**
+   * Closes only what is still open in the same epoch, and says whether this call did it, so
+   * that requests arriving together close it once.
+   */
+  closeProposalIntake(intake: ProposalIntake): Promise<boolean>;
   findExpenseById(expenseId: string): Promise<ExpenseRecord | undefined>;
   listExpenses(): Promise<ExpenseRecord[]>;
   saveExpense(expense: ExpenseRecord): Promise<void>;
@@ -348,6 +374,91 @@ class DynamoAppRepository implements AppRepository {
       GSI3PK: `COLLECTION#EVENT#${event.status}`,
       GSI3SK: isoDateSortValue(event.date, event.eventId)
     });
+  }
+
+  async listProposals(): Promise<Proposal[]> {
+    const items = await queryPartition(PROPOSAL_PK);
+    return items
+      .map((item) => item.data as Proposal)
+      .sort((left, right) => right.submittedAt.localeCompare(left.submittedAt));
+  }
+
+  async findProposal(proposalId: string): Promise<Proposal | undefined> {
+    const key = proposalKey(proposalId);
+    return decodeData<Proposal>(await getTableItem(key.PK, key.SK));
+  }
+
+  async saveProposal(proposal: Proposal): Promise<void> {
+    await putTableItem({
+      ...proposalKey(proposal.proposalId),
+      entityType: "Proposal",
+      data: proposal,
+      userId: proposal.userId,
+      status: proposal.status,
+      GSI1PK: `USER#${proposal.userId}`,
+      GSI1SK: `PROPOSAL#${isoDateSortValue(proposal.submittedAt, proposal.proposalId)}`,
+      GSI3PK: `COLLECTION#PROPOSAL#${proposal.status}`,
+      GSI3SK: isoDateSortValue(proposal.submittedAt, proposal.proposalId)
+    });
+  }
+
+  async deleteProposal(proposalId: string): Promise<void> {
+    const key = proposalKey(proposalId);
+    await deleteTableItem(key.PK, key.SK);
+  }
+
+  async claimSlot(bucket: string, limit: number, expiresAt: number): Promise<boolean> {
+    const PK = `RATE#${bucket}`;
+    for (let slot = (await queryPartition(PK)).length; slot < limit; slot += 1) {
+      try {
+        // The condition keeps requests that arrive together from taking the same place.
+        await ddb.send(
+          new PutCommand({
+            TableName: TABLE_NAME,
+            Item: { PK, SK: `SLOT#${slot}`, entityType: "RateSlot", ttl: expiresAt },
+            ConditionExpression: "attribute_not_exists(PK)"
+          })
+        );
+        return true;
+      } catch (error) {
+        if ((error as Error).name !== "ConditionalCheckFailedException") {
+          throw error;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  async findProposalIntake(): Promise<ProposalIntake | undefined> {
+    const key = proposalIntakeKey();
+    // Read consistently, so that closing takes effect at once.
+    return decodeData<ProposalIntake>(await getTableItem(key.PK, key.SK, true));
+  }
+
+  async saveProposalIntake(intake: ProposalIntake): Promise<void> {
+    await putTableItem({ ...proposalIntakeKey(), entityType: "ProposalIntake", data: intake });
+  }
+
+  async closeProposalIntake(intake: ProposalIntake): Promise<boolean> {
+    try {
+      await ddb.send(
+        new PutCommand({
+          TableName: TABLE_NAME,
+          Item: { ...proposalIntakeKey(), entityType: "ProposalIntake", data: intake },
+          ConditionExpression:
+            "attribute_not_exists(PK) OR (#data.#open = :open AND #data.#epoch = :epoch)",
+          ExpressionAttributeNames: { "#data": "data", "#open": "open", "#epoch": "epoch" },
+          ExpressionAttributeValues: { ":open": true, ":epoch": intake.epoch }
+        })
+      );
+      return true;
+    } catch (error) {
+      if ((error as Error).name === "ConditionalCheckFailedException") {
+        return false;
+      }
+      throw error;
+    }
   }
 
   async findExpenseById(expenseId: string): Promise<ExpenseRecord | undefined> {
