@@ -38,6 +38,7 @@ import {
   archiveUser,
   changeUserEmail,
   deactivateUser,
+  getUserHandover,
   deleteUser,
   getSlackStatus,
   getUser,
@@ -126,7 +127,11 @@ function newGrant(kind: GrantKind) {
 
 function UserDetail({ userId }: { userId: string }) {
   const { api, access } = useSignedIn();
-  const [deactivating, setDeactivating] = useState(false);
+  /** Set while asking to deactivate, with what they would have to hand over. */
+  const [deactivating, setDeactivating] = useState<{
+    taskCount: number;
+    handoverTo: string;
+  } | null>(null);
   const directory = useDirectory();
   const { busy, run } = useAction();
   const navigate = useNavigate();
@@ -223,7 +228,16 @@ function UserDetail({ userId }: { userId: string }) {
                 </Button>
               ) : null}
               {access.isAdmin && user.status === "active" && !self ? (
-                <Button outline disabled={busy} onClick={() => setDeactivating(true)}>
+                <Button
+                  outline
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const { taskCount } = await getUserHandover({ ...api, userId });
+                      setDeactivating({ taskCount, handoverTo: access.userId });
+                    })
+                  }
+                >
                   Deactivate
                 </Button>
               ) : null}
@@ -250,15 +264,19 @@ function UserDetail({ userId }: { userId: string }) {
             </PageHeader>
 
             <FormDialog
-              open={deactivating}
-              onClose={() => setDeactivating(false)}
+              open={Boolean(deactivating)}
+              onClose={() => setDeactivating(null)}
               title={`Deactivate ${user.displayName}?`}
               submitLabel="Deactivate User"
               busy={busy}
               onSubmit={() =>
                 void change(async () => {
-                  await deactivateUser({ ...api, userId });
-                  setDeactivating(false);
+                  await deactivateUser({
+                    ...api,
+                    userId,
+                    handoverTo: deactivating?.taskCount ? deactivating.handoverTo : undefined
+                  });
+                  setDeactivating(null);
                   return `Deactivated: ${user.displayName}`;
                 })
               }
@@ -266,6 +284,30 @@ function UserDetail({ userId }: { userId: string }) {
               <Text>
                 They will no longer be able to sign in to PK GO until an admin reactivates them.
               </Text>
+              {deactivating?.taskCount ? (
+                <Field>
+                  <Label>
+                    Hand over {deactivating.taskCount} open task
+                    {deactivating.taskCount === 1 ? "" : "s"} to
+                  </Label>
+                  <Select
+                    value={deactivating.handoverTo}
+                    onChange={(e) =>
+                      setDeactivating({ ...deactivating, handoverTo: e.target.value })
+                    }
+                  >
+                    <option value={access.userId}>Me</option>
+                    {directory.organizerIds
+                      .filter((id) => id !== access.userId && id !== userId)
+                      .map((id) => (
+                        <option key={id} value={id}>
+                          {directory.nameFor(id)}
+                        </option>
+                      ))}
+                    <option value="claimable">Nobody (claimable)</option>
+                  </Select>
+                </Field>
+              ) : null}
             </FormDialog>
 
             <DeletePersonDialog

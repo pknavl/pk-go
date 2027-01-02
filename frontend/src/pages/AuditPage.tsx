@@ -18,7 +18,7 @@ import { EmptyState, Loaded, PageHeader, RowButton } from "../components/ui";
 import { People } from "../components/People";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
-import { listAudit, listEvents } from "../lib/api";
+import { listAudit, listEvents, listTaskTriggers } from "../lib/api";
 import { formatDateTime } from "../lib/dates";
 import { label } from "../lib/format";
 import { AuditEntryDialog } from "./audit/AuditEntryDialog";
@@ -32,13 +32,15 @@ const entityTypes = [
   "Session",
   "PresenterOnEvent",
   "Proposal",
-  "ProposalIntake"
+  "ProposalIntake",
+  "TaskTrigger"
 ];
 
 export default function AuditPage() {
   const { api } = useSignedIn();
   const directory = useDirectory();
   const events = useResource(() => listEvents(api));
+  const triggers = useResource(() => listTaskTriggers(api));
   const [params, setParams] = useSearchParams();
   const entityType = params.get("entityType") ?? "User";
   const entityId = params.get("entityId") ?? "";
@@ -68,7 +70,12 @@ export default function AuditPage() {
       ? directory.users.map((user) => ({ id: user.userId, name: user.displayName }))
       : draft.entityType === "Event"
         ? (events.data?.events ?? []).map((event) => ({ id: event.eventId, name: event.name }))
-        : null;
+        : draft.entityType === "TaskTrigger"
+          ? (triggers.data?.triggers ?? []).map((entry) => ({
+              id: entry.triggerId,
+              name: entry.title
+            }))
+          : null;
 
   return (
     <>

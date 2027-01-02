@@ -190,6 +190,8 @@ export interface TaskRecord {
     tickable?: boolean;
     revisitable?: boolean;
   };
+  /** Set on a task made by a triggered task. */
+  trigger?: { oneEach?: boolean };
   subjectUserId?: string;
   visibility: "eligible_and_organizers" | "subject_and_organizers";
   nextReminderAt?: string;
@@ -500,7 +502,28 @@ function userAction(action: string) {
     });
 }
 
-export const deactivateUser = userAction("deactivate");
+/** How many open tasks someone would have to hand over if deactivated. */
+export function getUserHandover(input: { baseUrl: string; token: string; userId: string }) {
+  return request<{ ok: true; taskCount: number }>({
+    ...input,
+    path: `/v1/users/${input.userId}/handover`
+  });
+}
+
+export function deactivateUser(input: {
+  baseUrl: string;
+  token: string;
+  userId: string;
+  /** An organizer's user id, or "claimable". Absent with nothing to hand over. */
+  handoverTo?: string;
+}) {
+  return request<{ ok: true; user: UserRecord }>({
+    ...input,
+    path: `/v1/users/${input.userId}/deactivate`,
+    method: "POST",
+    body: { handoverTo: input.handoverTo }
+  });
+}
 export const reactivateUser = userAction("reactivate");
 export const archiveUser = userAction("archive");
 export const unarchiveUser = userAction("unarchive");
@@ -654,6 +677,77 @@ export function listEventTasks(input: {
   return request<{ ok: true; tasks: TaskRecord[] }>({
     ...input,
     path: `/v1/events/${input.eventId}/tasks${input.includeDismissed ? "?includeDismissed=true" : ""}`
+  });
+}
+
+export type TriggerType =
+  | "event_created"
+  | "rehearsal_scheduled"
+  | "before_event"
+  | "before_rehearsal"
+  | "after_event"
+  | "after_rehearsal";
+export type OffsetUnit = "hours" | "days";
+
+export interface TaskTriggerRecord {
+  triggerId: string;
+  title: string;
+  description?: string;
+  when: { type: TriggerType; offset?: { amount: number; unit: OffsetUnit } };
+  due?: { relativeTo: "before" | "after" | "firing"; amount: number; unit: OffsetUnit };
+  audience:
+    | { kind: "claimable" }
+    | { kind: "assigned"; assigneeIds: string[] }
+    | { kind: "presenters" }
+    | { kind: "organizers" };
+  enabled: boolean;
+}
+
+export type TaskTriggerInput = Pick<TaskTriggerRecord, "title" | "when" | "audience"> & {
+  description: string;
+  /** Null for no due date. */
+  due: NonNullable<TaskTriggerRecord["due"]> | null;
+};
+
+export function listTaskTriggers(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; triggers: TaskTriggerRecord[] }>({
+    ...input,
+    path: "/v1/task-triggers"
+  });
+}
+
+export function createTaskTrigger(input: {
+  baseUrl: string;
+  token: string;
+  body: TaskTriggerInput;
+}) {
+  return request<{ ok: true; trigger: TaskTriggerRecord }>({
+    ...input,
+    path: "/v1/task-triggers",
+    method: "POST",
+    body: input.body
+  });
+}
+
+export function patchTaskTrigger(input: {
+  baseUrl: string;
+  token: string;
+  triggerId: string;
+  body: Partial<TaskTriggerInput> & { enabled?: boolean };
+}) {
+  return request<{ ok: true; trigger: TaskTriggerRecord }>({
+    ...input,
+    path: `/v1/task-triggers/${input.triggerId}`,
+    method: "PATCH",
+    body: input.body
+  });
+}
+
+export function deleteTaskTrigger(input: { baseUrl: string; token: string; triggerId: string }) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `/v1/task-triggers/${input.triggerId}`,
+    method: "DELETE"
   });
 }
 

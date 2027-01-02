@@ -33,6 +33,11 @@ export function filterByAudience(tasks: TaskRecord[], audience: TaskAudience): T
     : tasks.filter((task) => forPresenters(task) === (audience === "presenter"));
 }
 
+/** One person's own task, which can't be reassigned or made claimable. */
+export function isPersonal(task: TaskRecord): boolean {
+  return Boolean(task.subjectUserId || task.trigger?.oneEach);
+}
+
 export function isOpen(task: TaskRecord): boolean {
   return task.status !== "completed" && task.status !== "dismissed" && !isExpired(task);
 }

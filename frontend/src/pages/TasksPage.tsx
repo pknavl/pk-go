@@ -9,7 +9,7 @@ import { Select } from "../components/catalyst/select";
 import { Text } from "../components/catalyst/text";
 import { NewTaskDialog } from "../components/NewTaskDialog";
 import { TaskTable } from "../components/TaskTable";
-import { ErrorNotice, Icon, Loaded, PageHeader } from "../components/ui";
+import { ErrorNotice, Icon, Loaded, PageHeader, Tabs } from "../components/ui";
 import { useWorkspace } from "../hooks/useWorkspace";
 import {
   defaultTaskSort,
@@ -19,6 +19,7 @@ import {
   TaskSort,
   TaskSortKey
 } from "../lib/tasks";
+import { taskTabs } from "../lib/triggers";
 
 export default function TasksPage() {
   const { access } = useSignedIn();
@@ -78,6 +79,7 @@ export default function TasksPage() {
           </Button>
         ) : null}
       </PageHeader>
+      {access.isOrganizer ? <Tabs label="Tasks" tabs={taskTabs} current="/tasks" /> : null}
 
       <Loaded resource={workspace}>
         {(data) => {
