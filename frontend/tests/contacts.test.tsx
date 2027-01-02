@@ -1,6 +1,6 @@
 import "./support/mocks";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import apiMock from "./support/apiMock";
 import { grant, renderApp, resetMocks, signInAs } from "./support/render";
 
@@ -77,6 +77,39 @@ describe("contacts", () => {
     await press("Invite to PK GO");
 
     await waitFor(() => expect(apiMock.inviteUser).toHaveBeenCalled());
+  });
+
+  it("links a contact's address, and copies their details", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    onTestFinished(() => void vi.unstubAllGlobals());
+    apiMock.getUser.mockResolvedValue({
+      ok: true,
+      user: {
+        userId: "user-7",
+        displayName: "Robin Returning",
+        email: "robin@example.org",
+        phone: "8285550100",
+        status: "contact"
+      },
+      grants: [],
+      history: []
+    } as never);
+    renderApp("/contacts/user-7");
+
+    expect(await screen.findByRole("link", { name: "robin@example.org" })).toHaveAttribute(
+      "href",
+      "mailto:robin@example.org"
+    );
+    await press("Copy name");
+    await press("Copy email");
+    await press("Copy phone");
+
+    expect(writeText.mock.calls).toEqual([
+      ["Robin Returning"],
+      ["robin@example.org"],
+      ["828-555-0100"]
+    ]);
   });
 
   it("asks for an address when inviting someone who has none", async () => {
