@@ -119,10 +119,7 @@ export function BioEditor({ label, value, onChange }: BioEditorProps) {
         </div>
         <EditorContent editor={editor} className="rich-text p-3 text-sm/6" />
       </div>
-      <Text className="mt-2">
-        Markdown is supported: **bold**, *italic*, [text](https://…), and lists starting with - or
-        1.
-      </Text>
+      <Text className="mt-2">Markdown supported</Text>
       <Text className="mt-4">Preview</Text>
       <div
         className="rich-text rounded-lg bg-zinc-950/2.5 p-3 text-sm/6 dark:bg-white/5"
