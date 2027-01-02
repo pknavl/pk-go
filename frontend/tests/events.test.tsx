@@ -1,5 +1,5 @@
 import "./support/mocks";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import apiMock from "./support/apiMock";
 import { resizeImage } from "../src/lib/images";
@@ -920,7 +920,7 @@ describe("the roster's pictures and invitations", () => {
       { pipelineStatus: "confirmed" },
       { status: "contact", email: "pat@example.org" }
     );
-    fireEvent.click(row.getByRole("button", { name: /not sent an invitation/ }));
+    fireEvent.click(row.getByRole("button", { name: /not invited/ }));
     const asked = await dialog("Invite Pat Presenter?");
     expect(apiMock.invitePresenter).not.toHaveBeenCalled();
     fireEvent.click(asked.getByRole("button", { name: "Send Invitation" }));
@@ -930,7 +930,7 @@ describe("the roster's pictures and invitations", () => {
 
   it("warns of a missing address, which can be saved without sending", async () => {
     const row = await roster({ pipelineStatus: "confirmed" }, { status: "contact" });
-    fireEvent.click(row.getByRole("button", { name: /has no email address/ }));
+    fireEvent.click(row.getByRole("button", { name: /no email address to invite/ }));
     const asked = await dialog("Invite Pat Presenter?");
     fireEvent.change(asked.getByLabelText("Email"), { target: { value: "pat@example.org" } });
     fireEvent.click(asked.getByRole("button", { name: "Save Without Sending" }));
@@ -942,11 +942,32 @@ describe("the roster's pictures and invitations", () => {
     expect(apiMock.invitePresenter).not.toHaveBeenCalled();
   });
 
-  it("does not warn about someone who has been invited", async () => {
+  it("offers to resend to someone invited who has not signed up", async () => {
     const row = await roster(
       { pipelineStatus: "confirmed" },
-      { status: "active", email: "pat@example.org", invitedAt: "2026-01-01T00:00:00.000Z" }
+      { status: "active", email: "pat@example.org", invitedAt: "2026-01-01T12:00:00.000Z" }
     );
-    expect(row.queryByRole("button", { name: /invitation/ })).not.toBeInTheDocument();
+    fireEvent.click(row.getByRole("button", { name: /not signed up/ }));
+    const asked = await dialog("Resend Pat Presenter's invitation?");
+    fireEvent.click(asked.getByRole("button", { name: "Resend Invitation" }));
+    await waitFor(() => expect(apiMock.invitePresenter).toHaveBeenCalledTimes(1));
+  });
+
+  it("opens the invitation from a task's link", async () => {
+    await roster({ pipelineStatus: "confirmed" }, { status: "contact" });
+    cleanup();
+    renderApp("/events/event-1/presenters?invite=presenter-1");
+
+    expect(
+      await screen.findByRole("dialog", { name: "Invite Pat Presenter?" })
+    ).toBeInTheDocument();
+  });
+
+  it("does not warn about someone who has signed up", async () => {
+    const row = await roster(
+      { pipelineStatus: "confirmed" },
+      { status: "active", email: "pat@example.org", authSubject: "sub" }
+    );
+    expect(row.queryByRole("button", { name: /PK GO account/ })).not.toBeInTheDocument();
   });
 });

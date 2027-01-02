@@ -12,6 +12,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import clsx from "clsx";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { useSignedIn } from "../../auth/AuthContext";
 import { BioEditor } from "../../components/BioEditor";
 import { Button } from "../../components/catalyst/button";
@@ -56,7 +57,7 @@ import {
   removePresenter,
   reorderPresenters
 } from "../../lib/api";
-import { hasPassed } from "../../lib/dates";
+import { formatDate, hasPassed } from "../../lib/dates";
 import { historyLine } from "../../lib/history";
 import { byPresentation, presentationIdOf, rosterOrder } from "../../lib/presentations";
 import { isWebUrl, label } from "../../lib/format";
@@ -182,8 +183,9 @@ export default function PresentersTab() {
   const [detailsFor, setDetailsFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
-  /** Who is about to be sent their invitation. */
-  const [inviteFor, setInviteFor] = useState<string | null>(null);
+  /** Who is about to be sent their invitation, as chosen here or by a task's link. */
+  const [chosen, setInviteFor] = useState<string | null>(null);
+  const [search, setSearch] = useSearchParams();
   const ordered = rosterOrder(dashboard.presenters);
   const lineup = ordered.filter((p) => p.pipelineStatus === "confirmed");
   const potential = ordered.filter((p) => ["prospective", "invited"].includes(p.pipelineStatus));
@@ -228,6 +230,29 @@ export default function PresentersTab() {
   const emailOf = (userId: string) => users.find((user) => user.userId === userId)?.email;
   const isDeactivated = (userId: string) =>
     users.find((user) => user.userId === userId)?.status === "deactivated";
+  /** Confirmed for a night still ahead, and has never signed in. */
+  const lacksAccount = (userId: string) => {
+    const user = users.find((entry) => entry.userId === userId);
+    return (
+      invitable &&
+      lineup.some((presenter) => presenter.userId === userId) &&
+      user !== undefined &&
+      !user.authSubject &&
+      user.status !== "deactivated"
+    );
+  };
+  const invitedOn = (userId: string) => {
+    const at = users.find((user) => user.userId === userId)?.invitedAt;
+    return at && formatDate(at);
+  };
+  const asked = chosen ?? search.get("invite");
+  const inviteFor = asked && lacksAccount(asked) ? asked : null;
+  const closeInvitation = () => {
+    setInviteFor(null);
+    if (search.has("invite")) {
+      setSearch({}, { replace: true });
+    }
+  };
 
   const change = (action: () => Promise<string>) =>
     run(async () => {
@@ -315,17 +340,12 @@ export default function PresentersTab() {
     );
     const completed = tasks.filter((task) => task.status === "completed").length;
     const openDetails = () => setDetailsFor(userId);
-    // Confirmed for a night still ahead, with no way in sent to them yet.
-    const uninvited =
-      invitable &&
-      presenter.pipelineStatus === "confirmed" &&
-      user !== undefined &&
-      !user.authSubject &&
-      !user.invitedAt &&
-      user.status !== "deactivated";
-    const warning = user?.email
-      ? "Confirmed, but not sent an invitation to PK GO. Send it"
-      : "Confirmed, but has no email address for an invitation to PK GO. Add one";
+    const uninvited = lacksAccount(userId) && !user?.invitedAt;
+    const warning = !user?.email
+      ? "No PK GO account, and no email address to invite. Add one"
+      : user.invitedAt
+        ? `No PK GO account: invited on ${formatDate(user.invitedAt)}, not signed up. Resend`
+        : "No PK GO account, and not invited. Send the invitation";
 
     return (
       <TableRow
@@ -382,7 +402,7 @@ export default function PresentersTab() {
               <UserAvatar person={user} src={user?.photoUrl} gravatar={user && gravatarFor(user)} />
               <span className="font-medium group-hover:underline">{name}</span>
             </Link>
-            {uninvited ? (
+            {lacksAccount(userId) ? (
               <Tip
                 label={`${warning}: ${name}`}
                 content={`${warning}.`}
@@ -502,9 +522,9 @@ export default function PresentersTab() {
                 {locked ? <Icon icon={faLock} /> : null}
                 <DropdownLabel>Details</DropdownLabel>
               </DropdownItem>
-              {uninvited ? (
+              {lacksAccount(userId) ? (
                 <DropdownItem disabled={busy} onClick={() => setInviteFor(userId)}>
-                  <DropdownLabel>Send Invitation</DropdownLabel>
+                  <DropdownLabel>{uninvited ? "Send Invitation" : "Resend Invite"}</DropdownLabel>
                 </DropdownItem>
               ) : !past &&
                 presenter.pipelineStatus === "confirmed" &&
@@ -713,17 +733,18 @@ export default function PresentersTab() {
           name={nameFor(inviteFor)}
           email={emailOf(inviteFor)}
           busy={busy}
-          onClose={() => setInviteFor(null)}
+          invitedOn={invitedOn(inviteFor)}
+          onClose={closeInvitation}
           onSubmit={(email, send) => {
             const userId = inviteFor;
             void change(async () => {
               if (email) {
                 await changeUserEmail({ ...api, userId, email, sendInvitation: send });
-                setInviteFor(null);
+                closeInvitation();
                 return send ? `Invitation sent to ${email}` : `Email saved: ${nameFor(userId)}`;
               }
               const result = await invitePresenter({ ...api, eventId, userId });
-              setInviteFor(null);
+              closeInvitation();
               return result.invitationSent
                 ? `Presenter invited: ${nameFor(userId)}`
                 : `${nameFor(userId)} already has an account; no email sent`;

@@ -2,6 +2,12 @@ import { conflict, notFound, badRequest, forbidden } from "../../shared/app-erro
 import { makeId } from "../../shared/ids";
 import { nowIso } from "../../shared/time";
 import {
+  inviteDueOffsetDays,
+  inviteTemplateId,
+  syncEventInvitationTasks,
+  syncInvitationTask
+} from "./invitation-tasks";
+import {
   assertEnumValue,
   optionalArrayOfStrings,
   optionalBoolean,
@@ -765,7 +771,8 @@ async function dismissOpenTasks(
 ): Promise<number> {
   let dismissed = 0;
   for (const task of await repository.listTasksForEvent(eventId)) {
-    if (["completed", "dismissed"].includes(task.status)) {
+    // Invitation tasks follow their person, who may be presenting another night too.
+    if (["completed", "dismissed"].includes(task.status) || task.templateId === inviteTemplateId) {
       continue;
     }
 
@@ -785,7 +792,11 @@ async function moveEventDates(
   before: EventRecord,
   after: EventRecord
 ): Promise<void> {
-  const templates = [...eventTaskTemplates(), ...presenterTaskTemplates()];
+  const templates = [
+    ...eventTaskTemplates(),
+    ...presenterTaskTemplates(),
+    { templateId: inviteTemplateId, dueOffsetDays: inviteDueOffsetDays }
+  ];
 
   for (const task of await repository.listTasksForEvent(after.eventId)) {
     const template = templates.find((entry) => entry.templateId === task.templateId);
@@ -886,7 +897,12 @@ async function removeFromRoster(input: {
 
   const grantId = grantIdFor({ kind: "event", eventId, role: "presenter" });
   await repository.deleteGrant(userId, grantId);
-  await dismissEmailTask(repository, context, eventId, userId);
+  await syncInvitationTask({
+    repository,
+    actorUserId: context.actor.userId,
+    userId,
+    presenter: removed
+  });
   // Reopened if they are added again.
   await deactivatePresenterTasks(repository, context, eventId, userId);
   await syncRsvpTasks(repository, context.actor.userId, event);
@@ -1681,70 +1697,9 @@ async function ensurePresenterTasks(
   }
 }
 
-const ADD_EMAIL = "presenter-add-email";
-
-async function findEmailTask(
-  repository: AppRepository,
-  eventId: string,
-  userId: string
-): Promise<TaskRecord | undefined> {
-  const tasks = await repository.listTasksForEvent(eventId);
-  return tasks.find((task) => task.generatorId === `${ADD_EMAIL}:${userId}`);
-}
-
-async function dismissEmailTask(
-  repository: AppRepository,
-  context: AppRequestContext,
-  eventId: string,
-  userId: string
-): Promise<void> {
-  const task = await findEmailTask(repository, eventId, userId);
-  if (!task || ["completed", "dismissed"].includes(task.status)) {
-    return;
-  }
-
-  const updated: TaskRecord = { ...task, status: "dismissed", updatedAt: nowIso() };
-  await repository.saveTask(updated);
-  await buildAudit(repository, context, "Task", task.taskId, "update", task, updated);
-}
-
-/** Asks an organizer for the address that a confirmed presenter's invitation needs. */
-async function requestEmail(
-  repository: AppRepository,
-  context: AppRequestContext,
-  eventId: string,
-  user: User
-): Promise<void> {
-  const existing = await findEmailTask(repository, eventId, user.userId);
-  if (existing && !["completed", "dismissed"].includes(existing.status)) {
-    return;
-  }
-
-  const task: TaskRecord = {
-    taskId: makeId("task"),
-    eventId,
-    title: `Add an email address for ${user.displayName}`,
-    description: "They are confirmed. Once the address is added, their invitation can be sent.",
-    templateId: ADD_EMAIL,
-    actionType: "add_email",
-    generatorId: `${ADD_EMAIL}:${user.userId}`,
-    assigneeIds: [],
-    eligibleRoles: ["organizer"],
-    assignmentMode: "claimable",
-    reminderPolicy: "default",
-    status: "open",
-    visibility: "eligible_and_organizers",
-    createdAt: nowIso(),
-    createdBy: context.actor.userId,
-    updatedAt: nowIso()
-  };
-  await repository.saveTask(task);
-  await buildAudit(repository, context, "Task", task.taskId, "create", undefined, task);
-}
-
 /**
  * Makes a confirmed presenter a user: role, tasks, account and invitation. Without an email
- * address there can be no account, so it is asked for instead.
+ * address there can be no account.
  *
  * Nothing is sent unless asked for. Someone with no account yet who isn't to be sent one is
  * left as they are, so that no job or later edit has anything to send them.
@@ -1781,31 +1736,20 @@ async function onboardPresenter(input: {
     return { user: input.user, presenter, invitationSent: false };
   }
 
-  if (!input.user.email) {
-    await requestEmail(repository, context, eventId, input.user);
-    return { user: input.user, presenter, invitationSent: false };
-  }
-
-  const resolveEmailTask = (subject: User) =>
-    syncActionTasks({
-      repository,
-      actorUserId: context.actor.userId,
-      eventId,
-      type: "add_email",
-      matches: (task) => task.generatorId === `${ADD_EMAIL}:${userId}`,
-      facts: { user: subject }
-    });
-
-  if (!input.sendInvitation && !(await hasAccount(identity, input.user))) {
-    await resolveEmailTask(input.user);
-    return { user: input.user, presenter, invitationSent: false, deferred: true };
+  // The invitation task asks for whatever is missing.
+  if (!input.user.email || (!input.sendInvitation && !(await hasAccount(identity, input.user)))) {
+    return {
+      user: input.user,
+      presenter,
+      invitationSent: false,
+      deferred: Boolean(input.user.email)
+    };
   }
 
   const user = await activateContact(repository, context, input.user);
   await ensurePresenterGrant(repository, context, eventId, userId);
   await ensurePresenterTasks(repository, context, event, presenter);
   await syncRsvpTasks(repository, context.actor.userId, event);
-  await resolveEmailTask(user);
   const grants = await repository.listGrantsForUser(userId);
   const invited =
     input.sendInvitation && input.invite !== false
@@ -1907,6 +1851,26 @@ export function createAppService(
   photos?: ProfilePhotoStore,
   publishRedirects?: PublishRedirects
 ): AppService {
+  const syncInvite = (
+    context: AppRequestContext,
+    userId: string,
+    change: { presenter?: PresenterOnEvent; confirmedNow?: boolean } = {}
+  ) =>
+    syncInvitationTask({
+      repository,
+      notifications,
+      actorUserId: context.actor.userId,
+      userId,
+      ...change
+    });
+  const syncEventInvites = (context: AppRequestContext, eventId: string) =>
+    syncEventInvitationTasks({
+      repository,
+      notifications,
+      actorUserId: context.actor.userId,
+      eventId
+    });
+
   return {
     async getMe(context) {
       return {
@@ -2115,6 +2079,7 @@ export function createAppService(
       if (result.invitationSent) {
         user = await markInvited(repository, user);
       }
+      await syncInvite(context, userId);
 
       await buildAudit(repository, context, "User", user.userId, "invite", user, {
         invitationSent: result.invitationSent,
@@ -2258,7 +2223,10 @@ export function createAppService(
           await repository.deletePresentation(eventId, presentationId);
         }
         for (const task of await repository.listTasksForEvent(eventId)) {
-          if (task.subjectUserId === userId) {
+          if (
+            task.subjectUserId === userId ||
+            task.generatorId === `${inviteTemplateId}:${userId}`
+          ) {
             await repository.deleteTask(task.taskId, eventId);
           } else if (task.assigneeIds.includes(userId)) {
             const assigneeIds = task.assigneeIds.filter((id) => id !== userId);
@@ -2373,6 +2341,12 @@ export function createAppService(
           user: updated,
           onedrive
         });
+      }
+      // Their address and name are in the wording of their invitation task.
+      if (current.email !== updated.email || current.displayName !== updated.displayName) {
+        await syncInvite(context, userId);
+      }
+      if (!current.email && updated.email) {
         return { ok: true, user: await requireUser(repository, userId) };
       }
 
@@ -2542,6 +2516,7 @@ export function createAppService(
       await repository.saveUser(updated);
       await closeConnections?.(userId);
       await buildAudit(repository, context, "User", userId, "deactivate", current, updated);
+      await syncInvite(context, userId);
       return { ok: true, user: updated };
     },
 
@@ -2564,6 +2539,7 @@ export function createAppService(
       await repository.saveUser(updated);
       await buildAudit(repository, context, "User", userId, "reactivate", current, updated);
       await restoreOwnTasks(repository, context, userId);
+      await syncInvite(context, userId);
       return { ok: true, user: updated };
     },
 
@@ -2577,14 +2553,18 @@ export function createAppService(
       if (await hasPresented(repository, userId)) {
         throw conflict("USER_HAS_PRESENTED", "Someone who has presented can't be archived");
       }
-      return { ok: true, user: await setArchived(repository, context, current, true) };
+      const user = await setArchived(repository, context, current, true);
+      await syncInvite(context, userId);
+      return { ok: true, user };
     },
 
     async unarchiveUser(context, userId) {
       requireOrganizer(context);
       const current = await requireUser(repository, userId);
       await requireMayManage(repository, context, userId);
-      return { ok: true, user: await setArchived(repository, context, current, false) };
+      const user = await setArchived(repository, context, current, false);
+      await syncInvite(context, userId);
+      return { ok: true, user };
     },
 
     async listUserComments(context, userId) {
@@ -2915,6 +2895,9 @@ export function createAppService(
       if (updated.status === "cancelled" && current.status !== "cancelled") {
         await dismissOpenTasks(repository, context, eventId);
       }
+      if (updated.date !== current.date || updated.status !== current.status) {
+        await syncEventInvites(context, eventId);
+      }
       if (!isPastEvent(updated)) {
         await syncActionTasks({
           repository,
@@ -2935,6 +2918,7 @@ export function createAppService(
       await buildAudit(repository, context, "Event", eventId, "cancel", current, updated);
 
       const dismissedTaskCount = await dismissOpenTasks(repository, context, eventId);
+      await syncEventInvites(context, eventId);
 
       return { ok: true, event: updated, dismissedTaskCount };
     },
@@ -2945,6 +2929,7 @@ export function createAppService(
       const updated: EventRecord = { ...current, archivedAt: nowIso(), updatedAt: nowIso() };
       await repository.saveEvent(updated);
       await buildAudit(repository, context, "Event", eventId, "archive", current, updated);
+      await syncEventInvites(context, eventId);
       return { ok: true, event: updated };
     },
 
@@ -3318,6 +3303,10 @@ export function createAppService(
         }
       }
 
+      await syncInvite(context, user.userId, {
+        presenter,
+        confirmedNow: pipelineStatus === "confirmed"
+      });
       return { ok: true, presenter, user };
     },
 
@@ -3435,9 +3424,6 @@ export function createAppService(
           onedrive
         }));
       } else {
-        if (nextStatus !== "confirmed") {
-          await dismissEmailTask(repository, context, eventId, userId);
-        }
         if (identity) {
           await identity.syncUser(user, await repository.listGrantsForUser(userId));
         }
@@ -3464,6 +3450,12 @@ export function createAppService(
       }
       if (confirmedTransition && !deferred) {
         await restorePresenterTasks(repository, context, eventId, userId);
+      }
+      if (nextStatus !== current.pipelineStatus) {
+        await syncInvite(context, userId, {
+          presenter: updated,
+          confirmedNow: confirmedTransition
+        });
       }
 
       const rsvpSessionIds = changedSessionIds(current.rsvpBySession, updated.rsvpBySession);
@@ -3665,6 +3657,7 @@ export function createAppService(
         invite: false,
         onedrive
       });
+      await syncInvite(context, userId);
       await buildAudit(
         repository,
         context,

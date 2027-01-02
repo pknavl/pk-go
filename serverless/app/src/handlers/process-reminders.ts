@@ -1,4 +1,5 @@
 import { releaseExpiredOrganizers } from "../features/app/handover";
+import { refreshInvitationTasks } from "../features/app/invitation-tasks";
 import { requestMailingListChoices } from "../features/app/mailing-lists";
 import { requestVideoDetails } from "../features/app/presentations";
 import { clearPotentialPresenters } from "../features/app/service";
@@ -21,6 +22,9 @@ export async function processRemindersHandler() {
   });
   await clearPotentialPresenters(repository).catch((error) => {
     console.error("Could not clear unconfirmed presenters from past nights", error);
+  });
+  await refreshInvitationTasks(repository, notificationService).catch((error) => {
+    console.error("Could not refresh invitation tasks", error);
   });
   await refreshRsvpTasks(repository);
   await requestMailingListChoices(repository);

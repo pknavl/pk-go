@@ -9,6 +9,7 @@ import { isEmail } from "../../lib/contact";
 export function InvitationDialog({
   name,
   email,
+  invitedOn,
   busy,
   onClose,
   onSubmit
@@ -16,6 +17,8 @@ export function InvitationDialog({
   name: string;
   /** Absent when there is none on record yet. */
   email?: string;
+  /** When they were last sent one, if they were. */
+  invitedOn?: string;
   busy: boolean;
   onClose: () => void;
   /** With the new address, if one was typed here. */
@@ -29,12 +32,15 @@ export function InvitationDialog({
       <FormDialog
         open
         onClose={onClose}
-        title={`Invite ${name}?`}
-        submitLabel="Send Invitation"
+        title={invitedOn ? `Resend ${name}'s invitation?` : `Invite ${name}?`}
+        submitLabel={invitedOn ? "Resend Invitation" : "Send Invitation"}
         busy={busy}
         onSubmit={() => onSubmit(undefined, true)}
       >
-        <Text>An invitation to PK GO will be emailed to {email}.</Text>
+        <Text>
+          {invitedOn ? `They were invited on ${invitedOn} and haven't signed up. ` : null}
+          An invitation to PK GO will be emailed to {email}.
+        </Text>
       </FormDialog>
     );
   }
