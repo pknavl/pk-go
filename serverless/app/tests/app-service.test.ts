@@ -472,6 +472,11 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     async listAudit(entityType, entityId) {
       return [...(state.audits.get(`${entityType}:${entityId}`) ?? [])];
     },
+    async listRecentAudit(limit) {
+      const entries = [...state.audits.values()].flat();
+      entries.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      return { entries: entries.slice(0, limit) };
+    },
     async saveAudit(entry) {
       const key = `${entry.entityType}:${entry.entityId}`;
       state.audits.set(key, [...(state.audits.get(key) ?? []), entry]);

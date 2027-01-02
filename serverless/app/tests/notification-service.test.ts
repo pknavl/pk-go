@@ -285,6 +285,9 @@ function createRepository(state: State): AppRepository {
     async listAudit() {
       return [] as AuditEntry[];
     },
+    async listRecentAudit() {
+      return { entries: [] };
+    },
     async saveAudit() {}
   };
 }

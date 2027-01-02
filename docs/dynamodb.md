@@ -40,7 +40,10 @@ Other records kept alongside:
 | `USER#id` | `CONNECTION#connectionId` | their open WebSocket connections |
 | `PROPOSAL_HISTORY#id` | `timestamp#id` | a proposal's changes of status and handler |
 
-Three indexes, each with all attributes:
+The audit table files entries under the record changed (`AUDIT#type#id`, `timestamp#id`). Its one
+index, `ByMonth` (`auditMonth`, `timestamp`), lists the latest changes to anything.
+
+The app table has three indexes, each with all attributes:
 
 | Index | Keys | Holds |
 |---|---|---|

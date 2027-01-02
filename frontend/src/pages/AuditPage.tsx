@@ -16,9 +16,16 @@ import {
 } from "../components/catalyst/table";
 import { EmptyState, Loaded, PageHeader, RowButton } from "../components/ui";
 import { People } from "../components/People";
+import { useToast } from "../components/toast";
 import { useDirectory } from "../hooks/useDirectory";
 import { useResource } from "../hooks/useResource";
-import { listAudit, listEvents, listTaskTriggers } from "../lib/api";
+import {
+  listAudit,
+  listEvents,
+  listRecentAudit,
+  listTaskTriggers,
+  type AuditEntry
+} from "../lib/api";
 import { formatDateTime } from "../lib/dates";
 import { label } from "../lib/format";
 import { AuditEntryDialog } from "./audit/AuditEntryDialog";
@@ -33,8 +40,17 @@ const entityTypes = [
   "PresenterOnEvent",
   "Proposal",
   "ProposalIntake",
-  "TaskTrigger"
+  "TaskTrigger",
+  "Venue",
+  "Expense"
 ];
+
+/** What a record was called when it changed, for those that had a name. */
+function nameIn(entry: AuditEntry): string | undefined {
+  const record = (entry.after ?? entry.before) as Record<string, unknown> | undefined;
+  const name = record?.displayName ?? record?.name ?? record?.title ?? record?.merchant;
+  return typeof name === "string" ? name : undefined;
+}
 
 export default function AuditPage() {
   const { api } = useSignedIn();
@@ -42,20 +58,44 @@ export default function AuditPage() {
   const events = useResource(() => listEvents(api));
   const triggers = useResource(() => listTaskTriggers(api));
   const [params, setParams] = useSearchParams();
-  const entityType = params.get("entityType") ?? "User";
+  const entityType = params.get("entityType") ?? "";
   const entityId = params.get("entityId") ?? "";
   const [draft, setDraft] = useState({ entityType, entityId });
   useEffect(() => setDraft({ entityType, entityId }), [entityType, entityId]);
 
+  // Without a record chosen, the latest changes to anything.
   const entries = useResource(
-    async () =>
-      entityId
-        ? (await listAudit({ ...api, entityType, entityId })).entries.sort((a, b) =>
-            b.timestamp.localeCompare(a.timestamp)
-          )
-        : undefined,
-    `${entityType}/${entityId}`
+    async (): Promise<{ entries: AuditEntry[]; next?: string }> => {
+      if (!entityId) {
+        return listRecentAudit(api);
+      }
+      const held = (await listAudit({ ...api, entityType, entityId })).entries;
+      return { entries: held.sort((a, b) => b.timestamp.localeCompare(a.timestamp)) };
+    },
+    entityId ? `${entityType}/${entityId}` : ""
   );
+  /** Pages asked for after the first, which belong to that first page only. */
+  const [older, setOlder] = useState<{
+    of: unknown;
+    entries: AuditEntry[];
+    next?: string;
+  }>();
+  const more = older && older.of === entries.data ? older : undefined;
+  const shown = [...(entries.data?.entries ?? []), ...(more?.entries ?? [])];
+  const next = more ? more.next : entries.data?.next;
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const toast = useToast();
+  const showOlder = async () => {
+    const of = entries.data;
+    setLoadingOlder(true);
+    try {
+      const page = await listRecentAudit({ ...api, after: next });
+      setOlder({ of, entries: [...(more?.entries ?? []), ...page.entries], next: page.next });
+    } catch (error) {
+      toast.error(error);
+    }
+    setLoadingOlder(false);
+  };
   /** The entry open in full, by its place in the list. */
   const [viewing, setViewing] = useState<number | null>(null);
   useEffect(() => setViewing(null), [entityType, entityId]);
@@ -95,91 +135,123 @@ export default function AuditPage() {
           <Label>Entity type</Label>
           <Select
             value={draft.entityType}
-            onChange={(e) => setDraft({ entityType: e.target.value, entityId: "" })}
+            onChange={(e) => {
+              setDraft({ entityType: e.target.value, entityId: "" });
+              if (!e.target.value) {
+                setParams({});
+              }
+            }}
           >
-            {entityTypes.map((type) => (
+            <option value="">All records</option>
+            {(!draft.entityType || entityTypes.includes(draft.entityType)
+              ? entityTypes
+              : [...entityTypes, draft.entityType]
+            ).map((type) => (
               <option key={type} value={type}>
                 {type}
               </option>
             ))}
           </Select>
         </Field>
-        <Field className="w-full max-w-sm">
-          <Label>{choices ? draft.entityType : "Entity ID"}</Label>
-          {choices ? (
-            <Select
-              value={draft.entityId}
-              onChange={(e) => setDraft({ ...draft, entityId: e.target.value })}
-            >
-              <option value="">Select…</option>
-              {choices.map((choice) => (
-                <option key={choice.id} value={choice.id}>
-                  {choice.name}
-                </option>
-              ))}
-            </Select>
-          ) : (
-            <Input
-              value={draft.entityId}
-              onChange={(e) => setDraft({ ...draft, entityId: e.target.value })}
-            />
-          )}
-        </Field>
-        <Button type="submit" disabled={!draft.entityId}>
-          Load Audit
-        </Button>
+        {draft.entityType ? (
+          <>
+            <Field className="w-full max-w-sm">
+              <Label>{choices ? draft.entityType : "Entity ID"}</Label>
+              {choices ? (
+                <Select
+                  value={draft.entityId}
+                  onChange={(e) => setDraft({ ...draft, entityId: e.target.value })}
+                >
+                  <option value="">Select…</option>
+                  {choices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <Input
+                  value={draft.entityId}
+                  onChange={(e) => setDraft({ ...draft, entityId: e.target.value })}
+                />
+              )}
+            </Field>
+            <Button type="submit" disabled={!draft.entityId}>
+              Load Audit
+            </Button>
+          </>
+        ) : null}
       </form>
 
-      {!entityId ? (
-        <EmptyState icon={faClockRotateLeft}>Choose a record to see its history.</EmptyState>
-      ) : (
-        <Loaded resource={entries}>
-          {(list) =>
-            !list || list.length === 0 ? (
-              <EmptyState icon={faClockRotateLeft}>No history for this record.</EmptyState>
-            ) : (
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableHeader>When</TableHeader>
-                    <TableHeader>Action</TableHeader>
-                    <TableHeader>Actor</TableHeader>
-                    <TableHeader>Changes</TableHeader>
-                    <TableHeader>
-                      <span className="sr-only">Actions</span>
-                    </TableHeader>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {list.map((entry, index) => (
-                    <TableRow key={entry.auditId}>
-                      <TableCell>{formatDateTime(entry.timestamp)}</TableCell>
-                      <TableCell>{label(entry.action.replaceAll("-", " "))}</TableCell>
-                      <TableCell>
-                        <People userIds={[entry.actorUserId]} users={directory.users} />
-                      </TableCell>
+      <Loaded resource={entries}>
+        {() =>
+          shown.length === 0 ? (
+            <EmptyState icon={faClockRotateLeft}>
+              {entityId ? "No history for this record." : "No changes in the last 60 days."}
+            </EmptyState>
+          ) : (
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableHeader>When</TableHeader>
+                  {entityId ? null : <TableHeader>Record</TableHeader>}
+                  <TableHeader>Action</TableHeader>
+                  <TableHeader>Actor</TableHeader>
+                  <TableHeader>Changes</TableHeader>
+                  <TableHeader>
+                    <span className="sr-only">Actions</span>
+                  </TableHeader>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {shown.map((entry, index) => (
+                  <TableRow key={entry.auditId}>
+                    <TableCell>{formatDateTime(entry.timestamp)}</TableCell>
+                    {entityId ? null : (
                       <TableCell className="whitespace-normal">
-                        <AuditSummary entry={entry} names={names} />
-                      </TableCell>
-                      <TableCell className="text-right">
                         <RowButton
-                          aria-label={`Details of ${entry.action}, ${formatDateTime(entry.timestamp)}`}
-                          onClick={() => setViewing(index)}
+                          onClick={() =>
+                            setParams({
+                              entityType: entry.entityType,
+                              entityId: entry.entityId
+                            })
+                          }
                         >
-                          Details
+                          {label(entry.entityType)}:{" "}
+                          {names.get(entry.entityId) ?? nameIn(entry) ?? entry.entityId}
                         </RowButton>
                       </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )
-          }
-        </Loaded>
-      )}
-      {viewing !== null && entries.data?.[viewing] ? (
+                    )}
+                    <TableCell>{label(entry.action.replaceAll("-", " "))}</TableCell>
+                    <TableCell>
+                      <People userIds={[entry.actorUserId]} users={directory.users} />
+                    </TableCell>
+                    <TableCell className="whitespace-normal">
+                      <AuditSummary entry={entry} names={names} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <RowButton
+                        aria-label={`Details of ${entry.action}, ${formatDateTime(entry.timestamp)}`}
+                        onClick={() => setViewing(index)}
+                      >
+                        Details
+                      </RowButton>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )
+        }
+      </Loaded>
+      {next ? (
+        <Button outline className="mt-4" disabled={loadingOlder} onClick={() => void showOlder()}>
+          Show older changes
+        </Button>
+      ) : null}
+      {viewing !== null && shown[viewing] ? (
         <AuditEntryDialog
-          entries={entries.data}
+          entries={shown}
           index={viewing}
           names={names}
           onMove={setViewing}

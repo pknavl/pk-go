@@ -65,6 +65,7 @@ provider:
             - dynamodb:Query
           Resource:
             - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.AuditTableName}
+            - arn:aws:dynamodb:${self:provider.region}:${aws:accountId}:table/${cf:${self:custom.infraServiceName}-${self:provider.stage}.AuditTableName}/index/*
         - Effect: Allow
           Action:
             - cloudfront-keyvaluestore:DescribeKeyValueStore

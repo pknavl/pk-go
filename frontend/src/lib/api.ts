@@ -655,6 +655,14 @@ export function patchSession(input: {
   });
 }
 
+export function listRecentAudit(input: { baseUrl: string; token: string; after?: string }) {
+  return request<{ ok: true; entries: AuditEntry[]; next?: string }>({
+    baseUrl: input.baseUrl,
+    token: input.token,
+    path: input.after ? `/v1/audit?${new URLSearchParams({ after: input.after })}` : "/v1/audit"
+  });
+}
+
 export function listAudit(input: {
   baseUrl: string;
   token: string;
