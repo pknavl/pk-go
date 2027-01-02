@@ -11,7 +11,7 @@ import {
 import { FontAwesomeIcon, FontAwesomeIconProps } from "@fortawesome/react-fontawesome";
 import * as Headless from "@headlessui/react";
 import clsx from "clsx";
-import { ComponentProps, ReactNode, useId } from "react";
+import { ComponentProps, ReactNode, useId, useState } from "react";
 import type { Resource } from "../hooks/useResource";
 import { label } from "../lib/format";
 import { Badge } from "./catalyst/badge";
@@ -226,6 +226,15 @@ export function InfoDialog({
   );
 }
 
+/** Says that a dialog opened with what had been typed in it before. */
+function RestoredNotice({ draft }: { draft: { dirty: boolean } }) {
+  // Judged as the dialog opens, so that typing now doesn't count.
+  const [restored] = useState(draft.dirty);
+  return restored && draft.dirty ? (
+    <Text role="status">Restored what you typed before. Cancel discards it.</Text>
+  ) : null;
+}
+
 /** A popup that asks for something: to fill in a form, or to confirm an action. */
 export function FormDialog({
   open,
@@ -248,7 +257,7 @@ export function FormDialog({
   size?: DialogSize;
   busy: boolean;
   onSubmit: () => void;
-  /** What has been typed here, which closing keeps. */
+  /** What has been typed here. Cancel throws it away; other ways of closing keep it. */
   draft?: ComponentProps<typeof DraftNotice>["draft"];
   /** What its fields are called. */
   labels?: Record<string, string>;
@@ -267,10 +276,17 @@ export function FormDialog({
         <DialogTitle>{title}</DialogTitle>
         <DialogBody className="space-y-6">
           {children}
-          {draft ? <DraftNotice draft={draft} labels={labels} discard /> : null}
+          {draft ? <RestoredNotice draft={draft} /> : null}
+          {draft ? <DraftNotice draft={draft} labels={labels} /> : null}
         </DialogBody>
         <DialogActions>
-          <Button plain onClick={onClose}>
+          <Button
+            plain
+            onClick={() => {
+              draft?.discard();
+              onClose();
+            }}
+          >
             {cancelLabel}
           </Button>
           <Button type="submit" disabled={busy}>

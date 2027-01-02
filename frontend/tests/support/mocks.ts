@@ -8,7 +8,8 @@ vi.mock("../../src/lib/config", () => ({
     appWsUrl: "",
     userPoolId: "pool",
     appClientId: "client",
-    region: "us-east-2"
+    region: "us-east-2",
+    websiteUrl: "https://www.example.org"
   })
 }));
 vi.mock("../../src/lib/auth", async () => (await import("./authMock")).default);

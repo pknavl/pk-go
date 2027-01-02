@@ -66,4 +66,16 @@ describe("a past event", () => {
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(screen.getByLabelText("Ticket URL")).toHaveValue("");
   });
+
+  it("offers a presenter's main profile while locked, but not their event profile", async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Profiles of Pat Presenter" }));
+
+    expect(await screen.findByRole("menuitem", { name: "Main profile" })).not.toHaveAttribute(
+      "aria-disabled"
+    );
+    expect(screen.getByRole("menuitem", { name: "Event profile" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+  });
 });

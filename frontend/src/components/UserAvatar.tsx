@@ -6,13 +6,18 @@ import { useGravatar } from "../hooks/useGravatar";
 import type { UserRecord } from "../lib/api";
 import { accentFor, useScheme } from "../lib/appearance";
 import { isWebUrl } from "../lib/format";
+import { splitDisplayName } from "../lib/names";
 import { Avatar } from "./catalyst/avatar";
 
 type Person = Pick<UserRecord, "userId" | "displayName" | "firstName" | "lastName" | "appearance">;
 
-/** First and last initials, or the display name's until both names are known. */
+/** First and last initials, or the display name's where it isn't plainly two names. */
 function initialsOf({ firstName, lastName, displayName }: Person) {
-  const names = firstName?.trim() && lastName?.trim() ? [firstName, lastName] : [displayName];
+  const typed = firstName?.trim() && lastName?.trim() ? { firstName, lastName } : undefined;
+  // One name somebody did give is not second-guessed.
+  const read = firstName?.trim() || lastName?.trim() ? undefined : splitDisplayName(displayName);
+  const full = typed ?? read;
+  const names = full ? [full.firstName, full.lastName] : [displayName];
   return names.map((name) => [...name.trim()][0]?.toUpperCase() ?? "").join("");
 }
 

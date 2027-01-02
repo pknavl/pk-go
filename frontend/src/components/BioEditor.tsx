@@ -34,9 +34,11 @@ interface BioEditorProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** Read only, as a disabled fieldset does not reach an editable box. */
+  disabled?: boolean;
 }
 
-export function BioEditor({ label, value, onChange }: BioEditorProps) {
+export function BioEditor({ label, value, onChange, disabled = false }: BioEditorProps) {
   const [href, setHref] = useState<string | null>(null);
   const pasteMarkdown = useRef<(text: string) => void>(undefined);
   const editor = useEditor({
@@ -47,6 +49,9 @@ export function BioEditor({ label, value, onChange }: BioEditorProps) {
         code: false,
         codeBlock: false,
         horizontalRule: false,
+        // Not among the tags shown or stored.
+        strike: false,
+        underline: false,
         link: false
       }),
       Markdown,
@@ -82,6 +87,10 @@ export function BioEditor({ label, value, onChange }: BioEditorProps) {
       editor.commands.setContent(value, { emitUpdate: false });
     }
   }, [editor, value]);
+
+  useEffect(() => {
+    editor?.setEditable(!disabled, false);
+  }, [editor, disabled]);
 
   pasteMarkdown.current = (text) =>
     editor?.commands.insertContent(text, { contentType: "markdown" });

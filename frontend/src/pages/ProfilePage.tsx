@@ -6,7 +6,11 @@ import { useAuth, useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../components/catalyst/checkbox";
 import { ErrorMessage, Field, FieldGroup, Label } from "../components/catalyst/fieldset";
+import { Subheading } from "../components/catalyst/heading";
 import { Input } from "../components/catalyst/input";
+import { PhotoChoices } from "../components/PhotoChoices";
+import { useResource } from "../hooks/useResource";
+import { splitDisplayName } from "../lib/names";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { PhotoEditor } from "../components/PhotoEditor";
 import type { Crop } from "../lib/crop";
@@ -18,7 +22,7 @@ import { useAction } from "../hooks/useAction";
 import { useDraft } from "../hooks/useDraft";
 import { DraftNotice } from "../components/DraftNotice";
 import { useGravatar } from "../hooks/useGravatar";
-import { checkMyEmail, patchMe, syncMyEmail } from "../lib/api";
+import { checkMyEmail, getUser, patchMe, syncMyEmail } from "../lib/api";
 import { confirmEmailChange, refreshSession, startEmailChange } from "../lib/auth";
 import { formatPhone, isEmail } from "../lib/contact";
 import { uploadProfilePhoto } from "../lib/uploads";
@@ -38,9 +42,12 @@ export default function ProfilePage() {
     }
   };
 
+  // Filled in from a display name that is plainly two names, until they have given their own.
+  const read =
+    me.user.firstName || me.user.lastName ? undefined : splitDisplayName(me.user.displayName);
   const draft = useDraft("profile", {
-    firstName: me.user.firstName ?? "",
-    lastName: me.user.lastName ?? "",
+    firstName: me.user.firstName ?? read?.firstName ?? "",
+    lastName: me.user.lastName ?? read?.lastName ?? "",
     displayName: me.user.displayName,
     email: me.user.email ?? "",
     pronouns: me.user.pronouns ?? "",
@@ -81,8 +88,9 @@ export default function ProfilePage() {
   // Spaces around a value and the way a phone number is typed aren't edits.
   const dirty =
     emailChanged ||
-    form.firstName.trim() !== (me.user.firstName ?? "") ||
-    form.lastName.trim() !== (me.user.lastName ?? "") ||
+    // Names filled in for them are no edit of theirs; they are saved along with one.
+    form.firstName.trim() !== (me.user.firstName ?? read?.firstName ?? "") ||
+    form.lastName.trim() !== (me.user.lastName ?? read?.lastName ?? "") ||
     form.displayName.trim() !== me.user.displayName ||
     formatPhone(form.phone.trim()) !== formatPhone(me.user.phone ?? "") ||
     form.pronouns.trim() !== (me.user.pronouns ?? "") ||
@@ -167,6 +175,19 @@ export default function ProfilePage() {
     }
   }
 
+  // Their earlier photos, and those used for them at events.
+  const held = useResource(() => getUser({ ...api, userId: me.user.userId }), "", {
+    live: ["users", "presenters"]
+  });
+  const others = held.data?.photos ?? [];
+
+  const usePhoto = (photoUrl: string) =>
+    void run(async () => {
+      await patchMe({ ...api, body: { photoUrl } });
+      await Promise.all([refreshMe(), held.reload()]);
+      return "Photo saved";
+    });
+
   /** Opens the whole of the current photo again. */
   const editCrop = () =>
     void run(async () => {
@@ -189,7 +210,7 @@ export default function ProfilePage() {
           : await uploadProfilePhoto({ ...api, photo: original, original: true });
       const photoUrl = await uploadProfilePhoto({ ...api, photo });
       await patchMe({ ...api, body: { photoUrl, photoOriginalUrl, photoCrop } });
-      await refreshMe();
+      await Promise.all([refreshMe(), held.reload()]);
       setEditing(null);
       return "Photo saved";
     });
@@ -197,14 +218,14 @@ export default function ProfilePage() {
   const removePhoto = () =>
     void run(async () => {
       await patchMe({ ...api, body: { photoUrl: "" } });
-      await refreshMe();
+      await Promise.all([refreshMe(), held.reload()]);
       return "Photo removed";
     });
 
   const chooseGravatar = () =>
     void run(async () => {
       await patchMe({ ...api, body: { useGravatar: true } });
-      await refreshMe();
+      await Promise.all([refreshMe(), held.reload()]);
       return "Now using your Gravatar";
     });
 
@@ -265,6 +286,12 @@ export default function ProfilePage() {
               }}
             />
           </div>
+          {others.length > 0 ? (
+            <div className="mt-4">
+              <Subheading>Earlier photos</Subheading>
+              <PhotoChoices photos={others} disabled={busy} onChoose={usePhoto} />
+            </div>
+          ) : null}
         </Panel>
 
         <Panel title="Details">

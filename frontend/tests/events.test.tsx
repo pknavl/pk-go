@@ -67,7 +67,7 @@ describe("event management", () => {
     const form = await dialog("New event");
     type(form, "Volume number", "3");
 
-    expect(form.getByLabelText("Slug")).toHaveValue("pkn-v03");
+    expect(form.getByLabelText("Slug")).toHaveValue("v03");
     expect(form.getByLabelText("Name")).toHaveValue("PechaKucha Night Asheville vol 3");
     expect(form.queryByRole("checkbox")).not.toBeInTheDocument();
 
@@ -77,7 +77,7 @@ describe("event management", () => {
     expect(form.getByLabelText("Name")).toHaveValue("PechaKucha Night Asheville vol 4");
   });
 
-  it("hides past events until asked, and sorts by a column", async () => {
+  it("shows past events unless asked not to, and sorts by a column", async () => {
     const { events } = await apiMock.listEvents();
     apiMock.listEvents.mockResolvedValue({
       ok: true,
@@ -87,15 +87,26 @@ describe("event management", () => {
       ]
     });
     renderApp("/events");
-    await screen.findAllByRole("link", { name: "Alpha Night" });
-    expect(screen.queryByText("PechaKucha Night Vol. 42")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("checkbox", { name: "Include past events" }));
+    await screen.findAllByRole("link", { name: "PechaKucha Night Vol. 42" });
     const names = () =>
       screen
         .getAllByRole("row")
         .slice(1)
         .map((row) => row.querySelector("td")!.textContent);
+
+    const hide = screen.getByRole("checkbox", { name: "Hide past events" });
+    expect(hide).not.toBeChecked();
+    fireEvent.click(hide);
+    expect(names()).toEqual(["Alpha Night"]);
+    await waitFor(() =>
+      expect(apiMock.patchMe).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { appearance: { hidePastEvents: true } } })
+      )
+    );
+    // Shown again, for what follows.
+    await waitFor(() => expect(hide).toBeEnabled());
+    fireEvent.click(hide);
+    await waitFor(() => expect(hide).toBeEnabled());
     expect(names()).toEqual(["Alpha Night", "PechaKucha Night Vol. 42"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Name" }));
@@ -108,7 +119,7 @@ describe("event management", () => {
   });
 
   it("explains what a slug is", async () => {
-    renderApp("/events?past=1");
+    renderApp("/events");
     fireEvent.focus(await screen.findByRole("button", { name: "What is a slug?" }));
     expect(screen.getByText(/web address of the event's page/)).toBeInTheDocument();
   });
@@ -302,7 +313,7 @@ describe("event management", () => {
   });
 
   it("opens an event from the list and switches sections", async () => {
-    renderApp("/events?past=1");
+    renderApp("/events");
     // Catalyst puts the row's link in every cell; only the first is in the tab order.
     const links = await screen.findAllByRole("link", { name: "PechaKucha Night Vol. 42" });
     fireEvent.click(links[0]!);
@@ -517,7 +528,12 @@ describe("event management", () => {
 
   it("opens details from a presenter's name, to add and remove organizer contacts", async () => {
     await openTab("/presenters");
-    fireEvent.click(screen.getByRole("button", { name: "Details for Pat Presenter" }));
+    fireEvent.click(screen.getByRole("button", { name: "Profiles of Pat Presenter" }));
+    expect(await screen.findByRole("menuitem", { name: "Main profile" })).toHaveAttribute(
+      "href",
+      "/users/presenter-1"
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Event profile" }));
     const form = await dialog(/Presenter details/);
     fireEvent.click(form.getByRole("button", { name: "Remove Alex Organizer" }));
     fireEvent.click(form.getByRole("button", { name: "Add organizer contact" }));
@@ -684,28 +700,100 @@ describe("event management", () => {
     );
   });
 
-  it("saves and publishes the event program", async () => {
-    await openTab("/program");
-    fireEvent.change(screen.getByLabelText("Public Description"), {
-      target: { value: "Nine speakers, one night" }
+  /** Types into the formatted text box, as pasting does. */
+  const describeAs = (text: string) =>
+    fireEvent.paste(screen.getByRole("textbox", { name: "Public Description" }), {
+      clipboardData: { types: ["text/plain"], getData: () => text }
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save Program Details" }));
+
+  it("saves and publishes in one go while there are unsaved edits", async () => {
+    await openTab("/program");
+    await screen.findByRole("textbox", { name: "Public Description" });
+    expect(screen.getByRole("button", { name: "Publish Program" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /View public program/ })).not.toBeInTheDocument();
+    describeAs("**Nine** speakers, one night");
+    fireEvent.click(await screen.findByRole("button", { name: "Save and Publish" }));
+
     await waitFor(() =>
       expect(apiMock.patchEvent).toHaveBeenCalledWith(
         expect.objectContaining({
-          body: expect.objectContaining({ publicDescription: "Nine speakers, one night" })
+          body: {
+            publicDescription: "<p><strong>Nine</strong> speakers, one night</p>",
+            programPublished: true
+          }
         })
       )
     );
+    expect(apiMock.patchEvent).toHaveBeenCalledTimes(1);
+  });
 
-    const publish = screen.getByRole("button", { name: "Publish Program" });
-    await waitFor(() => expect(publish).toBeEnabled());
-    fireEvent.click(publish);
+  it("keeps the typing when saving and publishing fails", async () => {
+    apiMock.patchEvent.mockRejectedValueOnce(new Error("Not saved"));
+    await openTab("/program");
+    await screen.findByRole("textbox", { name: "Public Description" });
+    describeAs("Nine speakers");
+    fireEvent.click(await screen.findByRole("button", { name: "Save and Publish" }));
+
+    expect(await screen.findByText("Not saved")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save and Publish" })).toBeInTheDocument();
+    expect(apiMock.patchEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("unpublishes without saving what has been typed, and links to a published program", async () => {
+    const loaded = await apiMock.getEventDashboard();
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...loaded,
+      dashboard: {
+        ...loaded.dashboard,
+        event: { ...loaded.dashboard.event, programPublishedAt: "2026-08-01T00:00:00.000Z" }
+      }
+    } as never);
+    await openTab("/program");
+    await screen.findByRole("textbox", { name: "Public Description" });
+    expect(screen.getByRole("link", { name: /View public program/ })).toHaveAttribute(
+      "href",
+      "https://www.example.org/events/v42"
+    );
+    expect(screen.getByText(/Saving updates the public page/)).toBeInTheDocument();
+    describeAs("Nine speakers");
+    await screen.findByRole("button", { name: "Discard changes" });
+    fireEvent.click(screen.getByRole("button", { name: "Unpublish Program" }));
+
     await waitFor(() =>
       expect(apiMock.patchEvent).toHaveBeenCalledWith(
-        expect.objectContaining({ body: { programPublished: true } })
+        expect.objectContaining({ body: { programPublished: false } })
       )
     );
+    expect(screen.getByRole("textbox", { name: "Public Description" })).toHaveTextContent(
+      "Nine speakers"
+    );
+    expect(screen.getByRole("button", { name: "Save and Update Public Page" })).toBeEnabled();
+  });
+
+  it("drops a dialog's draft on Cancel, and keeps it on Escape", async () => {
+    renderApp("/events");
+    const open = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "New event" }));
+      return dialog("New event");
+    };
+    const closed = () =>
+      waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    let form = await open();
+    expect(form.queryByRole("button", { name: "Discard draft" })).not.toBeInTheDocument();
+    type(form, "Slug", "kept");
+    expect(form.queryByText(/Restored/)).not.toBeInTheDocument();
+    fireEvent.keyDown(form.getByLabelText("Slug"), { key: "Escape" });
+    await closed();
+
+    form = await open();
+    expect(form.getByLabelText("Slug")).toHaveValue("kept");
+    expect(form.getByText(/Restored what you typed before/)).toBeInTheDocument();
+    fireEvent.click(form.getByRole("button", { name: "Cancel" }));
+    await closed();
+
+    form = await open();
+    expect(form.getByLabelText("Slug")).toHaveValue("");
   });
 
   it("shows a load failure with a way to retry", async () => {
@@ -715,5 +803,42 @@ describe("event management", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Dashboard unavailable");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await heading("PechaKucha Night Vol. 42")).toBeInTheDocument();
+  });
+});
+
+describe("a presenter's event profile", () => {
+  beforeEach(async () => {
+    resetMocks();
+    await signInAs([grant("organizer")]);
+  });
+
+  it("changes their bio and photo for that event", async () => {
+    apiMock.getUser.mockResolvedValue({
+      ok: true,
+      user: { userId: "presenter-1", displayName: "Pat Presenter" },
+      grants: [],
+      history: [],
+      photos: ["https://uploads.example.org/then.jpg"]
+    } as never);
+    await openTab("/presenters");
+    fireEvent.click(screen.getByRole("button", { name: "Profiles of Pat Presenter" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Event profile" }));
+    const form = await dialog(/Presenter details/);
+    fireEvent.click(await form.findByRole("button", { name: "Use earlier photo 1" }));
+    fireEvent.paste(form.getByRole("textbox", { name: /Bio for this event/ }), {
+      clipboardData: { types: ["text/plain"], getData: () => "Draws maps." }
+    });
+    fireEvent.click(form.getByRole("button", { name: "Save Details" }));
+
+    await waitFor(() =>
+      expect(apiMock.patchPresenter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({
+            bio: "<p>Draws maps.</p>",
+            headshotUrl: "https://uploads.example.org/then.jpg"
+          })
+        })
+      )
+    );
   });
 });

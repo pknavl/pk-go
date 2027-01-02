@@ -168,8 +168,12 @@ describe("contacts", () => {
 
     expect(await screen.findByText("Contact with no PK GO account")).toBeInTheDocument();
     expect(screen.queryByText(/Phone:/)).not.toBeInTheDocument();
+    expect(screen.getByText("Not yet associated with any events")).toBeInTheDocument();
+    expect(screen.queryByText("No bio.")).not.toBeInTheDocument();
     await press("Edit");
     const dialog = await screen.findByRole("dialog", { name: "Edit Robin Returning" });
+    // A contact's address is only something on record.
+    expect(within(dialog).queryByText(/sign in with/)).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Email"), {
       target: { value: "robin@new.example.org" }
     });
@@ -191,11 +195,11 @@ describe("someone's photo", () => {
         userId: "user-7",
         displayName: "Robin Returning",
         photoUrl: "https://example.org/now.jpg",
-        photoHistory: [{ photoUrl: "https://example.org/before.jpg" }],
         status: "contact"
       },
       grants: [],
-      history: []
+      history: [],
+      photos: ["https://example.org/before.jpg"]
     } as never);
     renderApp("/contacts/user-7");
 

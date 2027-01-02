@@ -54,8 +54,9 @@ describe("profile and settings", () => {
       expect(apiMock.patchMe).toHaveBeenCalledWith(
         expect.objectContaining({
           body: {
-            firstName: "",
-            lastName: "",
+            // Read from "Alex Organizer", which is plainly two names.
+            firstName: "Alex",
+            lastName: "Organizer",
             displayName: "Alex O",
             phone: "828-555-0123",
             dietaryRestrictions: "",
@@ -74,9 +75,10 @@ describe("profile and settings", () => {
     const save = screen.getByRole("button", { name: "Save Profile" });
     expect(save).toBeDisabled();
 
-    type("First Name", "Alex");
+    expect(screen.getByLabelText("First Name")).toHaveValue("Alex");
+    type("First Name", "Al");
     expect(save).toBeEnabled();
-    type("First Name", "  ");
+    type("First Name", "Alex ");
     expect(save).toBeDisabled();
   });
 

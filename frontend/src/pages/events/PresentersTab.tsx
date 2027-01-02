@@ -4,12 +4,14 @@ import {
   faCheck,
   faEllipsis,
   faGripVertical,
+  faLock,
   faPlus,
   faUsers
 } from "@fortawesome/free-solid-svg-icons";
 import clsx from "clsx";
 import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
+import { BioEditor } from "../../components/BioEditor";
 import { Button } from "../../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
 import {
@@ -54,6 +56,7 @@ import { historyLine } from "../../lib/history";
 import { byPresentation, presentationIdOf, rosterOrder } from "../../lib/presentations";
 import { label } from "../../lib/format";
 import { useEventContext } from "./context";
+import { EventPhotoField } from "./EventPhotoField";
 import { OrganizerContacts } from "./OrganizerContacts";
 import { PresentationDialog } from "./PresentationDialog";
 
@@ -171,6 +174,8 @@ export default function PresentersTab() {
     const presenter = dashboard.presenters.find((entry) => entry.userId === userId);
     return {
       programDisplayName: presenter?.programDisplayName ?? nameFor(userId),
+      bio: presenter?.bio ?? "",
+      headshotUrl: presenter?.headshotUrl ?? "",
       emceeNotes: presenter?.emceeNotes ?? "",
       internalNotes: presenter?.internalNotes ?? "",
       hiddenFromProgram: presenter?.hiddenFromProgram ?? false,
@@ -329,20 +334,32 @@ export default function PresentersTab() {
         )}
         {/* Under a shared place in the order this cell comes first, but isn't the first column. */}
         <TableCell className={clsx(index !== undefined && !first && "first:!pl-4")}>
-          <button
-            type="button"
-            aria-label={`Details for ${name}`}
-            className="group flex cursor-pointer items-center gap-3 rounded-lg text-left"
-            disabled={locked}
-            onClick={openDetails}
-          >
-            <UserAvatar
-              person={user}
-              src={presenter.headshotUrl || user?.photoUrl}
-              gravatar={user && gravatarFor(user)}
-            />
-            <span className="font-medium group-hover:underline">{name}</span>
-          </button>
+          <Dropdown>
+            <DropdownButton
+              as="button"
+              type="button"
+              aria-label={`Profiles of ${name}`}
+              className="group flex cursor-pointer items-center gap-3 rounded-lg text-left"
+            >
+              <UserAvatar
+                person={user}
+                src={presenter.headshotUrl || user?.photoUrl}
+                gravatar={user && gravatarFor(user)}
+              />
+              <span className="font-medium group-hover:underline">{name}</span>
+            </DropdownButton>
+            <DropdownMenu anchor="bottom start">
+              <DropdownItem
+                href={`/${user?.status === "contact" ? "contacts" : "users"}/${userId}`}
+              >
+                <DropdownLabel>Main profile</DropdownLabel>
+              </DropdownItem>
+              <DropdownItem disabled={locked} onClick={openDetails}>
+                {locked ? <Icon icon={faLock} /> : null}
+                <DropdownLabel>Event profile</DropdownLabel>
+              </DropdownItem>
+            </DropdownMenu>
+          </Dropdown>
           {partnersOf(userId).length > 0 ? (
             <Text className="max-w-48 pl-11 whitespace-normal">
               Presents with {partnersOf(userId).map(nameFor).join(", ")}
@@ -623,6 +640,8 @@ export default function PresentersTab() {
         draft={detailsDraft}
         labels={{
           programDisplayName: "Program Display Name",
+          bio: "Bio",
+          headshotUrl: "Photo",
           presentsWith: "Presents with",
           organizerIds: "Organizers",
           hiddenFromProgram: "Hide from public program",
@@ -648,16 +667,22 @@ export default function PresentersTab() {
           ) : null
         }
         submitLabel="Save Details"
+        size="2xl"
         busy={busy}
         onSubmit={() =>
           void change(async () => {
             const { userId, ...draft } = details!;
+            const saved = savedDetails(userId);
             const presented = partnersOf(userId)[0] ?? "";
             await patchPresenter({
               ...api,
               eventId,
               userId,
               body: {
+                // Sent only when changed, so that saving other details leaves them be.
+                bio: draft.bio === saved.bio ? undefined : draft.bio,
+                headshotUrl:
+                  draft.headshotUrl === saved.headshotUrl ? undefined : draft.headshotUrl,
                 // Left as their own name, it follows their profile.
                 programDisplayName:
                   draft.programDisplayName.trim() === nameFor(userId)
@@ -686,6 +711,19 @@ export default function PresentersTab() {
                 onChange={(e) => setDetails({ programDisplayName: e.target.value })}
               />
             </Field>
+            <EventPhotoField
+              key={details.userId}
+              eventId={eventId}
+              userId={details.userId}
+              value={details.headshotUrl}
+              onChange={(headshotUrl) => setDetails({ headshotUrl })}
+            />
+            <BioEditor
+              label="Bio for this event (900 characters max)"
+              value={details.bio}
+              // The editor writes an empty box as an empty paragraph.
+              onChange={(bio) => setDetails({ bio: bio === "<p></p>" ? "" : bio })}
+            />
             <Field>
               <Label>Presents with</Label>
               <Select

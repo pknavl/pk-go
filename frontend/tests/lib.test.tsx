@@ -1,3 +1,4 @@
+import { splitDisplayName } from "../src/lib/names";
 import { auditView } from "../src/lib/audit";
 import { formatDateTime, formatTime, setTimeFormat } from "../src/lib/dates";
 import { formatPhone, isPhone } from "../src/lib/contact";
@@ -220,5 +221,17 @@ describe("audit entries", () => {
 
     expect(view.kind).toBe("details");
     expect(view.fields.map((field) => field.path)).toEqual(["invitationSent", "email"]);
+  });
+});
+
+describe("splitDisplayName", () => {
+  it("reads a first and last name only where there are plainly two", () => {
+    expect(splitDisplayName(" Jane  O'Brien ")).toEqual({
+      firstName: "Jane",
+      lastName: "O'Brien"
+    });
+    expect(splitDisplayName("Dr Who")).toBeUndefined();
+    expect(splitDisplayName("Jane & Joe")).toBeUndefined();
+    expect(splitDisplayName("jane_doe")).toBeUndefined();
   });
 });

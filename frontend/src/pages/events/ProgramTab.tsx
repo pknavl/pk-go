@@ -2,11 +2,13 @@ import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Field, FieldGroup, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
-import { Textarea } from "../../components/catalyst/textarea";
+import { BioEditor } from "../../components/BioEditor";
+import { ProgramLink } from "../../components/ProgramLink";
 import { Panel } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
 import { patchEvent } from "../../lib/api";
 import { formatDateTime } from "../../lib/dates";
+import { toEditorHtml } from "../../lib/sanitize";
 import { DraftNotice } from "../../components/DraftNotice";
 import { useDraft } from "../../hooks/useDraft";
 import { useEventContext } from "./context";
@@ -14,14 +16,15 @@ import { eventDraft } from "./drafts";
 
 export default function ProgramTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, reload } = useEventContext();
+  const { eventId, dashboard, reload, locked } = useEventContext();
   const { event } = dashboard;
   const { busy, run } = useAction();
   const draft = useDraft(eventDraft(eventId, "program"), {
-    publicDescription: event.publicDescription ?? "",
+    publicDescription: toEditorHtml(event.publicDescription ?? ""),
     ticketUrl: event.ticketUrl ?? ""
   });
   const { values: form, set } = draft;
+  const published = Boolean(event.programPublishedAt);
 
   /** What has been typed goes along, so that what is published is what is on screen. */
   const save = (body: Record<string, unknown>, message: string) =>
@@ -39,9 +42,10 @@ export default function ProgramTab() {
       title="Event program"
       description={`Controls what appears for this event on the website. ${
         event.programPublishedAt
-          ? `Published ${formatDateTime(event.programPublishedAt)}.`
+          ? `Published ${formatDateTime(event.programPublishedAt)}. Saving updates the public page.`
           : "Not published yet."
       }`}
+      actions={<ProgramLink event={event} />}
     >
       <form
         onSubmit={(submitted) => {
@@ -50,14 +54,13 @@ export default function ProgramTab() {
         }}
       >
         <FieldGroup>
-          <Field>
-            <Label>Public Description</Label>
-            <Textarea
-              rows={4}
-              value={form.publicDescription}
-              onChange={(e) => set({ publicDescription: e.target.value })}
-            />
-          </Field>
+          <BioEditor
+            label="Public Description"
+            value={form.publicDescription}
+            disabled={locked}
+            // The editor writes an empty box as an empty paragraph.
+            onChange={(html) => set({ publicDescription: html === "<p></p>" ? "" : html })}
+          />
           <Field>
             <Label>Ticket URL</Label>
             <Input value={form.ticketUrl} onChange={(e) => set({ ticketUrl: e.target.value })} />
@@ -68,7 +71,7 @@ export default function ProgramTab() {
           />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || !draft.dirty}>
-              Save Program Details
+              {published ? "Save and Update Public Page" : "Save Program Details"}
             </Button>
             {draft.dirty ? (
               <Button outline disabled={busy} onClick={() => draft.discard()}>
@@ -80,14 +83,20 @@ export default function ProgramTab() {
               disabled={busy}
               onClick={() =>
                 save(
-                  event.programPublishedAt
+                  // Unpublishing leaves what has been typed as it is. Publishing takes it along
+                  // in the one request, so that neither happens without the other.
+                  published
                     ? { programPublished: false }
                     : { ...draft.changes, programPublished: true },
-                  event.programPublishedAt ? "Program unpublished" : "Program published to website"
+                  published ? "Program unpublished" : "Program published to website"
                 )
               }
             >
-              {event.programPublishedAt ? "Unpublish Program" : "Publish Program"}
+              {published
+                ? "Unpublish Program"
+                : draft.dirty
+                  ? "Save and Publish"
+                  : "Publish Program"}
             </Button>
           </div>
         </FieldGroup>

@@ -4,6 +4,8 @@ export async function uploadPresenterAsset(input: {
   baseUrl: string;
   token: string;
   eventId: string;
+  /** Whose headshot, when an organizer uploads someone else's. */
+  userId?: string;
   assetKind: "headshot" | "presentation" | "receipt" | "poster";
   file: File;
 }) {
@@ -13,6 +15,7 @@ export async function uploadPresenterAsset(input: {
     eventId: input.eventId,
     body: {
       assetKind: input.assetKind,
+      userId: input.userId,
       fileName: input.file.name,
       contentType: input.file.type || "application/octet-stream"
     }

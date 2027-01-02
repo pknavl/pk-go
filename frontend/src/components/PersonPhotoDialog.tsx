@@ -7,12 +7,14 @@ import { uploadProfilePhoto } from "../lib/uploads";
 import { Button } from "./catalyst/button";
 import { Subheading } from "./catalyst/heading";
 import { Text } from "./catalyst/text";
+import { PhotoChoices } from "./PhotoChoices";
 import { PhotoEditor } from "./PhotoEditor";
 import { InfoDialog } from "./ui";
 
 /** Someone's photo at full size and, for an organizer who may, the ways to change it. */
 export function PersonPhotoDialog({
   user,
+  photos,
   api,
   editable,
   busy,
@@ -20,6 +22,8 @@ export function PersonPhotoDialog({
   change
 }: {
   user: UserRecord;
+  /** The other pictures held of them. */
+  photos: string[];
   api: { baseUrl: string; token: string };
   editable: boolean;
   busy: boolean;
@@ -35,7 +39,6 @@ export function PersonPhotoDialog({
     crop?: Crop;
   } | null>(null);
   const { userId, photoUrl } = user;
-  const earlier = user.photoHistory ?? [];
 
   const save = (body: Parameters<typeof updateUser>[0]["body"], message: string) =>
     change(async () => {
@@ -142,28 +145,14 @@ export function PersonPhotoDialog({
               }}
             />
           </div>
-          {earlier.length > 0 ? (
+          {photos.length > 0 ? (
             <div>
               <Subheading>Earlier photos</Subheading>
-              <div className="mt-2 flex flex-wrap gap-3">
-                {earlier.map((entry, index) => (
-                  <button
-                    key={entry.photoUrl}
-                    type="button"
-                    disabled={busy}
-                    aria-label={`Use earlier photo ${index + 1}`}
-                    className="cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                    onClick={() => void save({ photoUrl: entry.photoUrl }, "Photo restored")}
-                  >
-                    <img
-                      src={entry.photoUrl}
-                      alt=""
-                      loading="lazy"
-                      className="size-20 rounded-lg object-cover"
-                    />
-                  </button>
-                ))}
-              </div>
+              <PhotoChoices
+                photos={photos}
+                disabled={busy}
+                onChoose={(url) => void save({ photoUrl: url }, "Photo restored")}
+              />
             </div>
           ) : null}
         </div>
