@@ -842,3 +842,33 @@ describe("a presenter's event profile", () => {
     );
   });
 });
+
+describe("a presenter nobody was assigned to", () => {
+  beforeEach(async () => {
+    resetMocks();
+    await signInAs([grant("organizer")]);
+  });
+
+  it.each([
+    ["the importer", { createdBy: "import:squarespace" }],
+    ["the app itself", { createdBy: "system" }],
+    ["an organizer, since removed", { createdBy: "user-1", organizerIds: [] }]
+  ])("shows a dash where they were added by %s", async (_who, record) => {
+    const loaded = await apiMock.getEventDashboard();
+    const [first, ...rest] = loaded.dashboard.presenters;
+    apiMock.getEventDashboard.mockResolvedValue({
+      ...loaded,
+      dashboard: { ...loaded.dashboard, presenters: [{ ...first!, ...record }, ...rest] }
+    } as never);
+    await openTab("/presenters");
+    const row = within(screen.getByTestId("roster-row-presenter-1"));
+
+    expect(row.getByText("No organizers")).toBeInTheDocument();
+    expect(row.queryByRole("button", { name: "Someone else" })).not.toBeInTheDocument();
+    fireEvent.click(row.getByRole("button", { name: "Profiles of Pat Presenter" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Event profile" }));
+    const form = await dialog(/Presenter details/);
+    const contacts = within(form.getByRole("group", { name: "Organizer contact(s)" }));
+    expect(contacts.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+  });
+});

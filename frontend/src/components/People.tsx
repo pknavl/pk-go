@@ -1,11 +1,20 @@
+import clsx from "clsx";
 import type { UserRecord } from "../lib/api";
 import { Tip } from "./Tip";
 import { gravatarFor, UserAvatar } from "./UserAvatar";
 
 /** Small pictures standing in for names, each of which gives the name when asked. */
-export function People({ userIds, users }: { userIds: string[]; users: UserRecord[] }) {
+export function People({
+  userIds,
+  users,
+  className
+}: {
+  userIds: string[];
+  users: UserRecord[];
+  className?: string;
+}) {
   return (
-    <span className="flex flex-wrap gap-1">
+    <span className={clsx("flex flex-wrap gap-1", className)}>
       {userIds.map((userId) => {
         const user = users.find((entry) => entry.userId === userId);
         // "system" is nobody to draw.
