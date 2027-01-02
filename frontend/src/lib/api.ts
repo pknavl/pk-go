@@ -187,6 +187,7 @@ export interface TaskRecord {
     href: string;
     performedBy: "assignee" | "organizer";
     completesWhen: string;
+    tickable?: boolean;
     revisitable?: boolean;
   };
   subjectUserId?: string;
@@ -1232,6 +1233,87 @@ export function deleteVenue(input: { baseUrl: string; token: string; venueId: st
     ...input,
     path: `/v1/venues/${input.venueId}`,
     method: "DELETE"
+  });
+}
+
+export interface ProposalRecord {
+  proposalId: string;
+  userId: string;
+  /** As typed into the website's form, which may differ from the person's record. */
+  name: string;
+  email: string;
+  phone: string;
+  occupation?: string;
+  company?: string;
+  heardFrom?: "facebook" | "instagram" | "attended_event" | "know_organizer" | "other";
+  heardFromOther?: string;
+  title: string;
+  topic?: string;
+  takeaway: string;
+  imagesDeadline: "yes" | "unsure";
+  rehearsals: "yes" | "need_dates" | "might_skip";
+  status: "new" | "in_conversation" | "accepted" | "saved" | "declined";
+  taskId: string;
+  submittedAt: string;
+  updatedAt: string;
+  contact?: { userId: string; displayName: string; status: string; archivedAt?: string };
+  /** The assignees of its review task. */
+  handledBy: { userId: string; displayName: string }[];
+}
+
+export interface ProposalHistoryEntry {
+  at: string;
+  by: string;
+  status?: ProposalRecord["status"];
+  assignees?: string[];
+  tookItOn?: boolean;
+}
+
+export function listProposals(input: { baseUrl: string; token: string; userId?: string }) {
+  const query = input.userId ? `?userId=${encodeURIComponent(input.userId)}` : "";
+  return request<{ ok: true; proposals: ProposalRecord[] }>({
+    ...input,
+    path: `/v1/proposals${query}`
+  });
+}
+
+export function getProposal(input: { baseUrl: string; token: string; proposalId: string }) {
+  return request<{ ok: true; proposal: ProposalRecord; history: ProposalHistoryEntry[] }>({
+    ...input,
+    path: `/v1/proposals/${encodeURIComponent(input.proposalId)}`
+  });
+}
+
+export function updateProposal(input: {
+  baseUrl: string;
+  token: string;
+  proposalId: string;
+  body: { status: ProposalRecord["status"] };
+}) {
+  return request<{ ok: true }>({
+    ...input,
+    path: `/v1/proposals/${encodeURIComponent(input.proposalId)}`,
+    method: "PATCH"
+  });
+}
+
+export interface ProposalIntake {
+  open: boolean;
+  reason?: "organizer" | "hourly_limit" | "daily_limit";
+  changedAt?: string;
+  changedByName?: string;
+}
+
+export function getProposalIntake(input: { baseUrl: string; token: string }) {
+  return request<{ ok: true; intake: ProposalIntake }>({ ...input, path: "/v1/proposal-intake" });
+}
+
+export function setProposalIntake(input: { baseUrl: string; token: string; open: boolean }) {
+  return request<{ ok: true; intake: ProposalIntake }>({
+    ...input,
+    path: "/v1/proposal-intake",
+    method: "PUT",
+    body: { open: input.open }
   });
 }
 

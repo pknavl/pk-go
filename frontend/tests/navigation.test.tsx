@@ -12,6 +12,7 @@ const navNames = () =>
 const organizerAreas = [
   "Events",
   "Vol. 42 Sep 1",
+  "Proposals",
   "Expenses",
   "Website",
   "Contacts",
@@ -151,7 +152,7 @@ describe("navigation", () => {
 
     press("g");
     // The organizer's navigation items, then the account pages.
-    expect(hints()).toEqual(["h", "t", "a", "e", "x", "w", "c", "u", "l", "p", "s"]);
+    expect(hints()).toEqual(["h", "t", "a", "e", "o", "x", "w", "c", "u", "l", "p", "s"]);
     press("g", true);
     expect(hints()).not.toEqual([]);
 

@@ -455,6 +455,11 @@ const apiMock = {
   })),
   patchVenue: vi.fn(async () => ({ ok: true, venue: { venueId: "venue-1", name: "Eulogy" } })),
   deleteVenue: vi.fn(async () => ({ ok: true })),
+  getProposalIntake: vi.fn(async () => ({ ok: true, intake: { open: true } })),
+  setProposalIntake: vi.fn(async () => ({ ok: true, intake: { open: false } })),
+  listProposals: vi.fn(async () => ({ ok: true, proposals: [] })),
+  getProposal: vi.fn(async () => ({ ok: true, proposal: null })),
+  updateProposal: vi.fn(async () => ({ ok: true })),
   listContacts: vi.fn(async () => ({
     ok: true,
     contacts: [
