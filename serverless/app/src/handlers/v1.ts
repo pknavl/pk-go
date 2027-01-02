@@ -1,4 +1,5 @@
-import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
+import { RECENT_WRITES_HEADER, trackingWrites } from "../features/data/recent-writes";
 import { resolveRequestContext } from "../features/auth/context";
 import { createIdentityService } from "../features/auth/identity";
 import { createAppService } from "../features/app/service";
@@ -77,6 +78,15 @@ function photoUpload(userId: string, body: unknown) {
 }
 
 export async function v1Handler(event: APIGatewayProxyEventV2) {
+  const { result, written } = await trackingWrites(event.headers?.[RECENT_WRITES_HEADER], () =>
+    route(event)
+  );
+  return written
+    ? { ...result, headers: { ...result.headers, [RECENT_WRITES_HEADER]: written } }
+    : result;
+}
+
+async function route(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyStructuredResultV2> {
   try {
     const context = await resolveRequestContext(event, appRepository);
     const method = event.requestContext.http.method;
