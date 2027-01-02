@@ -6,7 +6,7 @@ HTTP API for browser clients.
 
 - Cognito-authorized routes for app clients
 - Serve the `/v1` app API and the `/public` program API
-- Broadcast messages to connected WebSocket clients
+- Tell connected WebSocket clients what changed, from the app table's stream ([live updates](../../docs/realtime.md))
 
 ## Structure
 

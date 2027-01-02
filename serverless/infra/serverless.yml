@@ -84,6 +84,9 @@ resources:
         TimeToLiveSpecification:
           AttributeName: ttl
           Enabled: true
+        # What changed, for the app's signals to open pages.
+        StreamSpecification:
+          StreamViewType: NEW_AND_OLD_IMAGES
 
     # Who changed what. Entries remove themselves after 60 days, and nothing else depends on
     # them, so the table needs no protection or recovery.
@@ -126,6 +129,11 @@ resources:
       Value: ${self:custom.tableName}
       Export:
         Name: ${self:service}-${self:provider.stage}-AppDataTableName
+
+    AppDataTableStreamArn:
+      Value: !GetAtt AppDataTable.StreamArn
+      Export:
+        Name: ${self:service}-${self:provider.stage}-AppDataTableStreamArn
 
     AuditTableName:
       Value: ${self:custom.auditTableName}

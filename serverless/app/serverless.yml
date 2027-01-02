@@ -168,6 +168,31 @@ functions:
     events:
       - schedule: rate(5 minutes)
 
+  # Tells open pages what changed, whoever changed it. See docs/realtime.md.
+  signalChanges:
+    handler: handlers/index.signalChangesHandler
+    timeout: 20
+    events:
+      - stream:
+          type: dynamodb
+          arn: ${cf:${self:custom.infraServiceName}-${self:provider.stage}.AppDataTableStreamArn}
+          startingPosition: LATEST
+          batchSize: 100
+          # A signal is only worth sending while it is news.
+          maximumRetryAttempts: 1
+          maximumRecordAgeInSeconds: 60
+          # Only records people are shown; not lookups, connections or markers.
+          filterPatterns:
+            - dynamodb:
+                NewImage:
+                  entityType:
+                    S: &signalled [User, Grant, Event, Session, PresenterOnEvent, Presentation, PresentationMaterial, EventRsvp, Task, Proposal, ProposalChange, ProposalIntake, Venue, Expense, Comment, Redirects, TaskTrigger]
+            - eventName: [REMOVE]
+              dynamodb:
+                OldImage:
+                  entityType:
+                    S: *signalled
+
   v1:
     handler: handlers/index.v1Handler
     # Copying a presentation template waits on Microsoft Graph.

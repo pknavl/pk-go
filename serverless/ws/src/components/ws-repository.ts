@@ -38,7 +38,14 @@ export async function saveConnection(input: {
   await ddb.send(
     new PutCommand({
       TableName: APP_TABLE_NAME,
-      Item: { ...userRow(userId, connectionId), entityType: "Connection", connectionId, ttl }
+      Item: {
+        ...userRow(userId, connectionId),
+        entityType: "Connection",
+        connectionId,
+        // So that nothing is signalled to a connection older than a revocation.
+        connectedAt,
+        ttl
+      }
     })
   );
 }

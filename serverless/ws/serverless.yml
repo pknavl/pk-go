@@ -67,6 +67,8 @@ functions:
     events:
       - websocket:
           route: $default
+          # Sends the handler's answer back, which is how the app knows the connection is alive.
+          routeResponseSelectionExpression: $default
 
 resources:
   Resources:
