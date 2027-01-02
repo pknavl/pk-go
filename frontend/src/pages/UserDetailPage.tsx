@@ -27,6 +27,7 @@ import {
 } from "../components/ui";
 import { BioEditor } from "../components/BioEditor";
 import { OrganizerNotes } from "../components/OrganizerNotes";
+import { ContactDetails } from "../components/ContactDetails";
 import { isAcceptablePhone, PhoneField } from "../components/PhoneField";
 import { PersonPhotoDialog } from "../components/PersonPhotoDialog";
 import { DeletePersonDialog } from "../components/DeletePersonDialog";
@@ -373,13 +374,7 @@ function UserDetail({ userId }: { userId: string }) {
                     />
                   )}
                   <div className="min-w-0 flex-1 space-y-3">
-                    {user.email || user.phone || user.pronouns ? (
-                      <div>
-                        {user.email ? <Text className="break-all">Email: {user.email}</Text> : null}
-                        {user.phone ? <Text>Phone: {formatPhone(user.phone)}</Text> : null}
-                        {user.pronouns ? <Text>Pronouns: {user.pronouns}</Text> : null}
-                      </div>
-                    ) : null}
+                    <ContactDetails user={user} />
                     {user.bio ? (
                       <div
                         className="rich-text text-sm"
