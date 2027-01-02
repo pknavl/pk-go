@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { releaseExpiredOrganizers } from "../src/features/app/handover";
 import { participants } from "../src/features/app/rsvp";
 import { requestMailingListChoices } from "../src/features/app/mailing-lists";
 import { requestVideoDetails } from "../src/features/app/presentations";
@@ -186,6 +187,16 @@ function createMemoryRepository(seed?: Partial<MemoryState>): AppRepository {
     },
     async saveGrant(grant) {
       state.grants.set(grant.userId, [...(state.grants.get(grant.userId) ?? []), grant]);
+    },
+    async markGrantReleased(grant, releasedAt) {
+      state.grants.set(
+        grant.userId,
+        (state.grants.get(grant.userId) ?? []).map((entry) =>
+          entry.grantId === grant.grantId && entry.grantedAt === grant.grantedAt
+            ? { ...entry, releasedAt }
+            : entry
+        )
+      );
     },
     async deleteGrant(userId, grantId) {
       state.grants.set(
@@ -2796,5 +2807,290 @@ describe("events feature", () => {
     const due = (templateId: string) => tasks.find((t) => t.templateId === templateId)?.dueDate;
     expect(due(createdTasks[0]!.templateId!)).toBe("2030-01-01T12:00:00.000Z");
     expect(due("event-confirm-emcee")).toBe("2030-06-24T12:00:00.000Z");
+  });
+});
+
+describe("reassigning and handing over tasks", () => {
+  const admin = makeUser();
+  const olive = makeUser({ userId: "olive", email: "olive@example.org" });
+  const pat = makeUser({ userId: "pat", email: "pat@example.org" });
+  const asAdmin = makeContext({ actor: admin, grants: [makeGrant({ role: "admin" })] });
+  const asPat = makeContext({
+    actor: pat,
+    grants: [makeGrant({ userId: "pat", kind: "event", role: "presenter", eventId: "event-1" })]
+  });
+
+  const stamp = { triggerId: "t1", firedAt: "2026-01-01T00:00:00.000Z" };
+  const task = (taskId: string, overrides: Partial<TaskRecord> = {}) =>
+    makeTask({ taskId, assigneeIds: ["pat"], ...overrides });
+
+  function setup(...tasks: TaskRecord[]) {
+    const repository = createMemoryRepository({
+      users: new Map([admin, olive, pat].map((user) => [user.userId, { ...user }])),
+      grants: new Map([
+        ["user-1", [makeGrant({ role: "admin" })]],
+        ["olive", [makeGrant({ userId: "olive" })]]
+      ]),
+      events: new Map([["event-1", makeEvent()]]),
+      presenters: new Map([
+        ["event-1", [makePresenter({ userId: "pat", pipelineStatus: "confirmed" })]]
+      ]),
+      tasks: new Map([["event-1", tasks]])
+    });
+    const service = createAppService(repository);
+    const find = async (taskId: string) => (await repository.findTaskById(taskId))!;
+    return { repository, service, find };
+  }
+
+  const own = () => [
+    task("bio", { subjectUserId: "pat", eligibleRoles: ["presenter"] }),
+    task("share", { trigger: { ...stamp, oneEach: true } })
+  ];
+
+  it("keeps one person's own task with them, whoever asks", async () => {
+    const { service } = setup(...own());
+    for (const taskId of ["bio", "share"]) {
+      for (const body of [
+        { assigneeIds: ["olive"] },
+        { assigneeIds: [] },
+        { assignmentMode: "claimable" }
+      ]) {
+        await expect(service.patchTask(asAdmin, taskId, body)).rejects.toMatchObject({
+          code: "TASK_NOT_REASSIGNABLE"
+        });
+      }
+      await expect(service.claimTask(asAdmin, taskId)).rejects.toMatchObject({
+        code: "TASK_NOT_CLAIMABLE"
+      });
+    }
+    // Everything else about it can still be edited.
+    await expect(
+      service.patchTask(asAdmin, "bio", { title: "Bio please", assigneeIds: ["pat"] })
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("lets organizers, and never presenters, reassign or free any other task", async () => {
+    const { service } = setup(
+      task("named", { assigneeIds: ["pat", "user-1"], trigger: stamp }),
+      task("mine", { assigneeIds: ["user-1"] })
+    );
+    for (const body of [{ assigneeIds: [] }, { assignmentMode: "claimable" }]) {
+      await expect(service.patchTask(asPat, "named", body)).rejects.toMatchObject({
+        statusCode: 403
+      });
+    }
+
+    await expect(service.patchTask(asAdmin, "mine", { assigneeIds: [] })).resolves.toMatchObject({
+      task: { assigneeIds: [], assignmentMode: "claimable" }
+    });
+    await expect(
+      service.patchTask(asAdmin, "named", { assigneeIds: ["olive"] })
+    ).resolves.toMatchObject({ task: { assigneeIds: ["olive"] } });
+  });
+
+  const handover = () => [
+    ...own(),
+    task("sole"),
+    task("shared", { assigneeIds: ["pat", "olive"] }),
+    task("done", { status: "completed" }),
+    task("expired", { expiresAt: "2026-01-02T00:00:00.000Z" }),
+    task("rsvp", { subjectUserId: "pat", templateId: "presenter-rsvp-rehearsals" })
+  ];
+
+  it.each([
+    [undefined, ["user-1"], "assigned"],
+    ["olive", ["olive"], "assigned"],
+    ["claimable", [], "claimable"]
+  ])("hands over to %s on deactivation", async (handoverTo, assigneeIds, assignmentMode) => {
+    const { repository, service, find } = setup(...handover());
+    await expect(service.getUserHandover(asAdmin, "pat")).resolves.toMatchObject({
+      taskCount: 1
+    });
+
+    await service.deactivateUser(asAdmin, "pat", { handoverTo });
+
+    expect(await find("sole")).toMatchObject({ assigneeIds, assignmentMode });
+    expect((await find("shared")).assigneeIds).toEqual(["olive"]);
+    for (const taskId of ["bio", "share"]) {
+      expect(await find(taskId)).toMatchObject({ status: "dismissed", assigneeIds: ["pat"] });
+    }
+    expect((await find("done")).assigneeIds).toEqual(["pat"]);
+    expect((await find("expired")).assigneeIds).toEqual(["pat"]);
+    expect(await repository.findTaskById("rsvp")).toBeUndefined();
+    expect(await repository.listAudit("Task", "sole")).toMatchObject([
+      { actorUserId: "user-1", action: "update" }
+    ]);
+  });
+
+  it("refuses to hand tasks to someone who can't take them, changing nothing", async () => {
+    const { repository, service, find } = setup(...handover());
+    for (const handoverTo of ["pat", "nobody"]) {
+      await expect(service.deactivateUser(asAdmin, "pat", { handoverTo })).rejects.toMatchObject({
+        statusCode: 400
+      });
+    }
+    await expect(service.getUserHandover(asPat, "pat")).rejects.toMatchObject({ statusCode: 403 });
+    expect((await find("sole")).assigneeIds).toEqual(["pat"]);
+    expect((await repository.findUserById("pat"))?.status).toBe("active");
+  });
+
+  it("restores their own tasks on reactivation, and leaves what was handed over", async () => {
+    const { repository, service, find } = setup(...handover());
+    // An organizer too, as someone holding a share of organizers' work is.
+    await repository.saveGrant(makeGrant({ userId: "pat" }));
+    await service.deactivateUser(asAdmin, "pat", { handoverTo: "olive" });
+    await service.reactivateUser(asAdmin, "pat");
+
+    expect((await find("bio")).status).toBe("open");
+    expect((await find("share")).status).toBe("open");
+    expect((await find("sole")).assigneeIds).toEqual(["olive"]);
+  });
+
+  it("doesn't restore a presenter task to someone no longer presenting", async () => {
+    const { repository, service, find } = setup(...own());
+    await service.deactivateUser(asAdmin, "pat");
+    await repository.savePresenterOnEvent(
+      makePresenter({ userId: "pat", pipelineStatus: "withdrew" })
+    );
+    await service.reactivateUser(asAdmin, "pat");
+
+    const bio = await find("bio");
+    expect(bio.status).toBe("dismissed");
+    // Confirming them again brings it back.
+    expect(bio.deactivatedAt).toBeDefined();
+  });
+});
+
+describe("tasks of someone who stops being an organizer", () => {
+  const admin = makeUser();
+  const olive = makeUser({ userId: "olive", email: "olive@example.org" });
+  const asAdmin = makeContext({ actor: admin, grants: [makeGrant({ role: "admin" })] });
+  const organizing = makeGrant({ grantId: "org:organizer", userId: "olive" });
+
+  const stamp = { triggerId: "t1", firedAt: "2026-01-01T00:00:00.000Z" };
+  const task = (taskId: string, overrides: Partial<TaskRecord> = {}) =>
+    makeTask({ taskId, assigneeIds: ["olive"], ...overrides });
+  const rsvp = (taskId: string, eventId: string) =>
+    task(taskId, { eventId, subjectUserId: "olive", templateId: "presenter-rsvp-rehearsals" });
+
+  function setup(grants: Grant[] = [organizing]) {
+    const repository = createMemoryRepository({
+      users: new Map([admin, olive].map((user) => [user.userId, { ...user }])),
+      grants: new Map([["olive", grants]]),
+      events: new Map(["event-1", "event-2"].map((eventId) => [eventId, makeEvent({ eventId })])),
+      presenters: new Map([
+        ["event-2", [makePresenter({ userId: "olive", pipelineStatus: "confirmed" })]]
+      ]),
+      tasks: new Map([
+        [
+          "event-1",
+          [
+            task("sole"),
+            task("shared", { assigneeIds: ["olive", "user-1"] }),
+            task("share", { trigger: { ...stamp, oneEach: true } }),
+            task("done", { status: "completed" }),
+            task("volunteers", { eligibleRoles: ["volunteer", "organizer"] }),
+            task("bio", { subjectUserId: "olive", eligibleRoles: ["presenter"] }),
+            rsvp("rsvp", "event-1")
+          ]
+        ],
+        ["event-2", [rsvp("rsvp-presenting", "event-2")]]
+      ])
+    });
+    const service = createAppService(repository);
+    const find = async (taskId: string) => (await repository.findTaskById(taskId))!;
+    return { repository, service, find };
+  }
+
+  it("dismisses their own, frees what only they held, and leaves the rest", async () => {
+    const { repository, service, find } = setup();
+    await service.revokeGrant(asAdmin, "olive", "org:organizer");
+
+    expect(await find("sole")).toMatchObject({ assigneeIds: [], assignmentMode: "claimable" });
+    expect((await find("shared")).assigneeIds).toEqual(["user-1"]);
+    expect((await find("share")).status).toBe("dismissed");
+    expect(await repository.findTaskById("rsvp")).toBeUndefined();
+    for (const taskId of ["done", "volunteers", "bio", "rsvp-presenting"]) {
+      expect((await find(taskId)).assigneeIds).toEqual(["olive"]);
+    }
+    expect(await find("bio")).toMatchObject({ status: "open" });
+    expect(await repository.listAudit("Task", "share")).toMatchObject([
+      { actorUserId: "user-1", action: "dismiss" }
+    ]);
+  });
+
+  it("changes nothing while they are still an admin or organizer", async () => {
+    const admins = makeGrant({ grantId: "org:admin", userId: "olive", role: "admin" });
+    const { service, find } = setup([organizing, admins]);
+    await service.revokeGrant(asAdmin, "olive", "org:organizer");
+
+    expect((await find("sole")).assigneeIds).toEqual(["olive"]);
+    expect((await find("share")).status).toBe("open");
+  });
+
+  it("does not give back an organizer's share when they are reactivated", async () => {
+    const { repository, service, find } = setup();
+    await service.deactivateUser(asAdmin, "olive");
+    await service.revokeGrant(asAdmin, "olive", "org:organizer");
+    await repository.savePresenterOnEvent(
+      makePresenter({ userId: "olive", pipelineStatus: "confirmed" })
+    );
+    await service.reactivateUser(asAdmin, "olive");
+
+    expect((await find("share")).status).toBe("dismissed");
+    expect((await find("bio")).status).toBe("open");
+  });
+
+  describe("when the grant expires", () => {
+    const now = "2026-06-01T00:00:00.000Z";
+    const expired = { ...organizing, expiresAt: "2026-05-01T23:59:59.999Z" };
+
+    it("releases their tasks once, as the system", async () => {
+      const { repository, find } = setup([expired]);
+      await releaseExpiredOrganizers(repository, now);
+
+      expect(await find("sole")).toMatchObject({ assigneeIds: [], assignmentMode: "claimable" });
+      expect((await find("share")).status).toBe("dismissed");
+      expect((await find("bio")).assigneeIds).toEqual(["olive"]);
+
+      // Handed back by hand afterwards, which later runs leave alone.
+      await repository.saveTask({ ...(await find("sole")), assigneeIds: ["olive"] });
+      await releaseExpiredOrganizers(repository, now);
+
+      expect((await find("sole")).assigneeIds).toEqual(["olive"]);
+      expect(await repository.listAudit("Task", "share")).toMatchObject([
+        { actorUserId: "system", requestContext: { source: "scheduler" } }
+      ]);
+    });
+
+    it.each([
+      ["before it runs out", [{ ...organizing, expiresAt: "2026-07-01T23:59:59.999Z" }]],
+      [
+        "while another grant is in force",
+        [expired, makeGrant({ grantId: "org:admin", userId: "olive", role: "admin" })]
+      ]
+    ])("changes nothing %s", async (_, grants) => {
+      const { repository, find } = setup(grants);
+      await releaseExpiredOrganizers(repository, now);
+
+      expect((await find("sole")).assigneeIds).toEqual(["olive"]);
+    });
+
+    it("tries again after a failure", async () => {
+      const { repository, find } = setup([expired]);
+      vi.spyOn(console, "error").mockImplementationOnce(() => {});
+      vi.spyOn(repository, "saveTask").mockRejectedValueOnce(new Error("unavailable"));
+      await releaseExpiredOrganizers(repository, now);
+      await releaseExpiredOrganizers(repository, now);
+
+      expect((await find("sole")).assigneeIds).toEqual([]);
+      expect((await find("share")).status).toBe("dismissed");
+    });
+
+    it("leaves them out of RSVPs", async () => {
+      const { repository } = setup([expired]);
+
+      expect((await participants(repository, "event-1")).has("olive")).toBe(false);
+    });
   });
 });

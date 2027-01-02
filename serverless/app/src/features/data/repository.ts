@@ -5,7 +5,9 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
-  ScanCommand
+  ScanCommand,
+  TransactWriteCommand,
+  UpdateCommand
 } from "@aws-sdk/lib-dynamodb";
 import {
   auditKey,
@@ -27,6 +29,10 @@ import {
   redirectsKey,
   taskKey,
   taskLookupKey,
+  taskTriggerKey,
+  TASK_TRIGGER_PK,
+  triggeredTaskKey,
+  triggerFiringKey,
   venueKey,
   userPk,
   userProfileKey
@@ -50,6 +56,8 @@ import type {
   User,
   VenueRecord
 } from "../domain/types";
+import type { TaskTrigger } from "../domain/task-triggers";
+import type { TaskTriggerStore, TriggerFiring } from "../task-triggers/store";
 import { isoDateSortValue } from "../../shared/time";
 
 const TABLE_NAME = process.env.APP_TABLE_NAME;
@@ -157,6 +165,38 @@ async function deleteTableItem(PK: string, SK: string): Promise<void> {
   );
 }
 
+function taskItems(task: TaskRecord): TableItem[] {
+  return [
+    {
+      ...taskKey(task.eventId, task.taskId),
+      entityType: "Task",
+      data: task,
+      eventId: task.eventId,
+      taskId: task.taskId,
+      status: task.status,
+      dueDate: task.dueDate,
+      subjectUserId: task.subjectUserId,
+      assignmentMode: task.assignmentMode,
+      nextReminderAt: task.nextReminderAt,
+      GSI3PK: `COLLECTION#TASK#${task.status}`,
+      GSI3SK: isoDateSortValue(task.dueDate, task.taskId)
+    },
+    {
+      ...taskLookupKey(task.taskId),
+      entityType: "TaskLookup",
+      data: { taskId: task.taskId, eventId: task.eventId }
+    }
+  ];
+}
+
+function firingItem(firing: TriggerFiring): TableItem {
+  return {
+    ...triggerFiringKey(firing.triggerId, firing.occasionKey),
+    entityType: "TriggerFiring",
+    data: firing
+  };
+}
+
 function decodeData<T>(item: TableItem | undefined): T | undefined {
   if (!item) {
     return undefined;
@@ -175,6 +215,8 @@ export interface AppRepository {
   listAllGrants(): Promise<Grant[]>;
   saveGrant(grant: Grant): Promise<void>;
   deleteGrant(userId: string, grantId: string): Promise<void>;
+  /** Sets `releasedAt`, unless the grant has been removed or issued again since it was read. */
+  markGrantReleased(grant: Grant, releasedAt: string): Promise<void>;
   /** Their profile, what is filed under it, and their places on events. */
   deleteUser(userId: string): Promise<void>;
   deletePresentation(eventId: string, presentationId: string): Promise<void>;
@@ -242,7 +284,7 @@ export interface AppRepository {
   saveAudit(entry: AuditEntry): Promise<void>;
 }
 
-class DynamoAppRepository implements AppRepository {
+class DynamoAppRepository implements AppRepository, TaskTriggerStore {
   async findUserById(userId: string): Promise<User | undefined> {
     return decodeData<User>(
       await getTableItem(userProfileKey(userId).PK, userProfileKey(userId).SK)
@@ -344,6 +386,30 @@ class DynamoAppRepository implements AppRepository {
 
     const key = grantKey(grant);
     await deleteTableItem(key.PK, key.SK);
+  }
+
+  async markGrantReleased(grant: Grant, releasedAt: string): Promise<void> {
+    const { PK, SK } = grantKey(grant);
+    try {
+      await ddb.send(
+        new UpdateCommand({
+          TableName: TABLE_NAME,
+          Key: { PK, SK },
+          UpdateExpression: "SET #data.#released = :released",
+          ConditionExpression: "#data.#granted = :granted",
+          ExpressionAttributeNames: {
+            "#data": "data",
+            "#released": "releasedAt",
+            "#granted": "grantedAt"
+          },
+          ExpressionAttributeValues: { ":released": releasedAt, ":granted": grant.grantedAt }
+        })
+      );
+    } catch (error) {
+      if ((error as Error).name !== "ConditionalCheckFailedException") {
+        throw error;
+      }
+    }
   }
 
   async findEventById(eventId: string): Promise<EventRecord | undefined> {
@@ -662,33 +728,100 @@ class DynamoAppRepository implements AppRepository {
   }
 
   async saveTask(task: TaskRecord): Promise<void> {
-    const key = taskKey(task.eventId, task.taskId);
-    await Promise.all([
-      putTableItem({
-        PK: key.PK,
-        SK: key.SK,
-        entityType: "Task",
-        data: task,
-        eventId: task.eventId,
-        taskId: task.taskId,
-        status: task.status,
-        dueDate: task.dueDate,
-        subjectUserId: task.subjectUserId,
-        assignmentMode: task.assignmentMode,
-        nextReminderAt: task.nextReminderAt,
-        GSI3PK: `COLLECTION#TASK#${task.status}`,
-        GSI3SK: isoDateSortValue(task.dueDate, task.taskId)
-      }),
-      putTableItem({
-        PK: taskLookupKey(task.taskId).PK,
-        SK: taskLookupKey(task.taskId).SK,
-        entityType: "TaskLookup",
-        data: {
-          taskId: task.taskId,
-          eventId: task.eventId
-        }
-      })
-    ]);
+    await Promise.all(taskItems(task).map(putTableItem));
+  }
+
+  async listTaskTriggers(): Promise<TaskTrigger[]> {
+    const items = await queryPartition(TASK_TRIGGER_PK);
+    return items
+      .map((item) => item.data as TaskTrigger)
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  }
+
+  async findTaskTrigger(triggerId: string): Promise<TaskTrigger | undefined> {
+    const key = taskTriggerKey(triggerId);
+    return decodeData<TaskTrigger>(await getTableItem(key.PK, key.SK));
+  }
+
+  async saveTaskTrigger(trigger: TaskTrigger): Promise<void> {
+    await putTableItem({
+      ...taskTriggerKey(trigger.triggerId),
+      entityType: "TaskTrigger",
+      data: trigger
+    });
+  }
+
+  async deleteTaskTrigger(triggerId: string): Promise<void> {
+    const key = taskTriggerKey(triggerId);
+    await deleteTableItem(key.PK, key.SK);
+  }
+
+  async findTriggerFiring(
+    triggerId: string,
+    occasionKey: string
+  ): Promise<TriggerFiring | undefined> {
+    const key = triggerFiringKey(triggerId, occasionKey);
+    return decodeData<TriggerFiring>(await getTableItem(key.PK, key.SK));
+  }
+
+  async startTriggerFiring(firing: TriggerFiring): Promise<boolean> {
+    try {
+      await ddb.send(
+        new PutCommand({
+          TableName: TABLE_NAME,
+          Item: firingItem(firing),
+          ConditionExpression: "attribute_not_exists(PK)"
+        })
+      );
+      return true;
+    } catch (error) {
+      if ((error as Error).name !== "ConditionalCheckFailedException") {
+        throw error;
+      }
+      return false;
+    }
+  }
+
+  async finishTriggerFiring(firing: TriggerFiring): Promise<void> {
+    await putTableItem(firingItem({ ...firing, done: true }));
+  }
+
+  async listTriggeredSlots(triggerId: string, occasionKey: string): Promise<string[]> {
+    const { PK, SK } = triggeredTaskKey(triggerId, occasionKey, "");
+    const items = await queryPartition(PK, SK);
+    return items.map((item) => item.SK.slice(SK.length));
+  }
+
+  async createTriggeredTask(task: TaskRecord, occasionKey: string, slot: string): Promise<boolean> {
+    const marker = {
+      ...triggeredTaskKey(task.trigger!.triggerId, occasionKey, slot),
+      entityType: "TriggeredTask",
+      data: { taskId: task.taskId }
+    };
+    try {
+      // Together, so that there is never a marker without its task, or a second task.
+      await ddb.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Put: {
+                TableName: TABLE_NAME,
+                Item: marker,
+                ConditionExpression: "attribute_not_exists(PK)"
+              }
+            },
+            ...taskItems(task).map((Item) => ({ Put: { TableName: TABLE_NAME, Item } }))
+          ]
+        })
+      );
+      return true;
+    } catch (error) {
+      const reasons = (error as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
+      if (reasons?.[0]?.Code !== "ConditionalCheckFailed") {
+        throw error;
+      }
+      return false;
+    }
   }
 
   async deleteTask(taskId: string, eventId: string): Promise<void> {
@@ -822,4 +955,4 @@ class DynamoAppRepository implements AppRepository {
   }
 }
 
-export const appRepository: AppRepository = new DynamoAppRepository();
+export const appRepository: AppRepository & TaskTriggerStore = new DynamoAppRepository();

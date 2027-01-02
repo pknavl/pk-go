@@ -45,6 +45,7 @@ function createRepository(users: User[]): AppRepository {
       return [] as Grant[];
     },
     async saveGrant() {},
+    async markGrantReleased() {},
     async deleteGrant() {},
     async findEventById() {
       return undefined as EventRecord | undefined;

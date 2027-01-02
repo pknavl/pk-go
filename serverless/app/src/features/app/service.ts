@@ -16,6 +16,7 @@ import {
   requireOrganizer,
   requireOwnerOrOrganizer,
   hasOrgRole,
+  isLiveGrant,
   isOrganizerOrAdmin,
   organizerIds
 } from "../auth/access";
@@ -24,7 +25,15 @@ import type { PublishRedirects } from "../redirects/publisher";
 import type { IdentityService } from "../auth/identity";
 import type { AppRepository } from "../data/repository";
 import { syncActionTasks } from "./task-actions";
+import {
+  countTasksToHandOver,
+  handOverTasks,
+  releaseOrganizerTasks,
+  restoreOwnTasks
+} from "./handover";
 import { followReviewTask } from "../proposals/follow-task";
+import { followTriggeredTasks } from "../task-triggers/follow";
+import { isPersonal } from "../domain/task-triggers";
 import {
   addMaterial,
   findFile,
@@ -184,7 +193,16 @@ export interface AppService {
     body: unknown
   ): Promise<{ ok: true; grant: Grant }>;
   revokeGrant(context: AppRequestContext, userId: string, grantId: string): Promise<{ ok: true }>;
-  deactivateUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
+  /** How many open tasks someone would have to hand over if deactivated. */
+  getUserHandover(
+    context: AppRequestContext,
+    userId: string
+  ): Promise<{ ok: true; taskCount: number }>;
+  deactivateUser(
+    context: AppRequestContext,
+    userId: string,
+    body?: unknown
+  ): Promise<{ ok: true; user: User }>;
   reactivateUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
   archiveUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
   unarchiveUser(context: AppRequestContext, userId: string): Promise<{ ok: true; user: User }>;
@@ -388,9 +406,7 @@ export interface AppService {
 }
 
 function isOrganizer(context: AppRequestContext): boolean {
-  return context.grants.some(
-    (grant) => grant.kind === "org" && (grant.role === "organizer" || grant.role === "admin")
-  );
+  return isOrganizerOrAdmin(context.grants);
 }
 
 /**
@@ -905,9 +921,7 @@ async function deactivatePresenterTasks(
   userId: string
 ): Promise<void> {
   // An organizer keeps the work assigned to them as an organizer.
-  const organizer = (await repository.listGrantsForUser(userId)).some(
-    (grant) => grant.kind === "org" && (grant.role === "organizer" || grant.role === "admin")
-  );
+  const organizer = isOrganizerOrAdmin(await repository.listGrantsForUser(userId));
 
   for (const task of await repository.listTasksForEvent(eventId)) {
     const theirs =
@@ -1309,6 +1323,7 @@ function currentUserCanSeeTask(
   }
 
   const eventRolesForUser = context.grants
+    .filter((grant) => isLiveGrant(grant))
     .filter((grant) => {
       if (grant.kind === "event" && grant.eventId === eventId) {
         return true;
@@ -2198,6 +2213,10 @@ export function createAppService(
       }
       await repository.saveGrant(grant);
       await buildAudit(repository, context, "Grant", grant.grantId, "create", undefined, grant);
+      // Reissued already expired, it takes the role away.
+      if (kind === "org" && !isOrganizerOrAdmin(await repository.listGrantsForUser(userId))) {
+        await releaseOrganizerTasks(repository, context, userId);
+      }
       if (identity) {
         const user = await requireUser(repository, userId);
         const grants = await repository.listGrantsForUser(userId);
@@ -2222,6 +2241,13 @@ export function createAppService(
         await requireAnotherAdmin(repository, userId);
       }
 
+      // Before the grant goes, so that a failure part way can be tried again.
+      if (
+        grant.kind === "org" &&
+        !isOrganizerOrAdmin(grants.filter((entry) => entry.grantId !== grantId))
+      ) {
+        await releaseOrganizerTasks(repository, context, userId);
+      }
       await repository.deleteGrant(userId, grantId);
       await buildAudit(repository, context, "Grant", grant.grantId, "delete", grant, undefined);
       if (identity) {
@@ -2232,7 +2258,13 @@ export function createAppService(
       return { ok: true };
     },
 
-    async deactivateUser(context, userId) {
+    async getUserHandover(context, userId) {
+      requireAdmin(context);
+      await requireUser(repository, userId);
+      return { ok: true, taskCount: await countTasksToHandOver(repository, userId) };
+    },
+
+    async deactivateUser(context, userId, body) {
       requireAdmin(context);
       const current = await requireUser(repository, userId);
       if (current.status !== "active") {
@@ -2245,10 +2277,24 @@ export function createAppService(
         await requireAnotherAdmin(repository, userId);
       }
 
+      // Whoever is asking takes their tasks over, unless they say otherwise.
+      const handoverTo =
+        optionalString(optionalRecord(body, "body")?.handoverTo, "handoverTo") ??
+        context.actor.userId;
+      if (handoverTo !== "claimable" && handoverTo !== context.actor.userId) {
+        const organizers = organizerIds(await repository.listAllGrants());
+        const heir = await repository.findUserById(handoverTo);
+        if (handoverTo === userId || heir?.status !== "active" || !organizers.has(handoverTo)) {
+          throw badRequest("VALIDATION_FAILED", "Tasks can only be handed to an active organizer");
+        }
+      }
+
       // The account first, so that a failure there leaves the user as they were.
       if (identity && current.email) {
         await identity.disableAccount(current, await repository.listGrantsForUser(userId));
       }
+      // Before the record changes, so that a failure part way can be tried again.
+      await handOverTasks({ repository, notifications, context, userId, handoverTo });
       const updated: User = {
         ...current,
         status: "deactivated",
@@ -2279,6 +2325,7 @@ export function createAppService(
       };
       await repository.saveUser(updated);
       await buildAudit(repository, context, "User", userId, "reactivate", current, updated);
+      await restoreOwnTasks(repository, context, userId);
       return { ok: true, user: updated };
     },
 
@@ -2629,6 +2676,7 @@ export function createAppService(
       if (updated.date !== current.date) {
         await moveEventDates(repository, context, current, updated);
       }
+      await followTriggeredTasks(repository, context.actor.userId, updated);
       if (updated.status === "cancelled" && current.status !== "cancelled") {
         await dismissOpenTasks(repository, context, eventId);
       }
@@ -2784,6 +2832,11 @@ export function createAppService(
       if (updated.kind === "event") {
         await followMainSession(repository, await requireEvent(repository, eventId), updated);
       }
+      await followTriggeredTasks(
+        repository,
+        context.actor.userId,
+        await requireEvent(repository, eventId)
+      );
       await syncRsvpTasks(
         repository,
         context.actor.userId,
@@ -2805,6 +2858,11 @@ export function createAppService(
 
       await repository.deleteSession(eventId, sessionId);
       await buildAudit(repository, context, "Session", sessionId, "delete", current, undefined);
+      await followTriggeredTasks(
+        repository,
+        context.actor.userId,
+        await requireEvent(repository, eventId)
+      );
       await syncRsvpTasks(
         repository,
         context.actor.userId,
@@ -3473,6 +3531,7 @@ export function createAppService(
           )
         : current.assigneeIds;
       const unassigned = current.assigneeIds.length > 0 && assigneeIds.length === 0;
+      const reassigned = [...assigneeIds].sort().join() !== [...current.assigneeIds].sort().join();
 
       const updated: TaskRecord = {
         ...current,
@@ -3490,7 +3549,10 @@ export function createAppService(
         assignmentMode:
           isOrganizer(context) && payload.assignmentMode != null
             ? assertEnumValue(payload.assignmentMode, "assignmentMode", taskAssignmentModes)
-            : current.assignmentMode,
+            : // Left with nobody, it is there to be claimed.
+              reassigned && assigneeIds.length === 0
+              ? "claimable"
+              : current.assignmentMode,
         dueDate,
         expiresAt: edited("expiresAt"),
         reminderPolicy: isOrganizer(context)
@@ -3506,6 +3568,15 @@ export function createAppService(
           optionalString(payload.nextReminderAt, "nextReminderAt") ?? current.nextReminderAt,
         updatedAt: nowIso()
       };
+      if (
+        isPersonal(current) &&
+        (reassigned || updated.assignmentMode !== current.assignmentMode)
+      ) {
+        throw conflict(
+          "TASK_NOT_REASSIGNABLE",
+          "This task is one person's own, so it can't be reassigned or made claimable"
+        );
+      }
       if (dueDate !== current.dueDate) {
         Object.assign(updated, computeReminderSchedule(dueDate));
         if (current.templateId === rsvpTemplateId) {
@@ -3539,7 +3610,7 @@ export function createAppService(
     async claimTask(context, taskId) {
       const current = await requireTask(repository, taskId);
       requireTaskAccess(context, current);
-      if (current.assignmentMode !== "claimable") {
+      if (current.assignmentMode !== "claimable" || isPersonal(current)) {
         throw conflict("TASK_NOT_CLAIMABLE", `Task '${taskId}' is not claimable`);
       }
 
@@ -3593,6 +3664,7 @@ export function createAppService(
       const updated: TaskRecord = {
         ...current,
         status: "dismissed",
+        userDeactivatedAt: undefined,
         completionEvidence: note ? { note } : current.completionEvidence,
         updatedAt: nowIso()
       };

@@ -1,3 +1,4 @@
+import { isLiveGrant } from "../auth/access";
 import type { AppRepository } from "../data/repository";
 import { ensureMainSession, findMainSession } from "./main-session";
 import { taskActions } from "../domain/task-actions";
@@ -71,7 +72,7 @@ export async function participants(repository: AppRepository, eventId: string) {
   const deactivated = new Set(users.filter((u) => u.status === "deactivated").map((u) => u.userId));
   for (const grant of grants) {
     const organizer = grant.role === "organizer" || grant.role === "admin";
-    if (grant.kind === "org" && organizer && active.has(grant.userId)) {
+    if (grant.kind === "org" && organizer && isLiveGrant(grant) && active.has(grant.userId)) {
       const response = responses.find((entry) => entry.userId === grant.userId);
       answers.set(grant.userId, {
         role: "organizer",
