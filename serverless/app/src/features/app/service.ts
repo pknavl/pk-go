@@ -71,6 +71,10 @@ import { normalizePhone, requireEmail, requirePhone } from "../domain/contact";
 import type { EmailSender } from "../notifications/senders";
 import type { CloseUserConnections } from "../realtime/connections";
 import type { ProfilePhotoStore } from "../uploads/profile-photos";
+import { availableEventId } from "../domain/event-ids";
+import { splitDisplayName } from "../domain/person-names";
+import { otherPhotos } from "../domain/person-photos";
+import { richText } from "../domain/rich-text";
 import { availableDisplayName, claimDisplayName } from "../domain/user-names";
 import type {
   AppRequestContext,
@@ -182,6 +186,8 @@ export interface AppService {
     context: AppRequestContext,
     userId: string
   ): Promise<{ ok: true; user: User; grants: Grant[]; history: ContactEntry["history"] }>;
+  /** Refuses a picture filed under someone who isn't on record. */
+  requirePhotoUploadFor(context: AppRequestContext, userId: string): Promise<void>;
   /** Refuses anyone who may not change this person's photo. */
   requirePhotoEditor(context: AppRequestContext, userId: string): Promise<void>;
   patchUser(
@@ -432,6 +438,17 @@ function sanitizeBio(value: string | undefined, held?: string): string | undefin
   }
 
   return value;
+}
+
+/** Far past any real one, so that a page can't be made enormous. */
+const DESCRIPTION_LIMIT = 20_000;
+
+function description(value: unknown): string | undefined {
+  const html = richText(optionalString(value, "publicDescription"));
+  if (html && html.length > DESCRIPTION_LIMIT) {
+    throw badRequest("VALIDATION_FAILED", "The public description is too long");
+  }
+  return html;
 }
 
 function sanitizeSocialLinks(value: unknown): User["socialLinks"] | undefined {
@@ -1121,7 +1138,12 @@ async function followProfile(input: {
         change.socialLinks = after.socialLinks;
       }
       // A copy of the old profile photo, rather than one chosen for this event.
-      if (rephotographed && before.photoUrl && presenter.headshotUrl === before.photoUrl) {
+      if (
+        rephotographed &&
+        before.photoUrl &&
+        presenter.headshotUrl === before.photoUrl &&
+        !before.photoUrl.includes("/presenter-assets/")
+      ) {
         change.headshotUrl = undefined;
       }
     }
@@ -1208,6 +1230,9 @@ function appearanceUpdate(current: User, value: unknown): User["appearance"] {
   if (requested.timeFormat != null) {
     next.timeFormat = assertEnumValue(requested.timeFormat, "appearance.timeFormat", timeFormats);
   }
+  if (requested.hidePastEvents != null) {
+    next.hidePastEvents = optionalBoolean(requested.hidePastEvents, "appearance.hidePastEvents");
+  }
   return next;
 }
 
@@ -1271,6 +1296,20 @@ async function markInvited(repository: AppRepository, user: User): Promise<User>
   return invited;
 }
 
+/** Names read out of the display name follow it. Ones somebody typed are left alone. */
+function followingNames(current: User, displayName: string): Partial<User> {
+  if (displayName === current.displayName) {
+    return {};
+  }
+
+  const read = splitDisplayName(current.displayName);
+  const typed =
+    (current.firstName || current.lastName) &&
+    (current.firstName !== read?.firstName || current.lastName !== read?.lastName);
+  const next = splitDisplayName(displayName);
+  return typed ? {} : { firstName: next?.firstName, lastName: next?.lastName };
+}
+
 /** What the profile keeps for cropping again. It goes with the photo it belongs to. */
 function originalPhoto(
   current: User,
@@ -1309,6 +1348,19 @@ function originalPhoto(
   };
 }
 
+/** The whole pictures set aside, once `next` is what is shown. A crop is not kept. */
+function photoHistory(current: User, next: Partial<User>): User["photoHistory"] {
+  const replaced = current.photoOriginalUrl ?? current.photoUrl;
+  const chosen = next.photoUrl ? (next.photoOriginalUrl ?? next.photoUrl) : undefined;
+  const history = (current.photoHistory ?? []).map(
+    (entry) => entry.photoOriginalUrl ?? entry.photoUrl
+  );
+
+  return dedupeStrings([...(replaced ? [replaced] : []), ...history])
+    .filter((picture) => picture !== chosen)
+    .map((photoUrl) => ({ photoUrl }));
+}
+
 /**
  * An organizer's change to someone's photo. A picture they replace or remove is set aside,
  * never erased. Only the whole picture is: a crop is just how it is shown while it is current.
@@ -1316,6 +1368,8 @@ function originalPhoto(
 function organizerPhoto(
   current: User,
   payload: Record<string, unknown>,
+  /** The other pictures held of them, any of which may be chosen again. */
+  others: string[],
   photos?: ProfilePhotoStore
 ): Partial<User> {
   if (typeof payload.photoUrl !== "string" || payload.photoUrl === (current.photoUrl ?? "")) {
@@ -1323,29 +1377,20 @@ function organizerPhoto(
   }
 
   const url = payload.photoUrl;
-  const history = (current.photoHistory ?? []).map(
-    (entry) => entry.photoOriginalUrl ?? entry.photoUrl
-  );
-  const restored = history.includes(url);
+  const restored = others.includes(url);
   if (url && !restored && photos && !photos.keyFor(url, current.userId)) {
     throw badRequest("VALIDATION_FAILED", "That picture isn't one uploaded for them");
   }
 
-  const next = restored
-    ? { photoOriginalUrl: undefined, photoCrop: undefined }
-    : originalPhoto(current, payload, photos);
-  // The picture itself, which cropping it again does not change.
-  const replaced = current.photoOriginalUrl ?? current.photoUrl;
-  const chosen = url ? (next.photoOriginalUrl ?? url) : undefined;
-
-  return {
+  const next = {
     photoUrl: url || undefined,
     photoRemoved: !url,
-    ...next,
-    photoHistory: dedupeStrings([...(replaced ? [replaced] : []), ...history])
-      .filter((picture) => picture !== chosen)
-      .map((photoUrl) => ({ photoUrl }))
+    ...(restored
+      ? { photoOriginalUrl: undefined, photoCrop: undefined }
+      : originalPhoto(current, payload, photos))
   };
+
+  return { ...next, photoHistory: photoHistory(current, next) };
 }
 
 /** Erases the files of `before` that `after` no longer has any use for, such as an old crop. */
@@ -1871,6 +1916,9 @@ export function createAppService(
         }),
         updatedAt: nowIso()
       };
+      if (updated.photoUrl !== current.photoUrl) {
+        updated.photoHistory = photoHistory(current, updated);
+      }
 
       await repository.saveUser(updated);
       await buildAudit(repository, context, "User", updated.userId, "update", current, updated);
@@ -1966,13 +2014,15 @@ export function createAppService(
       }
 
       const now = nowIso();
+      const requested = optionalString(payload.displayName, "displayName");
       const user: User = {
         userId: makeId("user"),
         displayName: await displayNameForNewUser(
           repository,
-          optionalString(payload.displayName, "displayName"),
+          requested,
           email ? toDisplayNameFromEmail(email) : "Unnamed User"
         ),
+        ...splitDisplayName(requested ?? ""),
         pronouns: optionalString(payload.pronouns, "pronouns"),
         photoUrl: optionalString(payload.photoUrl, "photoUrl"),
         email,
@@ -2099,6 +2149,7 @@ export function createAppService(
         ok: true,
         user,
         grants,
+        photos: otherPhotos(user, records),
         history: hasOrgRole(context, ["organizer", "admin"]) ? history : []
       };
     },
@@ -2178,6 +2229,11 @@ export function createAppService(
       return { ok: true };
     },
 
+    async requirePhotoUploadFor(context, userId) {
+      requireOrganizer(context);
+      await requireUser(repository, userId);
+    },
+
     async requirePhotoEditor(context, userId) {
       requireOwnerOrOrganizer(context, userId);
       await requireUser(repository, userId);
@@ -2214,11 +2270,17 @@ export function createAppService(
         signInUpdated = (await identity?.changeEmail(current, nextEmail!)) ?? false;
       }
 
+      const displayName = await changedDisplayName(repository, current, payload.displayName);
+      const others =
+        typeof payload.photoUrl === "string"
+          ? otherPhotos(current, await repository.listPresentationsForUser(userId))
+          : [];
       const updated: User = {
         ...current,
-        displayName: await changedDisplayName(repository, current, payload.displayName),
+        displayName,
+        ...followingNames(current, displayName),
         pronouns: profileText(current.pronouns, payload.pronouns, "pronouns"),
-        ...organizerPhoto(current, payload, photos),
+        ...organizerPhoto(current, payload, others, photos),
         email: nextEmail,
         ...phoneUpdate(current, payload.phone),
         bio: sanitizeBio(profileText(current.bio, payload.bio, "bio"), current.bio),
@@ -2643,7 +2705,7 @@ export function createAppService(
 
       const now = nowIso();
       const event: EventRecord = {
-        eventId: makeId("event"),
+        eventId: await availableEventId(slug, (eventId) => repository.findEventById(eventId)),
         slug,
         name,
         isVolume,
@@ -2662,7 +2724,7 @@ export function createAppService(
         facebookEventId: optionalString(payload.facebookEventId, "facebookEventId"),
         mailchimpCampaignId: optionalString(payload.mailchimpCampaignId, "mailchimpCampaignId"),
         posterAssetIds: optionalArrayOfStrings(payload.posterAssetIds, "posterAssetIds"),
-        publicDescription: optionalString(payload.publicDescription, "publicDescription"),
+        publicDescription: description(payload.publicDescription),
         posterImageUrl: optionalString(payload.posterImageUrl, "posterImageUrl"),
         ticketUrl: optionalString(payload.ticketUrl, "ticketUrl"),
         programPublishedAt: optionalString(payload.programPublishedAt, "programPublishedAt"),
@@ -2672,7 +2734,7 @@ export function createAppService(
         updatedAt: now
       };
 
-      await repository.saveEvent(event);
+      await repository.saveEvent(event, { create: true });
       await buildAudit(repository, context, "Event", event.eventId, "create", undefined, event);
       await ensureMainSession(repository, context.actor.userId, event);
 
@@ -2727,9 +2789,8 @@ export function createAppService(
         throw conflict("EVENT_SLUG_EXISTS", `Event slug '${slug}' already exists`);
       }
       // Absent keeps a value; blank or null clears it.
-      const clearable = (
-        field: "foodTruckInfo" | "accessibilityNotesOverride" | "publicDescription" | "ticketUrl"
-      ) => (payload[field] === undefined ? current[field] : optionalString(payload[field], field));
+      const clearable = (field: "foodTruckInfo" | "accessibilityNotesOverride" | "ticketUrl") =>
+        payload[field] === undefined ? current[field] : optionalString(payload[field], field);
       const updated: EventRecord = {
         ...current,
         slug,
@@ -2761,7 +2822,10 @@ export function createAppService(
           posters?.map((poster) => poster.posterId) ??
           optionalArrayOfStrings(payload.posterAssetIds, "posterAssetIds") ??
           current.posterAssetIds,
-        publicDescription: clearable("publicDescription"),
+        publicDescription:
+          payload.publicDescription === undefined
+            ? current.publicDescription
+            : description(payload.publicDescription),
         // The website's template takes its image from the landscape slot.
         posterImageUrl: posters
           ? websiteImage(posters.find((poster) => poster.slot === "landscape"))
@@ -3060,9 +3124,10 @@ export function createAppService(
           userId: makeId("user"),
           displayName: await displayNameForNewUser(
             repository,
-            optionalString(payload.displayName, "displayName"),
+            requestedName,
             toDisplayNameFromEmail(email ?? "presenter")
           ),
+          ...splitDisplayName(requestedName ?? ""),
           email,
           phone: optionalPhone(payload.phone),
           // Someone new is only a contact until they are invited or confirmed.
@@ -3220,6 +3285,17 @@ export function createAppService(
           | Record<string, string>
           | undefined) ?? current.rsvpBySession;
       const now = nowIso();
+      // Their bio and photo for this event: absent keeps one, and blank clears it.
+      const bio =
+        payload.bio === undefined
+          ? current.bio
+          : sanitizeBio(optionalString(payload.bio, "bio"), current.bio);
+      const headshotUrl =
+        payload.headshotUrl === undefined
+          ? current.headshotUrl
+          : optionalString(payload.headshotUrl, "headshotUrl");
+      const rebio = bio !== current.bio;
+      const rephotographed = headshotUrl !== current.headshotUrl;
       const presentationId =
         payload.presentsWithUserId === undefined
           ? current.presentationId
@@ -3246,15 +3322,17 @@ export function createAppService(
         preferredPronouns:
           optionalString(payload.preferredPronouns, "preferredPronouns") ??
           current.preferredPronouns,
-        bio: sanitizeBio(optionalString(payload.bio, "bio") ?? current.bio, current.bio),
-        headshotUrl: optionalString(payload.headshotUrl, "headshotUrl") ?? current.headshotUrl,
+        bio,
+        headshotUrl,
         socialLinks: sanitizeSocialLinks(payload.socialLinks) ?? current.socialLinks,
         photoUploadUrl:
           optionalString(payload.photoUploadUrl, "photoUploadUrl") ?? current.photoUploadUrl,
         bioSubmittedAt:
-          optionalString(payload.bioSubmittedAt, "bioSubmittedAt") ?? current.bioSubmittedAt,
+          optionalString(payload.bioSubmittedAt, "bioSubmittedAt") ??
+          (rebio ? (bio ? now : undefined) : current.bioSubmittedAt),
         photoSubmittedAt:
-          optionalString(payload.photoSubmittedAt, "photoSubmittedAt") ?? current.photoSubmittedAt,
+          optionalString(payload.photoSubmittedAt, "photoSubmittedAt") ??
+          (rephotographed ? now : current.photoSubmittedAt),
         orderIndex: optionalString(payload.orderIndex, "orderIndex") ?? current.orderIndex,
         emceeNotes: optionalString(payload.emceeNotes, "emceeNotes") ?? current.emceeNotes,
         internalNotes:
@@ -3301,6 +3379,21 @@ export function createAppService(
         if (identity) {
           await identity.syncUser(user, await repository.listGrantsForUser(userId));
         }
+      }
+
+      // What an organizer fills in for them completes the task that asked them for it.
+      for (const type of [
+        ...(rebio ? (["submit_bio"] as const) : []),
+        ...(rephotographed ? (["submit_headshot"] as const) : [])
+      ]) {
+        await syncActionTasks({
+          repository,
+          actorUserId: context.actor.userId,
+          eventId,
+          type,
+          matches: (task) => task.subjectUserId === userId,
+          facts: { presenter: updated }
+        });
       }
 
       const leaving = nextStatus === "declined" || nextStatus === "withdrew";

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { splitDisplayName } from "../domain/person-names";
 import { AppError, badRequest, notFound } from "../../shared/app-error";
 import { makeId } from "../../shared/ids";
 import { nowIso } from "../../shared/time";
@@ -55,7 +56,7 @@ function closedError() {
   return new AppError({
     statusCode: 503,
     code: "PROPOSALS_CLOSED",
-    message: "We're not taking proposals through the website just now."
+    message: "We're not accepting proposals through the website just now."
   });
 }
 
@@ -192,6 +193,7 @@ export function createProposalService(
     const user: User = {
       userId: makeId("user"),
       displayName: await availableDisplayName(repository, answers.name),
+      ...splitDisplayName(answers.name),
       email: answers.email,
       // Only numbers that could be texted are held on a record. The proposal keeps what was typed.
       phone: normalizePhone(answers.phone),

@@ -808,10 +808,21 @@ async function route(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyStru
           requireEventAccess(context, eventId, ["presenter", "emcee", "volunteer"]);
         }
 
+        // An organizer may upload a presenter's headshot, which is filed as theirs.
+        const ownerId =
+          assetKind === "headshot" && typeof payload.userId === "string" && payload.userId
+            ? payload.userId
+            : context.actor.userId;
+        if (ownerId !== context.actor.userId) {
+          requireOrganizer(context);
+          // Refuses anyone who isn't on record, before the ID goes into a file's path.
+          await service.requirePhotoUploadFor(context, ownerId);
+        }
+
         return ok(
           await uploadService.createPresenterAssetUpload({
             eventId,
-            userId: context.actor.userId,
+            userId: ownerId,
             assetKind: assetKind as PresenterUploadAssetKind,
             fileName,
             contentType
