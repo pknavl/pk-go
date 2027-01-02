@@ -4,7 +4,7 @@ import { Markdown } from "@tiptap/markdown";
 import { InputRule } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sanitizeBioHtml } from "../lib/sanitize";
 import { Field, Label } from "./catalyst/fieldset";
 import { Input } from "./catalyst/input";
@@ -74,6 +74,14 @@ export function BioEditor({ label, value, onChange }: BioEditorProps) {
       onChange(currentEditor.getHTML());
     }
   });
+
+  // New data, or a discarded draft, changes what is in the box; typing already matches it.
+  useEffect(() => {
+    const blank = (html: string) => (html === "<p></p>" ? "" : html);
+    if (editor && blank(editor.getHTML()) !== blank(value)) {
+      editor.commands.setContent(value, { emitUpdate: false });
+    }
+  }, [editor, value]);
 
   pasteMarkdown.current = (text) =>
     editor?.commands.insertContent(text, { contentType: "markdown" });

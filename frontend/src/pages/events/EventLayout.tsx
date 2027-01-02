@@ -20,7 +20,7 @@ import { useResource } from "../../hooks/useResource";
 import { getEventDashboard } from "../../lib/api";
 import { formatDate, hasPassed } from "../../lib/dates";
 import type { EventContext } from "./context";
-import { draftSections, hasUnsaved, useDrafts } from "./drafts";
+import { draftSections, useEventDrafts } from "./drafts";
 
 const tabs = [
   { path: "", name: "Overview" },
@@ -39,11 +39,12 @@ export default function EventLayout() {
   const { api } = useSignedIn();
   const { pathname } = useLocation();
   const directory = useDirectory();
-  const resource = useResource(() => getEventDashboard({ ...api, eventId }), eventId);
+  const resource = useResource(() => getEventDashboard({ ...api, eventId }), eventId, {
+    live: ["events", "sessions", "presenters", "presentations", "tasks", "rsvps", "users"]
+  });
   const base = `/events/${eventId}`;
   const navigate = useNavigate();
-  const drafts = useDrafts(eventId);
-  const details = drafts.of("details");
+  const drafts = useEventDrafts(eventId);
   // Asked for with the Edit button, on an event that hasn't happened yet.
   const [editingId, setEditingId] = useState<string>();
   const [discarding, setDiscarding] = useState(false);
@@ -72,15 +73,16 @@ export default function EventLayout() {
         {({ dashboard }) => {
           const past = hasPassed(dashboard.event);
           // Unsaved changes keep it open, so that coming back doesn't hide them.
-          const locked = past && unlockedId !== eventId && !hasUnsaved(eventId);
-          const editing = past ? !locked : editingId === eventId || details.dirty;
+          const locked = past && unlockedId !== eventId && drafts.unsavedSections.length === 0;
+          const editing = past
+            ? !locked
+            : editingId === eventId || drafts.unsavedSections.includes("details");
           const context: EventContext = {
             eventId,
             dashboard,
             reload,
             locked,
             editing,
-            drafts,
             doneEditing: () => setEditingId(undefined),
             users: directory.users,
             organizerIds: directory.organizerIds,

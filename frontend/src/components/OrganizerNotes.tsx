@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
 import { useResource } from "../hooks/useResource";
 import { addUserComment, listUserComments } from "../lib/api";
 import { formatDateTime } from "../lib/dates";
@@ -19,8 +19,11 @@ export function OrganizerNotes({
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const [comment, setComment] = useState("");
-  const resource = useResource(() => listUserComments({ ...api, userId }), userId);
+  const draft = useDraft(`note/${userId}`, { comment: "" });
+  const { comment } = draft.values;
+  const resource = useResource(() => listUserComments({ ...api, userId }), userId, {
+    live: ["comments"]
+  });
 
   return (
     <Panel title="Organizer notes">
@@ -33,7 +36,7 @@ export function OrganizerNotes({
               userId,
               body: { body: comment.trim(), visibility: "organizer_only" }
             });
-            setComment("");
+            draft.discard();
             await resource.reload();
             return "Comment added";
           });
@@ -41,7 +44,7 @@ export function OrganizerNotes({
       >
         <Field>
           <Label>Note</Label>
-          <Textarea value={comment} onChange={(e) => setComment(e.target.value)} />
+          <Textarea value={comment} onChange={(e) => draft.set({ comment: e.target.value })} />
         </Field>
         <Button type="submit" className="mt-3" disabled={busy || !comment.trim()}>
           Add Comment

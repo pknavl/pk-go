@@ -1,33 +1,32 @@
 import { faPlus, faTrash } from "@fortawesome/free-solid-svg-icons";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
 import { Checkbox } from "../components/catalyst/checkbox";
 import { Input } from "../components/catalyst/input";
 import { Icon, IconButton, Loaded, PageHeader, Panel, RowButton } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
+import { DraftNotice } from "../components/DraftNotice";
 import { useResource } from "../hooks/useResource";
 import { getRedirects, putRedirects } from "../lib/api";
-import { fromMappings, isBlank, Redirect, redirectProblems, toMappings } from "../lib/redirects";
+import { fromMappings, Redirect, redirectProblems, toMappings } from "../lib/redirects";
 
 const columns = "grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_3rem_2.5rem] items-start gap-3";
 const blank: Redirect = { from: "", to: "", temporary: false };
 
-function RedirectsForm({ saved }: { saved: string }) {
+function RedirectsForm({ saved, onSaved }: { saved: string; onSaved: () => Promise<void> }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const nextId = useRef(0);
-  const withId = (redirect: Redirect) => ({ ...redirect, id: nextId.current++ });
-  const [rows, setRows] = useState(() => {
-    const held = fromMappings(saved);
-    return (held.length > 0 ? held : [blank]).map(withId);
-  });
+  const held = fromMappings(saved);
+  const draft = useDraft("redirects", { rows: held.length > 0 ? held : [blank] });
+  const { rows } = draft.values;
   // Problems are pointed out once saving has been tried, not while a row is first typed.
   const [tried, setTried] = useState(false);
   const problems = tried ? redirectProblems(rows) : [];
 
-  const change = (id: number, changes: Partial<Redirect>) =>
-    setRows((current) => current.map((row) => (row.id === id ? { ...row, ...changes } : row)));
+  const change = (index: number, changes: Partial<Redirect>) =>
+    draft.set({ rows: rows.map((row, i) => (i === index ? { ...row, ...changes } : row)) });
 
   return (
     <form
@@ -40,10 +39,8 @@ function RedirectsForm({ saved }: { saved: string }) {
         }
         void run(async () => {
           const { count } = await putRedirects({ ...api, mappings: toMappings(rows) });
-          setRows((current) => {
-            const filled = current.filter((row) => !isBlank(row));
-            return filled.length > 0 ? filled : [withId(blank)];
-          });
+          await onSaved();
+          draft.discard();
           setTried(false);
           return `Redirects saved: ${count}`;
         });
@@ -58,7 +55,7 @@ function RedirectsForm({ saved }: { saved: string }) {
         {rows.map((row, index) => {
           const number = index + 1;
           const problem = problems[index] ?? {};
-          const error = `redirect-${row.id}-error`;
+          const error = `redirect-${index}-error`;
           const field = (key: "from" | "to", name: string, placeholder: string) => (
             <div>
               <Input
@@ -69,7 +66,7 @@ function RedirectsForm({ saved }: { saved: string }) {
                 spellCheck={false}
                 autoCapitalize="none"
                 value={row[key]}
-                onChange={(e) => change(row.id, { [key]: e.target.value })}
+                onChange={(e) => change(index, { [key]: e.target.value })}
               />
               {problem[key] ? (
                 <p id={`${error}-${key}`} className="mt-1 text-sm text-red-600">
@@ -80,19 +77,19 @@ function RedirectsForm({ saved }: { saved: string }) {
           );
 
           return (
-            <li key={row.id} className={columns}>
+            <li key={index} className={columns}>
               {field("from", "From", "/apply")}
               {field("to", "To", "https://…")}
               <div className="flex h-9 items-center justify-center">
                 <Checkbox
                   aria-label={`Temporary, row ${number}`}
                   checked={row.temporary}
-                  onChange={(temporary) => change(row.id, { temporary })}
+                  onChange={(temporary) => change(index, { temporary })}
                 />
               </div>
               <IconButton
                 aria-label={`Delete row ${number}`}
-                onClick={() => setRows((current) => current.filter(({ id }) => id !== row.id))}
+                onClick={() => draft.set({ rows: rows.filter((_, i) => i !== index) })}
               >
                 <Icon icon={faTrash} />
               </IconButton>
@@ -100,8 +97,11 @@ function RedirectsForm({ saved }: { saved: string }) {
           );
         })}
       </ul>
+      <div className="mt-4">
+        <DraftNotice draft={draft} discard />
+      </div>
       <div className="mt-6 flex flex-wrap justify-between gap-3">
-        <RowButton onClick={() => setRows((current) => [...current, withId(blank)])}>
+        <RowButton onClick={() => draft.set({ rows: [...rows, blank] })}>
           <Icon icon={faPlus} />
           Add Redirect
         </RowButton>
@@ -115,13 +115,15 @@ function RedirectsForm({ saved }: { saved: string }) {
 
 export default function SitePage() {
   const { api } = useSignedIn();
-  const resource = useResource(() => getRedirects(api));
+  const resource = useResource(() => getRedirects(api), "", { live: ["redirects"] });
 
   return (
     <>
       <PageHeader title="Website" />
       <Panel title="Redirects">
-        <Loaded resource={resource}>{({ mappings }) => <RedirectsForm saved={mappings} />}</Loaded>
+        <Loaded resource={resource}>
+          {({ mappings }) => <RedirectsForm saved={mappings} onSaved={resource.reload} />}
+        </Loaded>
       </Panel>
     </>
   );

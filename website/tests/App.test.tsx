@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
@@ -197,6 +197,7 @@ describe("public website", () => {
 });
 
 describe("proposal form", () => {
+  beforeEach(() => localStorage.clear());
   const type = (label: string, value: string) =>
     fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value } });
   const send = () => fireEvent.click(screen.getByRole("button", { name: "Submit proposal" }));
@@ -294,6 +295,47 @@ describe("proposal form", () => {
       expect(screen.getByRole("button", { name: "Submit proposal" })).toBeEnabled()
     );
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Pat Proposer");
+  });
+
+  it("keeps what was typed through a refresh and a failed send, until it arrives", async () => {
+    apiMocks.submitProposal.mockRejectedValueOnce(new ProposalError("Please try again later."));
+    await fillIn();
+    send();
+    await screen.findByRole("alert");
+
+    cleanup();
+    renderAt("/be-a-presenter");
+    await screen.findByRole("button", { name: "Submit proposal" });
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Pat Proposer");
+
+    send();
+    await screen.findByText("Thanks, we have your proposal!");
+    expect(localStorage.getItem("pkgo:draft:public:proposal")).toBeNull();
+  });
+
+  it("forgets what was typed after a day", async () => {
+    await fillIn();
+    cleanup();
+    const later = Date.now() + 25 * 60 * 60 * 1000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+
+    renderAt("/be-a-presenter");
+    await screen.findByRole("button", { name: "Submit proposal" });
+
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("");
+    expect(localStorage.getItem("pkgo:draft:public:proposal")).toBeNull();
+    clock.mockRestore();
+  });
+
+  it("can start over from what was kept", async () => {
+    await fillIn();
+    expect(screen.queryByRole("button", { name: "Clear form" })).not.toBeInTheDocument();
+
+    cleanup();
+    renderAt("/be-a-presenter");
+    fireEvent.click(await screen.findByRole("button", { name: "Clear form" }));
+
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("");
   });
 });
 

@@ -13,7 +13,10 @@ import { errorMessage } from "../../lib/format";
 import { posterSizes, resizeImage } from "../../lib/images";
 import { assignSlots, posterSlots } from "../../lib/posters";
 import { uploadPresenterAsset } from "../../lib/uploads";
+import { DraftNotice } from "../../components/DraftNotice";
+import { useDraft } from "../../hooks/useDraft";
 import { useEventContext } from "./context";
+import { eventDraft } from "./drafts";
 
 function postersOf(event: EventRecord): EventPoster[] {
   // An image set before there was a list is the website's, so it takes that slot.
@@ -25,13 +28,18 @@ function postersOf(event: EventRecord): EventPoster[] {
 
 export default function MarketingTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, reload, locked, drafts } = useEventContext();
+  const { eventId, dashboard, reload, locked } = useEventContext();
   const { busy, run } = useAction();
-  const [stored, setStored] = useState(() => postersOf(dashboard.event));
+  // What a save answered with stands until the event is fetched again.
+  const [answered, setAnswered] = useState<{ over: EventRecord; posters: EventPoster[] }>();
+  const stored = answered?.over === dashboard.event ? answered.posters : postersOf(dashboard.event);
   // Descriptions typed and not yet saved, by the poster's address.
-  const draft = drafts.of("marketing");
+  const draft = useDraft<Record<string, string>>(
+    eventDraft(eventId, "marketing"),
+    Object.fromEntries(stored.map((poster) => [poster.url, poster.description ?? ""]))
+  );
   const posters = stored.map((poster) =>
-    poster.url in draft.changes ? { ...poster, description: draft.changes[poster.url] } : poster
+    poster.url in draft.changes ? { ...poster, description: draft.values[poster.url] } : poster
   );
   const [uploads, setUploads] = useState(0);
   const [dragged, setDragged] = useState<string | null>(null);
@@ -39,10 +47,10 @@ export default function MarketingTab() {
 
   async function save(next: EventPoster[]) {
     const { event } = await patchEvent({ ...api, eventId, body: { posters: next } });
-    setStored(event.posters ?? next);
+    setAnswered({ over: dashboard.event, posters: event.posters ?? next });
+    await reload();
     // Every save carries the descriptions as typed.
     draft.discard();
-    await reload();
   }
 
   /** Stores a picture as uploaded, along with the smaller copies used to show it. */
@@ -156,12 +164,7 @@ export default function MarketingTab() {
         <Textarea
           rows={2}
           value={poster.description ?? ""}
-          onChange={(e) =>
-            draft.change(
-              Object.fromEntries(stored.map((item) => [item.url, item.description ?? ""])),
-              { [poster.url]: e.target.value }
-            )
-          }
+          onChange={(e) => draft.set({ [poster.url]: e.target.value })}
         />
       </Field>
       <Field>
@@ -260,13 +263,14 @@ export default function MarketingTab() {
           )}
         </section>
 
+        <DraftNotice draft={draft} />
         {posters.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || !draft.dirty}>
               Save Descriptions
             </Button>
             {draft.dirty ? (
-              <Button outline disabled={busy} onClick={draft.discard}>
+              <Button outline disabled={busy} onClick={() => draft.discard()}>
                 Discard changes
               </Button>
             ) : null}

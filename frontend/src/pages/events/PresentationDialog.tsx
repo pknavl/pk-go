@@ -1,42 +1,52 @@
 import { faArrowUpRightFromSquare } from "@fortawesome/free-solid-svg-icons";
-import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Field, Label } from "../../components/catalyst/fieldset";
 import { Input } from "../../components/catalyst/input";
 import { Text } from "../../components/catalyst/text";
+import { DraftNotice } from "../../components/DraftNotice";
 import { MaterialHistory } from "../../components/PresentationMaterials";
 import { Icon, Loaded, InfoDialog } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
+import { useDraft } from "../../hooks/useDraft";
 import { useResource } from "../../hooks/useResource";
 import { getPresentation, patchPresentation, provisionPresenterTemplate } from "../../lib/api";
 
 function VideoLink({
+  record,
   saved,
   busy,
   onSave
 }: {
+  /** What the draft is filed under. */
+  record: string;
   saved: string;
   busy: boolean;
-  onSave: (videoUrl: string) => void;
+  onSave: (videoUrl: string) => Promise<boolean>;
 }) {
-  const [videoUrl, setVideoUrl] = useState(saved);
+  const draft = useDraft(record, { videoUrl: saved });
+  const { videoUrl } = draft.values;
 
   return (
     <form
-      className="flex items-end gap-3"
+      className="flex flex-wrap items-end gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(videoUrl);
+        void onSave(videoUrl).then((done) => done && draft.discard());
       }}
     >
       <Field className="flex-1">
         <Label>YouTube Video Link</Label>
-        <Input type="url" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} />
+        <Input
+          type="url"
+          value={videoUrl}
+          onChange={(e) => draft.set({ videoUrl: e.target.value })}
+        />
       </Field>
       <Button type="submit" outline disabled={busy || videoUrl === saved}>
         Save Link
       </Button>
+      <DraftNotice draft={draft} labels={{ videoUrl: "YouTube Video Link" }} discard />
     </form>
   );
 }
@@ -59,7 +69,8 @@ export function PresentationDialog({
   const { busy, run } = useAction();
   const resource = useResource(
     () => getPresentation({ ...api, eventId, presentationId }),
-    presentationId
+    presentationId,
+    { live: ["presentations", "presenters"] }
   );
 
   return (
@@ -99,11 +110,11 @@ export function PresentationDialog({
               </div>
             ) : null}
             <VideoLink
-              key={presentation.videoUrl ?? ""}
+              record={`video-link/${eventId}/${presentationId}`}
               saved={presentation.videoUrl ?? ""}
               busy={busy}
               onSave={(videoUrl) =>
-                void run(async () => {
+                run(async () => {
                   const body = { videoUrl };
                   await patchPresentation({ ...api, eventId, presentationId, body });
                   await resource.reload();

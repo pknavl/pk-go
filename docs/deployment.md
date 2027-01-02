@@ -12,7 +12,7 @@ Terraform and Serverless Framework Compose manage separate resource groups:
 - `infra/terraform/bootstrap` creates account-level prerequisites such as GitHub OIDC deployment roles. It does not create application resources.
 - `infra/terraform/org` manages organization-level DNS access and related resources.
 - `infra/terraform/dev` and `infra/terraform/prod` invoke `infra/terraform/main` to create environment resources such as Cognito, frontend and uploads buckets, CloudFront, certificates, and SSM parameters.
-- `serverless/infra` creates the application and WebSocket DynamoDB tables.
+- `serverless/infra` creates the application and WebSocket DynamoDB tables, and the application table's stream, which `app` subscribes to for [live updates](realtime.md). The stream is added to an existing table in place; `infra` must be deployed before `app`, as Compose already does.
 - `serverless/app`, `serverless/ws`, and `serverless/api` create application Lambda/API Gateway resources. Serverless Compose deploys `infra` first, then dependent services.
 - GitHub Actions coordinates ongoing Terraform and Serverless deployments. `main` targets dev; `live` targets production. The Manual Deploy to Dev workflow can deploy a selected branch to dev.
 

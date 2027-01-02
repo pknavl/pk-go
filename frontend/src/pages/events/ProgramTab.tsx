@@ -7,20 +7,21 @@ import { Panel } from "../../components/ui";
 import { useAction } from "../../hooks/useAction";
 import { patchEvent } from "../../lib/api";
 import { formatDateTime } from "../../lib/dates";
+import { DraftNotice } from "../../components/DraftNotice";
+import { useDraft } from "../../hooks/useDraft";
 import { useEventContext } from "./context";
+import { eventDraft } from "./drafts";
 
 export default function ProgramTab() {
   const { api } = useSignedIn();
-  const { eventId, dashboard, reload, drafts } = useEventContext();
+  const { eventId, dashboard, reload } = useEventContext();
   const { event } = dashboard;
   const { busy, run } = useAction();
-  const draft = drafts.of("program");
-  const saved = {
+  const draft = useDraft(eventDraft(eventId, "program"), {
     publicDescription: event.publicDescription ?? "",
     ticketUrl: event.ticketUrl ?? ""
-  };
-  const form = { ...saved, ...draft.changes };
-  const set = (change: Partial<typeof saved>) => draft.change(saved, change);
+  });
+  const { values: form, set } = draft;
 
   /** What has been typed goes along, so that what is published is what is on screen. */
   const save = (body: Record<string, unknown>, message: string) =>
@@ -61,12 +62,16 @@ export default function ProgramTab() {
             <Label>Ticket URL</Label>
             <Input value={form.ticketUrl} onChange={(e) => set({ ticketUrl: e.target.value })} />
           </Field>
+          <DraftNotice
+            draft={draft}
+            labels={{ publicDescription: "Public Description", ticketUrl: "Ticket URL" }}
+          />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || !draft.dirty}>
               Save Program Details
             </Button>
             {draft.dirty ? (
-              <Button outline disabled={busy} onClick={draft.discard}>
+              <Button outline disabled={busy} onClick={() => draft.discard()}>
                 Discard changes
               </Button>
             ) : null}

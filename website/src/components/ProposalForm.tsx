@@ -1,4 +1,15 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import {
+  discardDraft,
+  editDraft,
+  parseDraft,
+  rawDraft,
+  readDraft,
+  keepDraftsFor,
+  removeExpiredDrafts,
+  subscribeDrafts,
+  viewDraft
+} from "@pkgo/shared/drafts";
+import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ProposalAnswers, ProposalError, submitProposal } from "../lib/api";
 import { Button } from "./catalyst/button";
 import {
@@ -51,6 +62,14 @@ const blank: ProposalAnswers = {
   leaveBlank: ""
 };
 
+/** Where what has been typed is kept until it is sent. The trap for bots is not part of it. */
+const DRAFT = "public:proposal";
+// It holds contact details, and the computer may well be shared.
+keepDraftsFor(1);
+const fields = Object.fromEntries(
+  Object.entries(blank).filter(([field]) => field !== "leaveBlank")
+) as Omit<ProposalAnswers, "leaveBlank">;
+
 type Errors = Partial<Record<keyof ProposalAnswers, string>>;
 
 /** The same rules as the server's, which has the last word. */
@@ -83,7 +102,15 @@ function check(answers: ProposalAnswers): Errors {
 }
 
 export function ProposalForm() {
-  const [answers, setAnswers] = useState(blank);
+  const raw = useSyncExternalStore(subscribeDrafts, () => rawDraft(DRAFT));
+  const [leaveBlank, setLeaveBlank] = useState("");
+  const answers: ProposalAnswers = {
+    ...viewDraft(parseDraft(raw), fields).values,
+    leaveBlank
+  };
+  // Typed before this visit, so there is a way to start over.
+  const [restored, setRestored] = useState(() => Boolean(readDraft(DRAFT)));
+  useEffect(removeExpiredDrafts, []);
   const [errors, setErrors] = useState<Errors>({});
   const [state, setState] = useState<"editing" | "sending" | "sent">("editing");
   const [failure, setFailure] = useState<{ message: string; closed?: boolean }>();
@@ -96,9 +123,9 @@ export function ProposalForm() {
     }
   }, [state]);
 
-  const set = (field: keyof ProposalAnswers) => (value: string) =>
-    setAnswers((current) => ({ ...current, [field]: value }));
-  const bound = (field: keyof ProposalAnswers, maxLength: number) => ({
+  const set = (field: keyof typeof fields) => (value: string) =>
+    editDraft(DRAFT, fields, { [field]: value });
+  const bound = (field: keyof typeof fields, maxLength: number) => ({
     name: field,
     value: answers[field],
     maxLength,
@@ -127,6 +154,8 @@ export function ProposalForm() {
     setState("sending");
     try {
       await submitProposal(answers);
+      // Only once it has arrived: a failed or offline send keeps it.
+      discardDraft(DRAFT);
       setState("sent");
     } catch (reason) {
       setFailure(reason instanceof ProposalError ? reason : { message: "Something went wrong." });
@@ -251,7 +280,7 @@ export function ProposalForm() {
             tabIndex={-1}
             autoComplete="off"
             value={answers.leaveBlank}
-            onChange={(event) => set("leaveBlank")(event.target.value)}
+            onChange={(event) => setLeaveBlank(event.target.value)}
           />
         </label>
       </div>
@@ -268,9 +297,23 @@ export function ProposalForm() {
           <ProposalEmail />.
         </p>
       ) : null}
-      <Button type="submit" color="yellow" disabled={state === "sending"}>
-        {state === "sending" ? "Sending…" : "Submit proposal"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" color="yellow" disabled={state === "sending"}>
+          {state === "sending" ? "Sending…" : "Submit proposal"}
+        </Button>
+        {restored && raw ? (
+          <Button
+            plain
+            onClick={() => {
+              discardDraft(DRAFT);
+              setRestored(false);
+              setErrors({});
+            }}
+          >
+            Clear form
+          </Button>
+        ) : null}
+      </div>
     </form>
   );
 }

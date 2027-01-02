@@ -15,6 +15,7 @@ import { ComponentProps, ReactNode, useId } from "react";
 import type { Resource } from "../hooks/useResource";
 import { label } from "../lib/format";
 import { Badge } from "./catalyst/badge";
+import { DraftNotice } from "./DraftNotice";
 import { Tip } from "./Tip";
 import { Button } from "./catalyst/button";
 import {
@@ -235,6 +236,8 @@ export function FormDialog({
   size,
   busy,
   onSubmit,
+  draft,
+  labels,
   children
 }: {
   open: boolean;
@@ -245,6 +248,10 @@ export function FormDialog({
   size?: DialogSize;
   busy: boolean;
   onSubmit: () => void;
+  /** What has been typed here, which closing keeps. */
+  draft?: ComponentProps<typeof DraftNotice>["draft"];
+  /** What its fields are called. */
+  labels?: Record<string, string>;
   children: ReactNode;
 }) {
   return (
@@ -258,7 +265,10 @@ export function FormDialog({
         }}
       >
         <DialogTitle>{title}</DialogTitle>
-        <DialogBody className="space-y-6">{children}</DialogBody>
+        <DialogBody className="space-y-6">
+          {children}
+          {draft ? <DraftNotice draft={draft} labels={labels} discard /> : null}
+        </DialogBody>
         <DialogActions>
           <Button plain onClick={onClose}>
             {cancelLabel}

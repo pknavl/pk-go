@@ -28,7 +28,9 @@ const compare: Record<SortKey, (left: ProposalRecord, right: ProposalRecord) => 
 
 export default function ProposalsPage() {
   const { api } = useSignedIn();
-  const resource = useResource(() => listProposals(api));
+  const resource = useResource(() => listProposals(api), "", {
+    live: ["proposals", "tasks", "users"]
+  });
   // Filters live in the address, so that coming back from a proposal keeps them.
   const [params, setParams] = useSearchParams();
   const [sort, setSort] = useState<Sort<SortKey>>({ key: "submitted", direction: "desc" });

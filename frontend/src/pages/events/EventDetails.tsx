@@ -13,7 +13,9 @@ import { useAction } from "../../hooks/useAction";
 import { EventRecord, patchEvent } from "../../lib/api";
 import { dayKey, formatDate, formatTime, fromDateInput, hasPassed } from "../../lib/dates";
 import { label } from "../../lib/format";
-import type { Draft } from "./drafts";
+import { DraftNotice } from "../../components/DraftNotice";
+import { useDraft } from "../../hooks/useDraft";
+import { eventDraft } from "./drafts";
 
 const statuses: EventRecord["status"][] = [
   "draft",
@@ -40,6 +42,20 @@ const formOf = (event: EventRecord) => ({
 type Form = ReturnType<typeof formOf>;
 type Changes = Partial<Form>;
 
+const labels = {
+  volumeNumber: "Volume number",
+  slug: "Slug",
+  name: "Name",
+  date: "Date",
+  venueName: "Venue",
+  doorsTime: "Doors",
+  eventStartTime: "Start",
+  eventEndTime: "End",
+  status: "Status",
+  foodTruckInfo: "Food truck",
+  accessibilityNotesOverride: "Accessibility notes"
+};
+
 const times = [
   ["doorsTime", "Doors"],
   ["eventStartTime", "Start"],
@@ -50,19 +66,18 @@ const times = [
 export function EventDetails({
   event,
   editing,
-  draft,
   onSaved,
   onDone
 }: {
   event: EventRecord;
   editing: boolean;
-  draft: Draft;
   onSaved: () => Promise<void>;
   /** Called after saving or cancelling. */
   onDone: () => void;
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
+  const draft = useDraft<Form>(eventDraft(event.eventId, "details"), formOf(event));
 
   if (!editing) {
     const facts = [
@@ -91,9 +106,9 @@ export function EventDetails({
     );
   }
 
-  const typed = draft.changes as Changes;
-  const form: Form = { ...formOf(event), ...typed };
-  const set = (patch: Changes) => draft.change(formOf(event), patch as Record<string, string>);
+  const typed: Changes = draft.changes;
+  const form = draft.values;
+  const set = draft.set;
   // A past event stays in edit mode until it is locked, so there is only typing to throw away.
   const past = hasPassed(event);
 
@@ -212,6 +227,9 @@ export function EventDetails({
               onChange={(e) => set({ accessibilityNotesOverride: e.target.value })}
             />
           </Field>
+        </div>
+        <div className="mt-6">
+          <DraftNotice draft={draft} labels={labels} />
         </div>
         <div className="mt-6 flex flex-wrap gap-3">
           <Button type="submit" disabled={busy || !draft.dirty}>

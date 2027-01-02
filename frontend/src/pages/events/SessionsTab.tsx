@@ -1,6 +1,6 @@
 import { useResource } from "../../hooks/useResource";
 import { faPlus, faUsers } from "@fortawesome/free-solid-svg-icons";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
@@ -22,6 +22,7 @@ import { EmptyState, FormDialog, Icon, Panel, RowButton } from "../../components
 import { TimeSelect } from "../../components/TimeSelect";
 import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
+import { useDraft } from "../../hooks/useDraft";
 import { byPresentation, rosterOrder } from "../../lib/presentations";
 import {
   createSession,
@@ -66,21 +67,28 @@ function formFor(session?: SessionRecord) {
   };
 }
 
-type Form = ReturnType<typeof formFor>;
-
 export default function SessionsTab() {
   const { me, api } = useSignedIn();
   const { eventId, dashboard, nameFor, reload, users } = useEventContext();
   const { busy, run } = useAction();
-  const [form, setForm] = useState<Form | null>(null);
+  /** The session being edited, "" for a new one, or none. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const draft = useDraft(
+    `session/${eventId}/${editingId || "new"}`,
+    formFor(dashboard.sessions.find((session) => session.sessionId === editingId))
+  );
+  const form = editingId === null ? null : draft.values;
   // The server writes these, so they read the same here as in Slack. Reloaded when answers change.
-  const summaries = useResource(
+  const fetched = useResource(
     () => getRehearsalSummaries({ ...api, eventId }),
     JSON.stringify([dashboard.sessions, dashboard.presenters, dashboard.organizerRsvps])
   ).data?.summaries;
+  // The last ones stay on screen while newer ones are written.
+  const held = useRef(fetched);
+  held.current = fetched ?? held.current;
+  const summaries = held.current;
   const [deleting, setDeleting] = useState<SessionRecord | null>(null);
-  const set = (change: Partial<Form>) =>
-    setForm((current) => (current ? { ...current, ...change } : current));
+  const set = draft.set;
 
   const mainSession = dashboard.sessions.find((s) => s.kind === "event");
   const organizerRsvps = dashboard.organizerRsvps ?? [];
@@ -154,9 +162,9 @@ export default function SessionsTab() {
       return;
     }
 
-    const draft = form!;
+    const typed = form!;
     void run(async () => {
-      const { sessionId, ...fields } = draft;
+      const { sessionId, ...fields } = typed;
       const body = {
         kind: fields.kind,
         // The start time, when there is one, is also the time of the date.
@@ -180,8 +188,9 @@ export default function SessionsTab() {
       } else {
         await createSession({ ...api, eventId, body });
       }
-      setForm(null);
       await reload();
+      draft.discard();
+      setEditingId(null);
       return sessionId ? "Session updated" : "Session created";
     });
   }
@@ -201,7 +210,7 @@ export default function SessionsTab() {
       <Panel
         title="Sessions"
         actions={
-          <Button onClick={() => setForm(formFor())}>
+          <Button onClick={() => setEditingId("")}>
             <Icon icon={faPlus} />
             Add session
           </Button>
@@ -228,7 +237,7 @@ export default function SessionsTab() {
                   <TableCell>{formatDateTime(session.date)}</TableCell>
                   <TableCell>{session.venueOverride ?? dashboard.event.venueName}</TableCell>
                   <TableCell className="text-right">
-                    <RowButton onClick={() => setForm(formFor(session))}>Edit</RowButton>
+                    <RowButton onClick={() => setEditingId(session.sessionId)}>Edit</RowButton>
                     {/* The event's own session goes only with the event. */}
                     {session.kind === "event" ? null : (
                       <RowButton onClick={() => setDeleting(session)}>Delete</RowButton>
@@ -369,7 +378,20 @@ export default function SessionsTab() {
 
       <FormDialog
         open={form !== null}
-        onClose={() => setForm(null)}
+        onClose={() => setEditingId(null)}
+        draft={draft}
+        labels={{
+          kind: "Kind",
+          date: "Date",
+          startTime: "Start time",
+          endTime: "End time",
+          venueOverride: "Venue override",
+          isVirtual: "Virtual session",
+          meetingUrl: "Meeting URL",
+          presenterRsvpDeadline: "RSVP due date",
+          notes: "Notes",
+          rsvpEnabled: "RSVP"
+        }}
         title={form?.sessionId ? "Edit session" : "Add session"}
         submitLabel={form?.sessionId ? "Update Session" : "Create Session"}
         busy={busy}

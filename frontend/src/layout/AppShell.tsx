@@ -69,9 +69,9 @@ function KeyHint({ letter, collapsed }: { letter: string; collapsed?: boolean })
 }
 
 /** Something shown in the navigation, kept up with what is changed and where the user goes. */
-function useNavResource<T>(load: () => Promise<T>): T | undefined {
+function useNavResource<T>(load: () => Promise<T>, live: string[]): T | undefined {
   const { pathname } = useLocation();
-  const { data, reload } = useResource(load);
+  const { data, reload } = useResource(load, "", { live });
   const visited = useRef(pathname);
 
   useEffect(() => {
@@ -356,8 +356,12 @@ export function AppShell() {
     setHelpOpen(true);
   };
 
-  const openTasks = useNavResource(() => getMyTaskCount(api))?.count ?? 0;
-  const listed = useNavResource(async () => (access.isOrganizer ? listEvents(api) : undefined));
+  const openTasks =
+    useNavResource(() => getMyTaskCount(api), ["tasks", "events", "grants"])?.count ?? 0;
+  const listed = useNavResource(
+    async () => (access.isOrganizer ? listEvents(api) : undefined),
+    ["events"]
+  );
   const events = navEvents(listed?.events ?? []);
   const chord = useShortcuts(items, openHelp, events);
 

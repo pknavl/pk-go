@@ -164,7 +164,6 @@ export default function OverviewTab() {
       <EventDetails
         event={dashboard.event}
         editing={context.editing}
-        draft={context.drafts.of("details")}
         onSaved={reload}
         onDone={context.doneEditing}
       />

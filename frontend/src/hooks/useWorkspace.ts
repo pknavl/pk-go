@@ -90,7 +90,9 @@ async function loadForParticipant(api: Api, access: Access, me: UserRecord) {
 export function useWorkspace() {
   const { api, access, me } = useSignedIn();
 
-  return useResource(() =>
-    access.isOrganizer ? loadForOrganizer(api) : loadForParticipant(api, access, me.user)
+  return useResource(
+    () => (access.isOrganizer ? loadForOrganizer(api) : loadForParticipant(api, access, me.user)),
+    "",
+    { live: ["tasks", "events", "sessions", "presenters", "users", "grants"] }
   );
 }

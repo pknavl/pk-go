@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
 import { patchTask, TaskRecord } from "../lib/api";
 import { dayKey, fromDateInput, fromExpiryInput } from "../lib/dates";
 import { isPersonal } from "../lib/tasks";
@@ -40,30 +40,30 @@ export function EditTaskDialog({
         ? SEVERAL
         : (task.assigneeIds[0] ?? (task.assignmentMode === "claimable" ? "" : NOBODY))
   };
-  const [form, setForm] = useState(initial);
-  const set = (change: Partial<typeof initial>) =>
-    setForm((current) => ({ ...current, ...change }));
+  const draft = useDraft(`task/${task.taskId}`, initial);
+  const { values: form, set } = draft;
   // The present assignee may not be an organizer, a presenter for instance.
   const choices = [...new Set([...organizerIds, ...task.assigneeIds])];
 
   async function submit() {
     // Only what was changed is sent, so that an untouched date keeps its time of day.
+    const { changes } = draft;
     const body: Record<string, unknown> = {};
-    if (form.title !== initial.title) {
-      body.title = form.title;
+    if (changes.title !== undefined) {
+      body.title = changes.title;
     }
-    if (form.description !== initial.description) {
-      body.description = form.description;
+    if (changes.description !== undefined) {
+      body.description = changes.description;
     }
-    if (form.dueDate !== initial.dueDate) {
-      body.dueDate = fromDateInput(form.dueDate);
+    if (changes.dueDate !== undefined) {
+      body.dueDate = fromDateInput(changes.dueDate);
     }
-    if (form.expiresAt !== initial.expiresAt) {
-      body.expiresAt = fromExpiryInput(form.expiresAt);
+    if (changes.expiresAt !== undefined) {
+      body.expiresAt = fromExpiryInput(changes.expiresAt);
     }
-    if (form.assigneeId !== initial.assigneeId) {
-      body.assigneeIds = form.assigneeId ? [form.assigneeId] : [];
-      body.assignmentMode = form.assigneeId ? "assigned" : "claimable";
+    if (changes.assigneeId !== undefined) {
+      body.assigneeIds = changes.assigneeId ? [changes.assigneeId] : [];
+      body.assignmentMode = changes.assigneeId ? "assigned" : "claimable";
     }
 
     const saved = await run(async () => {
@@ -73,6 +73,7 @@ export function EditTaskDialog({
     });
 
     if (saved) {
+      draft.discard();
       onClose();
     }
   }
@@ -85,6 +86,14 @@ export function EditTaskDialog({
       submitLabel="Save"
       busy={busy}
       onSubmit={() => void submit()}
+      draft={draft}
+      labels={{
+        title: "Title",
+        description: "Description",
+        dueDate: "Due date",
+        expiresAt: "Expires",
+        assigneeId: "Assignee"
+      }}
     >
       <Field>
         <Label>Title</Label>

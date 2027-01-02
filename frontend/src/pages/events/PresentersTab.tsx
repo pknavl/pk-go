@@ -37,6 +37,7 @@ import { People } from "../../components/People";
 import { gravatarFor, UserAvatar } from "../../components/UserAvatar";
 import { ConfirmPresenterDialog } from "./ConfirmPresenterDialog";
 import { useAction } from "../../hooks/useAction";
+import { useDraft } from "../../hooks/useDraft";
 import { useResource } from "../../hooks/useResource";
 import {
   createPresenter,
@@ -98,7 +99,7 @@ function Suggestions({
   onPick: (entry: ContactEntry) => void;
 }) {
   const { api } = useSignedIn();
-  const resource = useResource(() => listContacts(api));
+  const resource = useResource(() => listContacts(api), "", { live: ["users", "presenters"] });
   const search = query.trim().toLowerCase();
   const matches = search
     ? (resource.data?.contacts ?? [])
@@ -145,17 +146,12 @@ export default function PresentersTab() {
   const past = hasPassed(dashboard.event);
   const { busy, run } = useAction();
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState(emptyPresenter);
+  const added = useDraft(`presenter/new/${eventId}`, emptyPresenter);
+  const form = added.values;
+  const setForm = added.set;
   const [dragId, setDragId] = useState<string | null>(null);
-  const [details, setDetails] = useState<{
-    userId: string;
-    programDisplayName: string;
-    emceeNotes: string;
-    internalNotes: string;
-    hiddenFromProgram: boolean;
-    organizerIds: string[];
-    presentsWith: string;
-  } | null>(null);
+  /** Whose details are open. */
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const ordered = rosterOrder(dashboard.presenters);
@@ -171,6 +167,23 @@ export default function PresentersTab() {
     [...lineup, ...potential]
       .map((presenter) => presenter.userId)
       .filter((other) => other !== userId && presentationOf(other) === presentationOf(userId));
+  const savedDetails = (userId: string) => {
+    const presenter = dashboard.presenters.find((entry) => entry.userId === userId);
+    return {
+      programDisplayName: presenter?.programDisplayName ?? nameFor(userId),
+      emceeNotes: presenter?.emceeNotes ?? "",
+      internalNotes: presenter?.internalNotes ?? "",
+      hiddenFromProgram: presenter?.hiddenFromProgram ?? false,
+      organizerIds: presenter ? organizersOf(presenter) : [],
+      presentsWith: partnersOf(userId)[0] ?? ""
+    };
+  };
+  const detailsDraft = useDraft(
+    `presenter/${eventId}/${detailsFor ?? ""}`,
+    savedDetails(detailsFor ?? "")
+  );
+  const details = detailsFor ? { userId: detailsFor, ...detailsDraft.values } : null;
+  const setDetails = detailsDraft.set;
   /** A confirmation waiting for the organizer to agree to it. */
   const [confirming, setConfirming] = useState<{
     name: string;
@@ -234,7 +247,7 @@ export default function PresentersTab() {
           pipelineStatus: form.pipelineStatus
         }
       });
-      setForm(emptyPresenter);
+      added.discard();
       setAdding(false);
       const verb = result.presenter.pipelineStatus === "confirmed" ? "confirmed" : "attached";
       return `Presenter ${verb}: ${result.user.displayName}`;
@@ -267,16 +280,7 @@ export default function PresentersTab() {
       (task) => task.subjectUserId === userId && task.status !== "dismissed"
     );
     const completed = tasks.filter((task) => task.status === "completed").length;
-    const openDetails = () =>
-      setDetails({
-        userId,
-        programDisplayName: presenter.programDisplayName ?? name,
-        emceeNotes: presenter.emceeNotes ?? "",
-        internalNotes: presenter.internalNotes ?? "",
-        hiddenFromProgram: presenter.hiddenFromProgram ?? false,
-        organizerIds: organizersOf(presenter),
-        presentsWith: partnersOf(userId)[0] ?? ""
-      });
+    const openDetails = () => setDetailsFor(userId);
 
     return (
       <TableRow
@@ -519,6 +523,7 @@ export default function PresentersTab() {
         title="Add presenter"
         submitLabel="Attach Presenter"
         busy={busy}
+        draft={added}
         onSubmit={() => {
           if (form.pipelineStatus === "confirmed" && !past) {
             setConfirming({
@@ -541,7 +546,7 @@ export default function PresentersTab() {
             maxLength={40}
             autoComplete="off"
             value={form.displayName}
-            onChange={(e) => setForm({ ...form, userId: "", displayName: e.target.value })}
+            onChange={(e) => setForm({ userId: "", displayName: e.target.value })}
           />
         </Field>
         {adding && !form.userId ? (
@@ -550,7 +555,6 @@ export default function PresentersTab() {
             exclude={[...lineup, ...potential].map((presenter) => presenter.userId)}
             onPick={(entry) =>
               setForm({
-                ...form,
                 userId: entry.userId,
                 hasEmail: Boolean(entry.email),
                 displayName: entry.name,
@@ -568,7 +572,6 @@ export default function PresentersTab() {
             onChange={(e) =>
               // A different address means someone else; a first one belongs to the person picked.
               setForm({
-                ...form,
                 userId: form.hasEmail ? "" : form.userId,
                 email: e.target.value
               })
@@ -580,14 +583,14 @@ export default function PresentersTab() {
           <Input
             type="tel"
             value={form.phone}
-            onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            onChange={(e) => setForm({ phone: e.target.value })}
           />
         </Field>
         <Field>
           <Label>Status</Label>
           <Select
             value={form.pipelineStatus}
-            onChange={(e) => setForm({ ...form, pipelineStatus: e.target.value })}
+            onChange={(e) => setForm({ pipelineStatus: e.target.value })}
           >
             <option value="prospective">Prospective</option>
             <option value="invited">Invited</option>
@@ -610,7 +613,16 @@ export default function PresentersTab() {
 
       <FormDialog
         open={details !== null}
-        onClose={() => setDetails(null)}
+        onClose={() => setDetailsFor(null)}
+        draft={detailsDraft}
+        labels={{
+          programDisplayName: "Program Display Name",
+          presentsWith: "Presents with",
+          organizerIds: "Organizers",
+          hiddenFromProgram: "Hide from public program",
+          emceeNotes: "Emcee Notes",
+          internalNotes: "Internal Notes"
+        }}
         title={
           details ? (
             <span className="flex items-center gap-4">
@@ -653,7 +665,8 @@ export default function PresentersTab() {
                   draft.presentsWith === presented ? undefined : draft.presentsWith
               }
             });
-            setDetails(null);
+            detailsDraft.discard();
+            setDetailsFor(null);
             return `Presenter details saved for ${nameFor(userId)}`;
           })
         }
@@ -664,14 +677,14 @@ export default function PresentersTab() {
               <Label>Program Display Name</Label>
               <Input
                 value={details.programDisplayName}
-                onChange={(e) => setDetails({ ...details, programDisplayName: e.target.value })}
+                onChange={(e) => setDetails({ programDisplayName: e.target.value })}
               />
             </Field>
             <Field>
               <Label>Presents with</Label>
               <Select
                 value={details.presentsWith}
-                onChange={(e) => setDetails({ ...details, presentsWith: e.target.value })}
+                onChange={(e) => setDetails({ presentsWith: e.target.value })}
               >
                 <option value="">Nobody; their own presentation</option>
                 {[...lineup, ...potential]
@@ -688,12 +701,12 @@ export default function PresentersTab() {
               organizerIds={organizerIds}
               users={users}
               nameFor={nameFor}
-              onChange={(selected) => setDetails({ ...details, organizerIds: selected })}
+              onChange={(selected) => setDetails({ organizerIds: selected })}
             />
             <CheckboxField>
               <Checkbox
                 checked={details.hiddenFromProgram}
-                onChange={(hiddenFromProgram) => setDetails({ ...details, hiddenFromProgram })}
+                onChange={(hiddenFromProgram) => setDetails({ hiddenFromProgram })}
               />
               <Label>Hide from public program</Label>
             </CheckboxField>
@@ -701,14 +714,14 @@ export default function PresentersTab() {
               <Label>Emcee Notes</Label>
               <Textarea
                 value={details.emceeNotes}
-                onChange={(e) => setDetails({ ...details, emceeNotes: e.target.value })}
+                onChange={(e) => setDetails({ emceeNotes: e.target.value })}
               />
             </Field>
             <Field>
               <Label>Internal Notes</Label>
               <Textarea
                 value={details.internalNotes}
-                onChange={(e) => setDetails({ ...details, internalNotes: e.target.value })}
+                onChange={(e) => setDetails({ internalNotes: e.target.value })}
               />
             </Field>
           </>

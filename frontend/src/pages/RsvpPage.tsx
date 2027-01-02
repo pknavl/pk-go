@@ -1,5 +1,4 @@
 import { faChevronLeft, faPersonChalkboard } from "@fortawesome/free-solid-svg-icons";
-import { useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useSignedIn } from "../auth/AuthContext";
 import { Button } from "../components/catalyst/button";
@@ -9,6 +8,8 @@ import { Link } from "../components/catalyst/link";
 import { RsvpChoice } from "../components/RsvpChoice";
 import { EmptyState, Icon, Loaded, PageHeader, Panel } from "../components/ui";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
+import { DraftNotice } from "../components/DraftNotice";
 import { useResource } from "../hooks/useResource";
 import { getMyRsvp, MyRsvp, putMyRsvp } from "../lib/api";
 import { formatDate, formatDateTime } from "../lib/dates";
@@ -25,8 +26,16 @@ function RsvpForm({
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const [answers, setAnswers] = useState(rsvp.rsvpBySession);
-  const [notes, setNotes] = useState(rsvp.rsvpNotesBySession);
+  // A field for each session's answer and for each note, so each follows what is saved.
+  const draft = useDraft<Record<string, string>>(
+    `rsvp/${eventId}`,
+    Object.fromEntries(
+      rsvp.sessions.flatMap(({ sessionId }) => [
+        [`answer:${sessionId}`, rsvp.rsvpBySession[sessionId] ?? ""],
+        [`note:${sessionId}`, rsvp.rsvpNotesBySession[sessionId] ?? ""]
+      ])
+    )
+  );
   const open = rsvp.sessions.filter((session) => !session.passed);
 
   return (
@@ -36,13 +45,16 @@ function RsvpForm({
         submitted.preventDefault();
         void run(async () => {
           // Only the sessions that can be answered, so that nothing else is overwritten.
-          const shown = (values: Record<string, string>) =>
-            Object.fromEntries(open.map(({ sessionId }) => [sessionId, values[sessionId] ?? ""]));
+          const shown = (field: string) =>
+            Object.fromEntries(
+              open.map(({ sessionId }) => [sessionId, draft.values[`${field}:${sessionId}`] ?? ""])
+            );
           await putMyRsvp({
             ...api,
             eventId,
-            body: { rsvpBySession: shown(answers), rsvpNotesBySession: shown(notes) }
+            body: { rsvpBySession: shown("answer"), rsvpNotesBySession: shown("note") }
           });
+          draft.discard();
           onSaved();
           return "RSVP saved";
         });
@@ -74,8 +86,8 @@ function RsvpForm({
             <FieldGroup>
               <RsvpChoice
                 label={`Attending ${name}?`}
-                value={answers[session.sessionId] ?? ""}
-                onChange={(answer) => setAnswers({ ...answers, [session.sessionId]: answer })}
+                value={draft.values[`answer:${session.sessionId}`] ?? ""}
+                onChange={(answer) => draft.set({ [`answer:${session.sessionId}`]: answer })}
                 disabled={session.passed}
               />
               <Field>
@@ -83,8 +95,8 @@ function RsvpForm({
                 <Input
                   maxLength={500}
                   disabled={session.passed}
-                  value={notes[session.sessionId] ?? ""}
-                  onChange={(e) => setNotes({ ...notes, [session.sessionId]: e.target.value })}
+                  value={draft.values[`note:${session.sessionId}`] ?? ""}
+                  onChange={(e) => draft.set({ [`note:${session.sessionId}`]: e.target.value })}
                 />
               </Field>
             </FieldGroup>
@@ -98,6 +110,7 @@ function RsvpForm({
           </div>
         );
       })}
+      <DraftNotice draft={draft} discard />
       {open.length > 0 ? (
         <Button type="submit" disabled={busy}>
           Save
@@ -114,7 +127,9 @@ export default function RsvpPage() {
   // Opened from a link elsewhere, such as an email, there is nowhere in the app to go back to.
   const cameFromApp = useLocation().key !== "default";
   const leave = () => void (cameFromApp ? navigate(-1) : navigate("/tasks"));
-  const resource = useResource(() => getMyRsvp({ ...api, eventId }), eventId);
+  const resource = useResource(() => getMyRsvp({ ...api, eventId }), eventId, {
+    live: ["sessions", "rsvps", "presenters", "events"]
+  });
 
   return (
     <>

@@ -2,6 +2,7 @@ import { faArrowUpRightFromSquare, faDownload } from "@fortawesome/free-solid-sv
 import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
 import { addPresentationMaterial, getPresentationFileUrl, PresentationRecord } from "../lib/api";
 import { formatDateTime } from "../lib/dates";
 import { uploadPresenterAsset } from "../lib/uploads";
@@ -80,7 +81,8 @@ export function AddMaterial({
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const [link, setLink] = useState("");
+  const draft = useDraft(`material-link/${eventId}/${presentationId}`, { link: "" });
+  const { link } = draft.values;
   const [chosen, setChosen] = useState(0);
   const add = (body: { kind: "file" | "link"; value: string; name?: string }) =>
     addPresentationMaterial({ ...api, eventId, presentationId, body });
@@ -114,7 +116,7 @@ export function AddMaterial({
           void run(async () => {
             await add({ kind: "link", value: link.trim() });
             await onAdded();
-            setLink("");
+            draft.discard();
             return "Link added";
           });
         }}
@@ -125,7 +127,7 @@ export function AddMaterial({
             type="url"
             placeholder="https://"
             value={link}
-            onChange={(e) => setLink(e.target.value)}
+            onChange={(e) => draft.set({ link: e.target.value })}
           />
         </Field>
         <Button type="submit" outline disabled={busy || !link.trim()}>

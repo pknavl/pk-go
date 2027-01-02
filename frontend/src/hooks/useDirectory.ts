@@ -18,7 +18,9 @@ export function buildDirectory(users: UserRecord[], organizerIds: string[]): Dir
 export function useDirectory() {
   const { api } = useSignedIn();
   // Archived users are still needed to name them on past records.
-  const resource = useResource(() => listUsers({ ...api, includeArchived: true }));
+  const resource = useResource(() => listUsers({ ...api, includeArchived: true }), "", {
+    live: ["users", "grants"]
+  });
   const nameFor = useCallback(
     (userId: string) =>
       resource.data?.users.find((user) => user.userId === userId)?.displayName ?? userId,

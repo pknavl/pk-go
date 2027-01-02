@@ -1,7 +1,7 @@
-import { useState } from "react";
 import { useSignedIn } from "../auth/AuthContext";
 import type { Directory } from "../hooks/useDirectory";
 import { useAction } from "../hooks/useAction";
+import { useDraft } from "../hooks/useDraft";
 import { createEventTask, createTaskTrigger, EventRecord } from "../lib/api";
 import { fromDateInput, fromExpiryInput } from "../lib/dates";
 import { GENERAL_EVENT_ID } from "../lib/tasks";
@@ -41,11 +41,16 @@ export function NewTaskDialog({
 }) {
   const { api } = useSignedIn();
   const { busy, run } = useAction();
-  const [form, setForm] = useState(emptyTask);
-  const [triggered, setTriggered] = useState(false);
-  const [schedule, setSchedule] = useState(emptySchedule);
-  const set = (change: Partial<typeof emptyTask>) =>
-    setForm((current) => ({ ...current, ...change }));
+  // One draft for each place the dialog is opened from.
+  const place = !allowGeneral && events.length === 1 ? `/${events[0]!.eventId}` : "";
+  const draft = useDraft(`task/new${place}`, {
+    ...emptyTask,
+    triggered: false,
+    schedule: emptySchedule
+  });
+  const form = draft.values;
+  const { triggered, schedule } = form;
+  const set = draft.set;
   const eventId = form.eventId || (allowGeneral ? GENERAL_EVENT_ID : (events[0]?.eventId ?? ""));
 
   async function submit() {
@@ -74,9 +79,7 @@ export function NewTaskDialog({
     });
 
     if (created) {
-      setForm(emptyTask);
-      setSchedule(emptySchedule);
-      setTriggered(false);
+      draft.discard();
       onClose();
     }
   }
@@ -89,12 +92,13 @@ export function NewTaskDialog({
       submitLabel="Create Task"
       busy={busy || (!triggered && !eventId)}
       onSubmit={() => void submit()}
+      draft={draft}
     >
       <Field>
         <Label>Type</Label>
         <Select
           value={triggered ? "triggered" : "once"}
-          onChange={(e) => setTriggered(e.target.value === "triggered")}
+          onChange={(e) => set({ triggered: e.target.value === "triggered" })}
         >
           <option value="once">One-off</option>
           <option value="triggered">Triggered</option>
@@ -122,7 +126,11 @@ export function NewTaskDialog({
         <Textarea value={form.description} onChange={(e) => set({ description: e.target.value })} />
       </Field>
       {triggered ? (
-        <TriggerFields value={schedule} onChange={setSchedule} directory={directory} />
+        <TriggerFields
+          value={schedule}
+          onChange={(next) => set({ schedule: next })}
+          directory={directory}
+        />
       ) : (
         <>
           <Field>

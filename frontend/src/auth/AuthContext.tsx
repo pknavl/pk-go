@@ -13,8 +13,10 @@ import { configureAmplify } from "../lib/amplify";
 import { accentFor, saveAppearance } from "../lib/appearance";
 import { setTimeFormat } from "../lib/dates";
 import { CurrentMeResponse, getMe, SESSION_REVOKED_EVENT } from "../lib/api";
-import { getSessionIdentity, logout, SessionIdentity } from "../lib/auth";
+import { getIdToken, getSessionIdentity, logout, SessionIdentity } from "../lib/auth";
 import { getConfig } from "../lib/config";
+import { connectLive, onLiveChange } from "../lib/live";
+import { clearDrafts, removeExpiredDrafts } from "@pkgo/shared/drafts";
 import { errorMessage } from "../lib/format";
 
 interface AuthValue {
@@ -73,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     configureAmplify();
+    removeExpiredDrafts();
 
     const stopListening = Hub.listen("auth", ({ payload }) => {
       if (
@@ -107,6 +110,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [load, reset]);
 
+  const signedIn = Boolean(userId);
+  const token = session?.token;
+  useEffect(() => {
+    if (!signedIn) {
+      return;
+    }
+    return connectLive(getConfig().appWsUrl, async () => (await getIdToken()) ?? token);
+  }, [signedIn, token]);
+
+  // Their own profile or access may be what changed.
+  useEffect(
+    () =>
+      onLiveChange(({ kinds }) => {
+        if (token && (!kinds || kinds.has("users") || kinds.has("grants"))) {
+          getMe({ baseUrl: getConfig().appApiUrl, token })
+            .then(setMe)
+            // What is shown stays, and the next request says what is wrong.
+            .catch(() => {});
+        }
+      }),
+    [token]
+  );
+
   const value = useMemo<AuthValue>(
     () => ({
       restoring,
@@ -122,10 +148,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       signOut: async () => {
         await logout();
+        // Only on choosing to. A session that expires or is dropped keeps them.
+        if (userId) {
+          clearDrafts(userId);
+        }
         reset("");
       }
     }),
-    [restoring, session, me, loadError, signedOutReason, load, reset]
+    [restoring, session, me, userId, loadError, signedOutReason, load, reset]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

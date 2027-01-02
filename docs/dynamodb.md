@@ -11,6 +11,9 @@
 Nothing may read audit entries as data, since they expire. A proposal's history is kept in its
 own records, written along with the audit entry.
 
+The app table has a stream (new and old images), read by the `app` service to tell open pages what
+changed. See [live updates](realtime.md).
+
 ## Keys
 
 Records are filed under what they belong to (`EVENT#id`, `USER#id`), and read with one query.

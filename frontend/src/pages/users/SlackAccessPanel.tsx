@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
@@ -14,6 +13,8 @@ import {
   UserRecord
 } from "../../lib/api";
 import { getAccess } from "../../lib/access";
+import { DraftNotice } from "../../components/DraftNotice";
+import { useDraft } from "../../hooks/useDraft";
 
 /** Who may connect Slack, and the admin's way of connecting it for them. */
 export function SlackAccessPanel({
@@ -28,7 +29,8 @@ export function SlackAccessPanel({
   onChange: (action: () => Promise<string>) => Promise<boolean>;
 }) {
   const { api, access } = useSignedIn();
-  const [memberId, setMemberId] = useState(user.slackUserId ?? "");
+  const draft = useDraft(`user/${user.userId}/slack`, { memberId: user.slackUserId ?? "" });
+  const { memberId } = draft.values;
   const theirs = getAccess({ ok: true, user, grants });
   const { userId } = user;
 
@@ -69,6 +71,7 @@ export function SlackAccessPanel({
             event.preventDefault();
             void onChange(async () => {
               const result = await linkUserSlack({ ...api, userId, slackUserId: memberId });
+              draft.discard();
               return result.verified
                 ? "Slack member ID saved"
                 : "Saved, but not confirmed by Slack";
@@ -77,9 +80,10 @@ export function SlackAccessPanel({
         >
           <Field>
             <Label>Slack member ID</Label>
-            <Input value={memberId} onChange={(e) => setMemberId(e.target.value)} />
+            <Input value={memberId} onChange={(e) => draft.set({ memberId: e.target.value })} />
             <Description>In Slack: open their profile, then ⋮ and Copy member ID.</Description>
           </Field>
+          <DraftNotice draft={draft} labels={{ memberId: "Slack member ID" }} discard />
           <div className="mt-3 flex flex-wrap gap-2">
             <Button type="submit" disabled={busy || !memberId.trim()}>
               Save Member ID
@@ -90,7 +94,7 @@ export function SlackAccessPanel({
                 onClick={() =>
                   void onChange(async () => {
                     await unlinkUserSlack({ ...api, userId });
-                    setMemberId("");
+                    draft.discard();
                     return "Slack disconnected";
                   })
                 }
