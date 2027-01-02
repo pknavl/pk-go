@@ -121,7 +121,19 @@ provider:
           Resource: "*"
 
   httpApi:
-    cors: true
+    cors:
+      # The usual ones, and the names of records just written (features/data/recent-writes.ts).
+      allowedHeaders:
+        - Content-Type
+        - X-Amz-Date
+        - Authorization
+        - X-Api-Key
+        - X-Amz-Security-Token
+        - X-Amz-User-Agent
+        - X-Amzn-Trace-Id
+        - X-Recent-Writes
+      exposedResponseHeaders:
+        - X-Recent-Writes
     disableDefaultEndpoint: true
     authorizers:
       cognitoAuth:

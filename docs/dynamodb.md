@@ -49,6 +49,13 @@ An index lags behind writes. Before anything is sent, guarded or written back be
 index said, the record is read again by its key. A record made a moment ago can be missing from
 a list (the scheduled job adds the notifications it has only just queued).
 
+So that people see their own changes at once, each API response names (in `x-recent-writes`) the
+listed records its request created, changed or deleted, including those changed as a side effect.
+The browser sends the names back for two minutes, and index lists read those records by key
+(`features/data/recent-writes.ts`). Nothing about the records is kept in the browser. This does
+not cover changes made by other people, the scheduled job or the public form, which appear when
+the index catches up.
+
 A queued notification is claimed (`claimedUntil`, ten minutes) before it is sent, so two runs
 never both send it. If a run dies after claiming, a later one sends it; if it dies after sending
 and before recording that, it is sent twice rather than lost.

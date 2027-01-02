@@ -1,4 +1,5 @@
 import { getIdToken } from "./auth";
+import { recentWritesHeader, rememberWrites } from "./recentWrites";
 
 export type AppRole = "admin" | "organizer" | "presenter" | "emcee" | "volunteer";
 
@@ -333,11 +334,15 @@ async function request<T>(input: {
   const response = await fetch(`${input.baseUrl}${input.path}`, {
     method: input.method ?? "GET",
     headers: {
+      ...recentWritesHeader(),
       authorization: await authorizationHeader(input.token),
       ...(input.body ? { "content-type": "application/json" } : {})
     },
     body: input.body ? JSON.stringify(input.body) : undefined
   });
+
+  // Also after a failure, which can come part way through.
+  rememberWrites(response);
 
   if (!response.ok) {
     const text = await response.text();
@@ -990,6 +995,7 @@ export async function fetchExpenseExport(input: {
 
   const response = await fetch(`${input.baseUrl}/v1/expenses/export?${params.toString()}`, {
     headers: {
+      ...recentWritesHeader(),
       authorization: await authorizationHeader(input.token)
     }
   });

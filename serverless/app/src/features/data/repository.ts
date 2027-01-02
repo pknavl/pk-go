@@ -27,6 +27,7 @@ import {
   type LookupKind,
   type ProposalChange
 } from "../domain/records";
+import { noteWrite, recentWrites } from "./recent-writes";
 import {
   auditPk,
   commentKey,
@@ -139,7 +140,8 @@ async function queryPartition(
 
 /**
  * All of one type, in the order of the sort key. The index lags behind writes: what is returned
- * can be a moment old, and something just made can be missing.
+ * can be a moment old, and something just made can be missing, unless this person made it (see
+ * `recent-writes.ts`).
  */
 async function queryByType(
   type: string,
@@ -167,16 +169,38 @@ async function queryByType(
     ExclusiveStartKey = result.LastEvaluatedKey;
   } while (ExclusiveStartKey);
 
-  return items;
+  return withRecentWrites(items, "TypeSK", (item) => {
+    const sort = String(item.TypeSK);
+    return item.TypePK === type && (!between || (sort >= between[0] && sort <= between[1]));
+  });
+}
+
+const itemId = ({ PK, SK }: { PK?: unknown; SK?: unknown }) => `${PK}\n${SK}`;
+
+/** Puts what an index returned right about the records this person has just written. */
+async function withRecentWrites(
+  found: TableItem[],
+  sortKey: "TypeSK" | "PersonSK",
+  belongs: (item: TableItem) => boolean
+): Promise<TableItem[]> {
+  const written = recentWrites();
+  if (written.length === 0) {
+    return found;
+  }
+
+  const stale = new Set(written.map(itemId));
+  return [
+    ...found.filter((item) => !stale.has(itemId(item))),
+    ...(await currentItems(written)).filter(belongs)
+  ].sort((left, right) => String(left[sortKey]).localeCompare(String(right[sortKey])));
 }
 
 /**
  * The records themselves, as they are now, of items an index returned. For anything that is
  * written back or that decides what may be done. Those since deleted are left out.
  */
-async function currentItems(found: TableItem[]): Promise<TableItem[]> {
+async function currentItems(found: { PK?: unknown; SK?: unknown }[]): Promise<TableItem[]> {
   const current = new Map<string, TableItem>();
-  const id = ({ PK, SK }: { PK?: unknown; SK?: unknown }) => `${PK}\n${SK}`;
 
   for (let start = 0; start < found.length; start += 100) {
     let keys: Record<string, unknown>[] | undefined = found
@@ -192,13 +216,13 @@ async function currentItems(found: TableItem[]): Promise<TableItem[]> {
         })
       );
       for (const item of (result.Responses?.[TABLE_NAME!] ?? []) as TableItem[]) {
-        current.set(id(item), item);
+        current.set(itemId(item), item);
       }
       keys = result.UnprocessedKeys?.[TABLE_NAME!]?.Keys;
     }
   }
 
-  return found.flatMap((item) => current.get(id(item)) ?? []);
+  return found.flatMap((item) => current.get(itemId(item)) ?? []);
 }
 
 /** What a person is part of, from the ByPerson index, which lags behind writes. */
@@ -225,7 +249,20 @@ async function queryByPerson(userId: string, beginsWith?: string): Promise<Table
     ExclusiveStartKey = result.LastEvaluatedKey;
   } while (ExclusiveStartKey);
 
-  return items;
+  return withRecentWrites(
+    items,
+    "PersonSK",
+    (item) =>
+      item.PersonPK === userPk(userId) &&
+      (!beginsWith || String(item.PersonSK).startsWith(beginsWith))
+  );
+}
+
+/** Notes a record that an index lists. */
+function noteListed(item: Record<string, unknown> | undefined): void {
+  if (item?.TypePK || item?.PersonPK) {
+    noteWrite(item as { PK: string; SK: string });
+  }
 }
 
 async function putTableItem(item: TableItem): Promise<void> {
@@ -235,6 +272,7 @@ async function putTableItem(item: TableItem): Promise<void> {
       Item: item
     })
   );
+  noteListed(item);
 }
 
 async function getTableItem(PK: string, SK: string): Promise<TableItem | undefined> {
@@ -250,12 +288,14 @@ async function getTableItem(PK: string, SK: string): Promise<TableItem | undefin
 }
 
 async function deleteTableItem(PK: string, SK: string): Promise<void> {
-  await ddb.send(
+  const { Attributes } = await ddb.send(
     new DeleteCommand({
       TableName: TABLE_NAME,
-      Key: { PK, SK }
+      Key: { PK, SK },
+      ReturnValues: "ALL_OLD"
     })
   );
+  noteListed(Attributes);
 }
 
 /** How long one run has a notification to itself. Well over the longest a run can take. */
@@ -365,6 +405,7 @@ async function saveWithLookups(item: TableItem, ownerId: string): Promise<void> 
           ]
         })
       );
+      noteListed(item);
       return;
     } catch (error) {
       const refused = refusals(error);
@@ -1037,6 +1078,7 @@ class DynamoAppRepository implements AppRepository, TaskTriggerStore {
           ]
         })
       );
+      noteListed(record);
       return true;
     } catch (error) {
       if (refusals(error)[0]) {
@@ -1082,6 +1124,7 @@ class DynamoAppRepository implements AppRepository, TaskTriggerStore {
         TransactItems: taskItems(task).map((Item) => ({ Put: { TableName: TABLE_NAME, Item } }))
       })
     );
+    noteListed(taskItems(task)[0]);
   }
 
   async listTaskTriggers(): Promise<TaskTrigger[]> {
@@ -1167,6 +1210,7 @@ class DynamoAppRepository implements AppRepository, TaskTriggerStore {
           ]
         })
       );
+      noteListed(taskItems(task)[0]);
       return true;
     } catch (error) {
       const reasons = (error as { CancellationReasons?: { Code?: string }[] }).CancellationReasons;
@@ -1185,6 +1229,7 @@ class DynamoAppRepository implements AppRepository, TaskTriggerStore {
         }))
       })
     );
+    noteWrite(taskKey(eventId, taskId));
   }
 
   async listNotificationsForUser(userId: string): Promise<NotificationDelivery[]> {
