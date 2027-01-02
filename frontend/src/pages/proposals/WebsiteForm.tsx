@@ -41,13 +41,6 @@ export function WebsiteForm() {
             title="Website form"
             actions={
               <>
-                <Button
-                  outline
-                  href="/audit?entityType=ProposalIntake&entityId=website"
-                  aria-label="Audit log of the website form"
-                >
-                  View audit log
-                </Button>
                 {intake.open ? (
                   <Button outline disabled={busy} onClick={() => setConfirming(true)}>
                     Close submissions

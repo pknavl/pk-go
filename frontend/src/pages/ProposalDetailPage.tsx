@@ -93,34 +93,36 @@ function Review({
             ))}
           </Select>
         </Field>
-        <Field className="w-full max-w-56" disabled={busy}>
-          <Label>Handled by</Label>
-          <Select
-            value={assigned.length > 1 ? SEVERAL : (assigned[0]?.userId ?? "")}
-            onChange={(e) => {
-              const userId = e.target.value;
-              // Assigned as the task editor does it.
-              void save(() =>
-                patchTask({
-                  ...api,
-                  taskId: proposal.taskId,
-                  body: {
-                    assigneeIds: userId ? [userId] : [],
-                    assignmentMode: userId ? "assigned" : "claimable"
-                  }
-                })
-              );
-            }}
-          >
-            <option value="">Nobody</option>
-            {assigned.length > 1 ? <option value={SEVERAL}>{handledBy(proposal)}</option> : null}
-            {choices.map((userId) => (
-              <option key={userId} value={userId}>
-                {nameFor(userId)}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {proposal.hasReviewTask === false ? null : (
+          <Field className="w-full max-w-56" disabled={busy}>
+            <Label>Handled by</Label>
+            <Select
+              value={assigned.length > 1 ? SEVERAL : (assigned[0]?.userId ?? "")}
+              onChange={(e) => {
+                const userId = e.target.value;
+                // Assigned as the task editor does it.
+                void save(() =>
+                  patchTask({
+                    ...api,
+                    taskId: proposal.taskId,
+                    body: {
+                      assigneeIds: userId ? [userId] : [],
+                      assignmentMode: userId ? "assigned" : "claimable"
+                    }
+                  })
+                );
+              }}
+            >
+              <option value="">Nobody</option>
+              {assigned.length > 1 ? <option value={SEVERAL}>{handledBy(proposal)}</option> : null}
+              {choices.map((userId) => (
+                <option key={userId} value={userId}>
+                  {nameFor(userId)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
       </div>
       {history.length ? (
         <ul aria-label="History" className="mt-4 text-sm/6">

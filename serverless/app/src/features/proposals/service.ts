@@ -40,6 +40,8 @@ export interface ProposalView extends Proposal {
   contact?: { userId: string; displayName: string; status: string; archivedAt?: string };
   /** Who is handling it: the assignees of its review task. */
   handledBy: { userId: string; displayName: string }[];
+  /** Imported history has no review task, so nobody can be put on it. */
+  hasReviewTask: boolean;
 }
 
 /** One change of status, or of who is handling it. */
@@ -116,6 +118,7 @@ function view(
       status: user.status,
       archivedAt: user.archivedAt
     },
+    hasReviewTask: Boolean(task),
     handledBy: (task?.assigneeIds ?? []).map((userId) => ({
       userId,
       displayName: nameOf(users, userId)
