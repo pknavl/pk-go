@@ -1216,7 +1216,10 @@ function originalPhoto(
   };
 }
 
-/** An organizer's change to someone's photo. What it replaces is set aside, never erased. */
+/**
+ * An organizer's change to someone's photo. A picture they replace or remove is set aside,
+ * never erased. Only the whole picture is: a crop is just how it is shown while it is current.
+ */
 function organizerPhoto(
   current: User,
   payload: Record<string, unknown>,
@@ -1227,23 +1230,49 @@ function organizerPhoto(
   }
 
   const url = payload.photoUrl;
-  const history = current.photoHistory ?? [];
-  const earlier = history.find((entry) => entry.photoUrl === url);
-  if (url && !earlier && photos && !photos.keyFor(url, current.userId)) {
+  const history = (current.photoHistory ?? []).map(
+    (entry) => entry.photoOriginalUrl ?? entry.photoUrl
+  );
+  const restored = history.includes(url);
+  if (url && !restored && photos && !photos.keyFor(url, current.userId)) {
     throw badRequest("VALIDATION_FAILED", "That picture isn't one uploaded for them");
   }
 
-  const { photoUrl, photoOriginalUrl, photoCrop } = current;
-  const replaced = photoUrl ? [{ photoUrl, photoOriginalUrl, photoCrop }] : [];
+  const next = restored
+    ? { photoOriginalUrl: undefined, photoCrop: undefined }
+    : originalPhoto(current, payload, photos);
+  // The picture itself, which cropping it again does not change.
+  const replaced = current.photoOriginalUrl ?? current.photoUrl;
+  const chosen = url ? (next.photoOriginalUrl ?? url) : undefined;
 
   return {
     photoUrl: url || undefined,
     photoRemoved: !url,
-    ...(earlier
-      ? { photoOriginalUrl: earlier.photoOriginalUrl, photoCrop: earlier.photoCrop }
-      : originalPhoto(current, payload, photos)),
-    photoHistory: [...replaced, ...history.filter((entry) => entry.photoUrl !== url)]
+    ...next,
+    photoHistory: dedupeStrings([...(replaced ? [replaced] : []), ...history])
+      .filter((picture) => picture !== chosen)
+      .map((photoUrl) => ({ photoUrl }))
   };
+}
+
+/** Erases the files of `before` that `after` no longer has any use for, such as an old crop. */
+async function discardUnusedPhotos(
+  repository: AppRepository,
+  photos: ProfilePhotoStore,
+  before: User,
+  after: User
+): Promise<void> {
+  const filesOf = (user: User) =>
+    [user, ...(user.photoHistory ?? [])].flatMap((entry) => [
+      entry.photoUrl,
+      entry.photoOriginalUrl
+    ]);
+  const held = new Set(filesOf(after));
+  for (const url of new Set(filesOf(before))) {
+    if (url && !held.has(url)) {
+      await discardPhoto(repository, photos, before.userId, url);
+    }
+  }
 }
 
 // Deletes a photo nobody's profile uses any more. Event headshots copied from it keep
@@ -1764,19 +1793,7 @@ export function createAppService(
         await completeMailingListTasks(repository, context, updated);
       }
       if (photos) {
-        const held = [
-          updated.photoUrl,
-          updated.photoOriginalUrl,
-          ...(updated.photoHistory ?? []).flatMap((entry) => [
-            entry.photoUrl,
-            entry.photoOriginalUrl
-          ])
-        ];
-        for (const url of new Set([current.photoUrl, current.photoOriginalUrl])) {
-          if (url && !held.includes(url)) {
-            await discardPhoto(repository, photos, current.userId, url);
-          }
-        }
+        await discardUnusedPhotos(repository, photos, current, updated);
       }
 
       return {
@@ -2130,6 +2147,9 @@ export function createAppService(
         before: current,
         after: updated
       });
+      if (photos) {
+        await discardUnusedPhotos(repository, photos, current, updated);
+      }
       if (signInUpdated) {
         await closeConnections?.(userId);
       }

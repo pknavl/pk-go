@@ -1774,6 +1774,52 @@ describe("app service MVP flows", () => {
     expect(photos.erase.mock.calls).toEqual([["second.jpg"]]);
   });
 
+  it("replaces an organizer's crop, and sets aside only whole pictures", async () => {
+    const upload = (name: string) => `https://uploads.example.org/${name}.jpg`;
+    const person = makeUser({ userId: "user-person", email: "p@example.org" });
+    person.photoUrl = upload("whole");
+    const repository = createMemoryRepository({ users: new Map([[person.userId, person]]) });
+    const photos = {
+      keyFor: (url: string) => url.split("/").pop(),
+      posterKeyFor: () => undefined,
+      copyToHeadshot: vi.fn(async () => ""),
+      erase: vi.fn(async () => {})
+    };
+    const service = createAppService(
+      repository,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      photos
+    );
+    const change = async (body: Record<string, unknown>) => {
+      await service.patchUser(makeContext(), person.userId, body);
+      return (await repository.findUserById(person.userId))!;
+    };
+    const crop = (name: string) => ({
+      photoUrl: upload(name),
+      photoOriginalUrl: upload("whole"),
+      photoCrop: { zoom: 2, turns: 0, x: 0, y: 0 }
+    });
+
+    await change(crop("crop-1"));
+    const recropped = await change(crop("crop-2"));
+    expect(recropped.photoHistory).toEqual([]);
+    expect(photos.erase.mock.calls).toEqual([["crop-1.jpg"]]);
+
+    const removed = await change({ photoUrl: "" });
+    expect(removed.photoHistory).toEqual([{ photoUrl: upload("whole") }]);
+    expect(removed.photoCrop).toBeUndefined();
+    expect(photos.erase.mock.calls).toEqual([["crop-1.jpg"], ["crop-2.jpg"]]);
+
+    const restored = await change({ photoUrl: upload("whole") });
+    expect(restored).toMatchObject({ photoUrl: upload("whole"), photoHistory: [] });
+    expect(restored.photoCrop).toBeUndefined();
+  });
+
   describe("removing people", () => {
     const admin = makeUser();
     const person = makeUser({ userId: "user-person", email: "p@example.org" });
