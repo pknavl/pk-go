@@ -202,8 +202,15 @@ export default function PresentersTab() {
     }
 
     order.splice(toIndex, 0, ...order.splice(fromIndex, 1));
+    const seen = Object.fromEntries(lineup.map((p) => [p.userId, p.orderIndex ?? ""]));
     void change(async () => {
-      await reorderPresenters({ ...api, eventId, userIds: order.flat() });
+      try {
+        await reorderPresenters({ ...api, eventId, userIds: order.flat(), seen });
+      } catch (error) {
+        // Shows what it is now, whether or not that is why it was refused.
+        await reload();
+        throw error;
+      }
       return "Presenter order updated";
     });
   }

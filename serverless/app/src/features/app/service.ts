@@ -3172,6 +3172,22 @@ export function createAppService(
         }
       }
 
+      // The whole order is replaced, so one made from an outdated lineup would undo whatever
+      // had changed in it since.
+      if (payload.seen !== undefined) {
+        const seen = optionalRecord(payload.seen, "seen") ?? {};
+        const lineup = presenters.filter((presenter) => presenter.pipelineStatus === "confirmed");
+        if (
+          Object.keys(seen).length !== lineup.length ||
+          lineup.some((presenter) => seen[presenter.userId] !== (presenter.orderIndex ?? ""))
+        ) {
+          throw conflict(
+            "ORDER_CHANGED",
+            "The lineup changed while you were working. Check it and try again."
+          );
+        }
+      }
+
       const now = nowIso();
       const updated: PresenterOnEvent[] = [];
 

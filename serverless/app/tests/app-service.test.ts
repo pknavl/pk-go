@@ -1399,6 +1399,36 @@ describe("app service MVP flows", () => {
     expect(stored.find((presenter) => presenter.userId === "user-c")?.orderIndex).toBe("001");
   });
 
+  it("refuses a new order made from a lineup that has since changed", async () => {
+    const organizer = makeUser();
+    const event = makeEvent();
+    const presenter = (userId: string, orderIndex: string) =>
+      makePresenter({ userId, orderIndex, pipelineStatus: "confirmed" });
+    const repository = createMemoryRepository({
+      users: new Map([[organizer.userId, organizer]]),
+      events: new Map([[event.eventId, event]]),
+      presenters: new Map([
+        [event.eventId, [presenter("user-a", "001"), presenter("user-b", "002")]]
+      ])
+    });
+    const service = createAppService(repository);
+    const reorder = (seen: Record<string, string>) =>
+      service.reorderPresenters(makeContext({ actor: organizer }), event.eventId, {
+        userIds: ["user-b", "user-a"],
+        seen
+      });
+    const before = { "user-a": "001", "user-b": "002" };
+
+    await expect(reorder({ "user-a": "002", "user-b": "001" })).rejects.toMatchObject({
+      code: "ORDER_CHANGED"
+    });
+    await expect(reorder({ "user-a": "001" })).rejects.toMatchObject({ code: "ORDER_CHANGED" });
+
+    await reorder(before);
+    // The same lineup is out of date once that has been saved.
+    await expect(reorder(before)).rejects.toMatchObject({ code: "ORDER_CHANGED" });
+  });
+
   it("rejects reorders containing unknown presenters", async () => {
     const organizer = makeUser();
     const event = makeEvent();
