@@ -9,6 +9,8 @@ export async function createTables(project = `t${randomUUID().slice(0, 8)}`) {
   const yaml = (await import("js-yaml" as string)).default as { load(text: string): any };
   const infra = yaml.load(
     readFileSync(new URL("../../../infra/serverless.yml", import.meta.url), "utf8")
+      // CloudFormation's short forms, such as !GetAtt, which only the deploy needs.
+      .replace(/([:-] )![A-Z]\w+ /g, "$1")
   );
   const client = new DynamoDBClient({});
   // Named as a dev stage's are, which the scripts work out for themselves.

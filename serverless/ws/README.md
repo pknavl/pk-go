@@ -7,7 +7,7 @@ WebSocket API for browser push flow.
 - Validate the Cognito token and the user's session on `$connect`
 - Persist active connection ids in DynamoDB
 - Remove connection ids on `$disconnect`
-- Provide broadcast substrate for `app` service via management API
+- Carry the `app` service's [live update](../../docs/realtime.md) signals via the management API, and answer keep-alive pings
 
 ## Structure
 
