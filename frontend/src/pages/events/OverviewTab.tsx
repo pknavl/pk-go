@@ -3,6 +3,7 @@ import { AudienceFilter } from "../../components/AudienceFilter";
 import { TaskTable } from "../../components/TaskTable";
 import { Button } from "../../components/catalyst/button";
 import { Text } from "../../components/catalyst/text";
+import { ProgramLink } from "../../components/ProgramLink";
 import { Panel, StatusBadge } from "../../components/ui";
 import { byPresentation } from "../../lib/presentations";
 import type { SessionRecord } from "../../lib/api";
@@ -161,6 +162,7 @@ export default function OverviewTab() {
 
   return (
     <div className="space-y-6">
+      <ProgramLink event={dashboard.event} />
       <EventDetails
         event={dashboard.event}
         editing={context.editing}

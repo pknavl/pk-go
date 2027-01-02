@@ -60,7 +60,7 @@ export function WebsiteForm() {
               </>
             }
           >
-            <Text>{intake.open ? "Taking proposals." : closedBecause(intake)}</Text>
+            <Text>{intake.open ? "Accepting proposals." : closedBecause(intake)}</Text>
           </Panel>
         )}
       </Loaded>

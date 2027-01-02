@@ -229,6 +229,9 @@ export function EventDetails({
           </Field>
         </div>
         <div className="mt-6">
+          {event.programPublishedAt ? (
+            <Text>The program is published, so saving updates the public page.</Text>
+          ) : null}
           <DraftNotice draft={draft} labels={labels} />
         </div>
         <div className="mt-6 flex flex-wrap gap-3">

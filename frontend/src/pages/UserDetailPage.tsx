@@ -163,6 +163,7 @@ function UserDetail({ userId }: { userId: string }) {
       user: user.user,
       grants: user.grants,
       history: user.history,
+      photos: user.photos ?? [],
       account,
       events: events.events,
       slackConfigured: slack.workspaceConfigured,
@@ -189,7 +190,7 @@ function UserDetail({ userId }: { userId: string }) {
 
   return (
     <Loaded resource={resource}>
-      {({ user, grants, history, account, events, slackConfigured, proposals }) => {
+      {({ user, grants, history, photos, account, events, slackConfigured, proposals }) => {
         const who = user.email ?? user.displayName;
         const eventName = (id: string) => events.find((e) => e.eventId === id)?.name ?? id;
         const eventId = grant.eventId || events[0]?.eventId || "";
@@ -380,9 +381,7 @@ function UserDetail({ userId }: { userId: string }) {
                         className="rich-text text-sm"
                         dangerouslySetInnerHTML={{ __html: sanitizeBioHtml(user.bio) }}
                       />
-                    ) : (
-                      <Text>No bio.</Text>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               </Panel>
@@ -390,6 +389,7 @@ function UserDetail({ userId }: { userId: string }) {
               {showingPhoto ? (
                 <PersonPhotoDialog
                   user={user}
+                  photos={photos}
                   api={api}
                   editable={mayEditPhoto}
                   busy={busy}
@@ -406,7 +406,7 @@ function UserDetail({ userId }: { userId: string }) {
 
               <Panel title="History">
                 {history.length === 0 ? (
-                  <Text>Not on any event yet.</Text>
+                  <Text>Not yet associated with any events</Text>
                 ) : (
                   <ul className="divide-y divide-zinc-950/5 dark:divide-white/5">
                     {[...history].reverse().map((item) => (
@@ -584,17 +584,20 @@ function UserDetail({ userId }: { userId: string }) {
                     </Field>
                     <Field disabled={!mayChangeEmail}>
                       <Label>Email</Label>
-                      <Description>
-                        {mayChangeEmail
-                          ? `This is the address they ${active ? "" : "will "}sign in with. Check that it is theirs: whoever reads that mailbox can get into the account.${
-                              user.email
-                                ? ""
-                                : " If they are a confirmed presenter, saving it emails them their invitation."
-                            }`
-                          : self
-                            ? "Change your own address on your Profile."
-                            : "Only an admin can change this address."}
-                      </Description>
+                      {/* A contact's address is just something on record. */}
+                      {contact && mayChangeEmail ? null : (
+                        <Description>
+                          {mayChangeEmail
+                            ? `This is the address they ${active ? "" : "will "}sign in with. Check that it is theirs: whoever reads that mailbox can get into the account.${
+                                user.email
+                                  ? ""
+                                  : " If they are a confirmed presenter, saving it emails them their invitation."
+                              }`
+                            : self
+                              ? "Change your own address on your Profile."
+                              : "Only an admin can change this address."}
+                        </Description>
+                      )}
                       <Input
                         type="email"
                         value={edit.email}

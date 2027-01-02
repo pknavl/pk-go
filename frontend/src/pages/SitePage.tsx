@@ -38,11 +38,11 @@ function RedirectsForm({ saved, onSaved }: { saved: string; onSaved: () => Promi
           return;
         }
         void run(async () => {
-          const { count } = await putRedirects({ ...api, mappings: toMappings(rows) });
+          await putRedirects({ ...api, mappings: toMappings(rows) });
           await onSaved();
           draft.discard();
           setTried(false);
-          return `Redirects saved: ${count}`;
+          return "Redirects saved";
         });
       }}
     >

@@ -1,7 +1,7 @@
 import { faLocationDot, faPlus, faTicket } from "@fortawesome/free-solid-svg-icons";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { useSignedIn } from "../../auth/AuthContext";
+import { useAuth, useSignedIn } from "../../auth/AuthContext";
 import { Button } from "../../components/catalyst/button";
 import { Checkbox, CheckboxField } from "../../components/catalyst/checkbox";
 import { Field, Label } from "../../components/catalyst/fieldset";
@@ -22,13 +22,14 @@ import { VenueField } from "../../components/VenueField";
 import { useAction } from "../../hooks/useAction";
 import { useDraft } from "../../hooks/useDraft";
 import { useResource } from "../../hooks/useResource";
-import { createEvent, EventRecord, listEvents } from "../../lib/api";
+import { createEvent, EventRecord, listEvents, patchMe } from "../../lib/api";
 import { dayKey, formatDate, fromDateInput, localDayKey } from "../../lib/dates";
 import { label } from "../../lib/format";
 
 const emptyEvent = { volumeNumber: "", slug: "", name: "", date: "", venueName: "" };
 
-const slugFor = (volume: string) => (volume ? `pkn-v${volume.padStart(2, "0")}` : "");
+// As the API's `volumeSlug` writes it.
+const slugFor = (volume: string) => (volume ? `v${volume.padStart(2, "0")}` : "");
 const nameFor = (volume: string) => (volume ? `PechaKucha Night Asheville vol ${volume}` : "");
 
 const columns = [
@@ -50,7 +51,8 @@ function sortEvents(events: EventRecord[], { key, direction }: Sort<Column>): Ev
 }
 
 export default function EventsPage() {
-  const { api } = useSignedIn();
+  const { me, api } = useSignedIn();
+  const { refreshMe } = useAuth();
   const resource = useResource(() => listEvents(api), "", { live: ["events"] });
   const navigate = useNavigate();
   const { busy, run } = useAction();
@@ -59,7 +61,21 @@ export default function EventsPage() {
   const form = draft.values;
   // Kept in the address, so that the view survives opening an event and going back.
   const [params, setParams] = useSearchParams();
-  const showPast = params.get("past") === "1";
+  // Kept with their other display preferences, so that it follows them.
+  const [choosing, setChoosing] = useState<boolean>();
+  const hidePast = choosing ?? me.user.appearance?.hidePastEvents ?? false;
+  const preference = useAction();
+
+  /** Shows the choice at once, and puts the old one back if it cannot be saved. */
+  const setHidePast = (hidePastEvents: boolean) => {
+    setChoosing(hidePastEvents);
+    void preference
+      .run(async () => {
+        await patchMe({ ...api, body: { appearance: { hidePastEvents } } });
+        await refreshMe();
+      })
+      .then(() => setChoosing(undefined));
+  };
   const sort: Sort<Column> = {
     key: columns.find((column) => column.key === params.get("sort"))?.key ?? "date",
     direction: params.get("dir") === "asc" ? "asc" : "desc"
@@ -143,18 +159,15 @@ export default function EventsPage() {
 
           const today = localDayKey(new Date());
           const shown = sortEvents(
-            showPast ? events : events.filter((event) => dayKey(event.date) >= today),
+            hidePast ? events.filter((event) => dayKey(event.date) >= today) : events,
             sort
           );
 
           return (
             <>
               <CheckboxField className="mb-4">
-                <Checkbox
-                  checked={showPast}
-                  onChange={(checked) => setView({ past: checked ? "1" : "" })}
-                />
-                <Label>Include past events</Label>
+                <Checkbox checked={hidePast} disabled={preference.busy} onChange={setHidePast} />
+                <Label>Hide past events</Label>
               </CheckboxField>
               {shown.length === 0 ? (
                 <EmptyState icon={faTicket}>No upcoming events.</EmptyState>

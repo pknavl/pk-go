@@ -11,6 +11,7 @@ import { useDraft } from "../../hooks/useDraft";
 import { DraftNotice } from "../../components/DraftNotice";
 import { useGravatar } from "../../hooks/useGravatar";
 import { patchPresenterMeEvent, PresenterOnEventRecord } from "../../lib/api";
+import { ORIGINAL_SIDE, resizeImage } from "../../lib/images";
 import { sanitizeBioHtml } from "../../lib/sanitize";
 import { uploadPresenterAsset } from "../../lib/uploads";
 
@@ -128,11 +129,13 @@ export function DetailsTab({
               disabled={busy}
               onFile={(file) =>
                 void run(async () => {
+                  // Re-encoded, which leaves behind where and when a phone took it.
+                  const picture = (await resizeImage(file, ORIGINAL_SIDE, "headshot")) ?? file;
                   const { assetUrl } = await uploadPresenterAsset({
                     ...api,
                     eventId,
                     assetKind: "headshot",
-                    file
+                    file: picture
                   });
                   // Kept as soon as it is chosen, which completes its task.
                   return save({ headshotUrl: assetUrl }, "Headshot saved");

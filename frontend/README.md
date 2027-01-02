@@ -26,6 +26,7 @@ Required for build/runtime:
 - `VITE_COGNITO_USER_POOL_ID`
 - `VITE_COGNITO_APP_CLIENT_ID`
 - `VITE_AWS_REGION`
+- `VITE_WEBSITE_URL` (the public website, for links to published programs)
 
 ## Commands
 

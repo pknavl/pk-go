@@ -37,6 +37,7 @@ export interface UserRecord {
     theme?: "light" | "dark" | "system";
     accentColor?: string;
     timeFormat?: "12h" | "24h";
+    hidePastEvents?: boolean;
   };
   mailingListPreferences?: {
     general?: boolean;
@@ -430,6 +431,8 @@ export function getUser(input: { baseUrl: string; token: string; userId: string 
     user: UserRecord;
     grants: GrantRecord[];
     history: ContactEntry["history"];
+    /** Other pictures held of them, which can be chosen again. */
+    photos?: string[];
   }>({
     ...input,
     path: `/v1/users/${input.userId}`

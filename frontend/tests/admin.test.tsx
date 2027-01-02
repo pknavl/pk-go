@@ -141,7 +141,7 @@ describe("organizer areas", () => {
       fireEvent.click(screen.getByRole("checkbox", { name: "Temporary, row 3" }));
       await press("Save Redirects");
 
-      await screen.findByText("Redirects saved: 2");
+      await screen.findByText("Redirects saved");
       expect(apiMock.putRedirects).toHaveBeenLastCalledWith(
         expect.objectContaining({
           mappings: "/apply -> https://forms.example.org/present 301\n/slides -> /about 302"
