@@ -60,8 +60,9 @@ import {
 import { formatDate, hasPassed } from "../../lib/dates";
 import { historyLine } from "../../lib/history";
 import { byPresentation, presentationIdOf, rosterOrder } from "../../lib/presentations";
-import { isWebUrl, label } from "../../lib/format";
+import { label } from "../../lib/format";
 import { useEventContext } from "./context";
+import { EventPhotoCell } from "./EventPhotoCell";
 import { EventPhotoField } from "./EventPhotoField";
 import { EventProfileView } from "./EventProfileView";
 import { InvitationDialog } from "./InvitationDialog";
@@ -476,40 +477,24 @@ export default function PresentersTab() {
           ) : (
             <button
               type="button"
-              aria-label={`Add event bio for ${name}`}
+              aria-label={locked ? `No event bio for ${name}` : `Add event bio for ${name}`}
               title={locked ? "No bio" : "Add a bio"}
               className={cellButton}
               onClick={openDetails}
             >
-              <Dash />
+              {locked ? <Dash /> : <Icon icon={faPlus} className="text-zinc-400" />}
             </button>
           )}
         </TableCell>
         <TableCell className="!px-2 text-center">
-          {isWebUrl(presenter.headshotUrl) ? (
-            <button
-              type="button"
-              aria-label={`Event photo of ${name}`}
-              className={cellButton}
-              onClick={openDetails}
-            >
-              <img
-                src={presenter.headshotUrl}
-                alt=""
-                className="size-9 rounded-sm object-cover ring-1 ring-zinc-950/20 dark:ring-white/20"
-              />
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label={`Add event photo for ${name}`}
-              title={locked ? "No event photo" : "Add an event photo"}
-              className={cellButton}
-              onClick={openDetails}
-            >
-              <Dash />
-            </button>
-          )}
+          <EventPhotoCell
+            name={name}
+            headshotUrl={presenter.headshotUrl}
+            user={user}
+            locked={locked}
+            className={cellButton}
+            onOpen={openDetails}
+          />
         </TableCell>
         <Tick done={Boolean(presenter.hasVideoDetails)} what="Video details" />
         <TableCell>
@@ -767,6 +752,7 @@ export default function PresentersTab() {
         <EventProfileView
           name={nameFor(detailsFor)}
           presenter={dashboard.presenters.find((p) => p.userId === detailsFor)}
+          user={users.find((entry) => entry.userId === detailsFor)}
           onClose={() => setDetailsFor(null)}
           onUnlock={unlock}
         />

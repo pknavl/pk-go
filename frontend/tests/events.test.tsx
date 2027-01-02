@@ -557,12 +557,10 @@ describe("event management", () => {
     await openTab("/presenters");
     const row = within(screen.getByTestId("roster-row-presenter-1"));
 
-    expect(
-      row.getByRole("button", { name: "Add event photo for Pat Presenter" })
-    ).toHaveTextContent("-");
-    expect(row.getByRole("button", { name: "Add event bio for Pat Presenter" })).toHaveTextContent(
-      "-"
-    );
+    for (const name of [/^Add event photo/, /^Add event bio/]) {
+      const add = row.getByRole("button", { name });
+      expect(add.querySelector('[data-icon="plus"]')).toBeInTheDocument();
+    }
     expect(row.getByText("Video details missing")).toBeInTheDocument();
   });
 
@@ -913,6 +911,15 @@ describe("the roster's pictures and invitations", () => {
 
     fireEvent.click(row.getByRole("button", { name: "Event photo of Pat Presenter" }));
     expect(await screen.findByRole("dialog", { name: /Presenter details/ })).toBeInTheDocument();
+  });
+
+  it("shows the profile photo where none was chosen for the event", async () => {
+    const row = await roster(
+      { headshotUrl: undefined },
+      { status: "contact", photoUrl: "https://example.org/profile.jpg" }
+    );
+    const photo = row.getByRole("button", { name: "Default photo of Pat Presenter" });
+    expect(photo.querySelector("img")).toHaveAttribute("src", "https://example.org/profile.jpg");
   });
 
   it("warns of a confirmed presenter not yet sent an invitation, and sends it", async () => {

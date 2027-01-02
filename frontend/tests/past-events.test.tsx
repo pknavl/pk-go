@@ -72,7 +72,7 @@ describe("a past event", () => {
       "href",
       "/users/presenter-1"
     );
-    fireEvent.click(screen.getByRole("button", { name: "Add event bio for Pat Presenter" }));
+    fireEvent.click(screen.getByRole("button", { name: "No event bio for Pat Presenter" }));
 
     const view = await screen.findByRole("dialog", { name: "Pat Presenter" });
     expect(within(view).getByText("This event is locked.")).toBeInTheDocument();
