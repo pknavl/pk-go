@@ -1,3 +1,4 @@
+import { syncInvitationTask } from "../app/invitation-tasks";
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { splitDisplayName } from "../domain/person-names";
 import { CognitoJwtVerifier } from "aws-jwt-verify";
@@ -166,6 +167,13 @@ export async function ensureUser(input: {
       source: "auth"
     }
   });
+
+  // Signing up settles any task to invite them. The scheduled run does if this fails.
+  await syncInvitationTask({
+    repository: input.repository,
+    actorUserId: updated.userId,
+    userId: updated.userId
+  }).catch((error) => console.warn("Invitation task not closed", error));
 
   return updated;
 }

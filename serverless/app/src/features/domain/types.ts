@@ -325,6 +325,8 @@ export interface TaskRecord {
   deactivatedAt?: string;
   /** Set when deactivating its person dismissed the task, so that reactivating restores it. */
   userDeactivatedAt?: string;
+  /** When the app closed it itself. A later change by hand moves updatedAt past this. */
+  autoClosedAt?: string;
   reminderPolicy: string;
   status: TaskStatus;
   completedAt?: string;

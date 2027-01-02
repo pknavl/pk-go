@@ -16,7 +16,7 @@ export const taskActionTypes = [
   "submit_headshot",
   "rsvp",
   "choose_mailing_lists",
-  "add_email",
+  "invite_presenter",
   "publish_poster",
   "submit_video_details",
   "review_proposal"
@@ -83,13 +83,13 @@ export const taskActions: Record<TaskActionType, TaskActionDefinition> = {
     isComplete: ({ task, user }) =>
       Boolean(task && (user?.mailingListPreferences?.chosenAt ?? "") >= task.createdAt)
   },
-  add_email: {
-    label: "Add email",
+  invite_presenter: {
+    label: "Invite",
     // Not the task's subject, who would then count as having the task.
-    href: (task) => `/users/${task.generatorId?.split(":")[1]}`,
+    href: (task) => `/events/${task.eventId}/presenters?invite=${task.generatorId?.split(":")[1]}`,
     performedBy: "organizer",
-    completesWhen: "they have an email address",
-    isComplete: ({ user }) => Boolean(user?.email)
+    completesWhen: "their invitation is sent, or they sign in",
+    isComplete: ({ user }) => Boolean(user?.invitedAt || user?.authSubject)
   },
   publish_poster: {
     label: "Add poster",
@@ -123,13 +123,15 @@ const actionsByTemplate: Record<string, TaskActionType> = {
   "presenter-submit-photo": "submit_headshot",
   "presenter-rsvp-rehearsals": "rsvp",
   "presenter-mailing-lists": "choose_mailing_lists",
-  "presenter-add-email": "add_email",
+  "presenter-invite": "invite_presenter",
   "event-poster-ready": "publish_poster",
   "presenter-video-details": "submit_video_details"
 };
 
 export function actionTypeOf(task: TaskRecord): TaskActionType | undefined {
-  return task.actionType ?? actionsByTemplate[task.templateId ?? ""];
+  const type = task.actionType ?? actionsByTemplate[task.templateId ?? ""];
+  // Old tasks may name an action the app no longer has.
+  return type && type in taskActions ? type : undefined;
 }
 
 /** A task as the API sends it, with what the app needs to offer its action. */

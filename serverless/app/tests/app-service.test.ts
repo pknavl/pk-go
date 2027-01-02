@@ -1,3 +1,4 @@
+import { refreshInvitationTasks } from "../src/features/app/invitation-tasks";
 import { foldName, proposalChangeFrom } from "../src/features/domain/records";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseExpiredOrganizers } from "../src/features/app/handover";
@@ -2915,11 +2916,11 @@ describe("events feature", () => {
       pipelineStatus: "confirmed"
     });
     const { userId } = added.user;
-    const emailTask = async () =>
+    const inviteTask = async () =>
       (await repository.listTasksForEvent("event-2")).find(
-        (task) => task.actionType === "add_email"
+        (task) => task.actionType === "invite_presenter"
       );
-    expect(await emailTask()).toMatchObject({ status: "open" });
+    expect(await inviteTask()).toMatchObject({ status: "open" });
     expect((await repository.findUserById(userId))?.status).toBe("contact");
     expect(identity.inviteUser).not.toHaveBeenCalled();
 
@@ -2929,8 +2930,108 @@ describe("events feature", () => {
     });
 
     expect((await repository.findUserById(userId))?.status).toBe("active");
-    expect(await emailTask()).toMatchObject({ status: "completed" });
+    expect(await inviteTask()).toMatchObject({ status: "completed" });
     expect(identity.inviteUser).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the task to invite a confirmed presenter", () => {
+    const setUp = () => {
+      const repository = people();
+      const identity = createIdentityStub();
+      vi.mocked(identity.getAccount).mockResolvedValue({ accountExists: false, groups: [] });
+      const service = createAppService(repository, undefined, identity);
+      const add = async (eventId: string, body: object = {}) =>
+        service.createPresenter(makeContext(), eventId, {
+          email: "ask@example.org",
+          displayName: "Ask Me",
+          pipelineStatus: "confirmed",
+          ...body
+        });
+      const tasks = async (eventId: string) =>
+        (await repository.listTasksForEvent(eventId)).filter(
+          (task) => task.templateId === "presenter-invite"
+        );
+      return { repository, identity, service, add, tasks };
+    };
+
+    it("is one claimable task, worded for what is missing", async () => {
+      const { service, add, tasks } = setUp();
+      const { user } = await add("event-2", { email: undefined });
+
+      expect(await tasks("event-2")).toMatchObject([
+        {
+          title: "Invite Ask Me to PK GO",
+          assignmentMode: "claimable",
+          status: "open",
+          description: expect.stringContaining("no email address")
+        }
+      ]);
+
+      await service.patchUser(makeContext(), user.userId, { email: "ask@example.org" });
+      expect(await tasks("event-2")).toMatchObject([
+        { status: "open", description: expect.stringContaining("haven't been invited") }
+      ]);
+    });
+
+    it("closes when they stop being confirmed, and comes back with them", async () => {
+      const { service, add, tasks } = setUp();
+      const { user } = await add("event-2");
+      const status = (pipelineStatus: string) =>
+        service.patchPresenter(makeContext(), "event-2", user.userId, { pipelineStatus });
+
+      await status("invited");
+      expect(await tasks("event-2")).toMatchObject([{ status: "dismissed" }]);
+      await status("confirmed");
+      expect(await tasks("event-2")).toMatchObject([{ status: "open" }]);
+      await service.deletePresenter(makeContext(), "event-2", user.userId);
+      expect(await tasks("event-2")).toMatchObject([{ status: "dismissed" }]);
+    });
+
+    it("stays with the soonest night, and follows it being cancelled", async () => {
+      const { repository, service, add, tasks } = setUp();
+      const later = await repository.findEventById("event-2");
+      await repository.saveEvent({
+        ...later!,
+        eventId: "event-3",
+        date: "2099-12-01T00:00:00.000Z"
+      });
+      await add("event-3");
+      await add("event-2");
+      const open = async () =>
+        [...(await tasks("event-2")), ...(await tasks("event-3"))].filter(
+          (task) => task.status === "open"
+        );
+
+      expect(await open()).toMatchObject([{ eventId: "event-2" }]);
+      await service.cancelEvent(makeContext(), "event-2");
+      expect(await open()).toMatchObject([{ eventId: "event-3" }]);
+    });
+
+    it("is made and closed by the scheduled run, which sends nothing", async () => {
+      const { repository, identity, add, tasks } = setUp();
+      const { user } = await add("event-2");
+      const [task] = await tasks("event-2");
+      await repository.deleteTask(task!.taskId, "event-2");
+
+      await refreshInvitationTasks(repository);
+      expect(await tasks("event-2")).toMatchObject([{ status: "open" }]);
+
+      const saved = await repository.findUserById(user.userId);
+      await repository.saveUser({ ...saved!, authSubject: "signed-up" });
+      await refreshInvitationTasks(repository);
+      expect(await tasks("event-2")).toMatchObject([{ status: "completed" }]);
+      expect(identity.inviteUser).not.toHaveBeenCalled();
+    });
+
+    it("stays dismissed when an organizer dismissed it", async () => {
+      const { repository, service, add, tasks } = setUp();
+      await add("event-2");
+      const [task] = await tasks("event-2");
+      await service.dismissTask(makeContext(), task!.taskId, {});
+
+      await refreshInvitationTasks(repository);
+      expect(await tasks("event-2")).toMatchObject([{ status: "dismissed" }]);
+    });
   });
 
   describe("confirming or adding an address without sending", () => {
@@ -2954,7 +3055,10 @@ describe("events feature", () => {
 
       expect((await repository.findUserById(userId))?.status).toBe("contact");
       expect(await repository.listGrantsForUser(userId)).toEqual([]);
-      expect(await repository.listTasksForEvent("event-2")).toEqual([]);
+      // Only the task to invite them.
+      expect(await repository.listTasksForEvent("event-2")).toMatchObject([
+        { templateId: "presenter-invite" }
+      ]);
       expect(identity.inviteUser).not.toHaveBeenCalled();
 
       await service.invitePresenter(makeContext(), "event-2", userId);
@@ -2968,7 +3072,7 @@ describe("events feature", () => {
       expect(identity.inviteUser).toHaveBeenCalledTimes(1);
     });
 
-    it("finishes the add-email task, and Invite to PK GO gives the presenter's role", async () => {
+    it("keeps the task open, and Invite to PK GO gives the presenter's role", async () => {
       const repository = people();
       const identity = noAccounts();
       const service = createAppService(repository, undefined, identity);
@@ -2981,7 +3085,7 @@ describe("events feature", () => {
       await service.patchUser(makeContext(), userId, { email: "saved@example.org" });
 
       expect(await repository.listTasksForEvent("event-2")).toMatchObject([
-        { actionType: "add_email", status: "completed" }
+        { actionType: "invite_presenter", status: "open" }
       ]);
       expect((await repository.findUserById(userId))?.status).toBe("contact");
       expect(identity.inviteUser).not.toHaveBeenCalled();
@@ -2990,6 +3094,9 @@ describe("events feature", () => {
 
       expect(await repository.listGrantsForUser(userId)).toMatchObject([{ role: "presenter" }]);
       expect(identity.inviteUser).toHaveBeenCalledTimes(1);
+      expect(await repository.listTasksForEvent("event-2")).toContainEqual(
+        expect.objectContaining({ actionType: "invite_presenter", status: "completed" })
+      );
     });
 
     it("still gives the role to someone who already has an account", async () => {
